@@ -34,6 +34,11 @@ The Databricks Python SDK handles authentication; the Databricks CLI is not
 required. Do not put secrets in `connections.yaml`. Authentication caching and refresh behavior depend on
 the installed Databricks SDK and the workspace's authentication policy.
 
+Python callers can use `load_integration_config("connections.yaml").select("ontos")`
+even when the file also contains OpenMetadata and Jira profiles. Jira profiles
+use `load_jira_connection`; they are not validated or returned by the product
+integration loader. Select the Ontos profile by name if Jira is the default.
+
 `products search` returns an ODPC 1.0 catalog of Ontos product references, like
 the OpenMetadata search command. It queries the shared Ontos index, filters to
 products, and retrieves native product metadata. Ontos may limit candidates

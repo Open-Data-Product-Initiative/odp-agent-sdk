@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add experimental Databricks Ontos integration with optional SDK authentication,
+  ODPS 4.1 and 4.2 source preservation, product and directory operations, ODCS
+  import and association, ODPC export, comparison, and new product versions.
+- Add human and agent modes to Ontos commands, including explicit confirmation
+  for automated permanent deletion; preserve digest-based reviewed execution.
+- Extend configuration setup and CLI help for Ontos and optional dependencies.
+- Prepare a proposed 1.0 compatibility contract and release-candidate gates;
+  extend Python and packaged Ontos checks in CI.
+- Emit SPDX license metadata with current setuptools while preserving Python
+  3.8 build compatibility, and add opt-in live Ontos linked-contract tests.
+- Load OpenMetadata and Ontos profiles from shared connection files containing
+  Jira profiles; Jira remains available through its separate connection loader.
+
 ## 0.9.0
 
 - Associate the generated ODCS draft with the benchmark's new OpenMetadata

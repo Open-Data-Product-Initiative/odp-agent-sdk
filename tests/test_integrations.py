@@ -7,6 +7,7 @@ import json
 from urllib.error import HTTPError
 
 import pytest
+import yaml
 from open_data_products import (
     ConfigurationError,
     IntegrationError,
@@ -49,6 +50,82 @@ def test_profiles_lazy_and_independent(config_file, monkeypatch):
     monkeypatch.setenv("TEST_INTEGRATION_TOKEN", "test-secret")
     assert config.select().token() == "test-secret"
     assert "test-secret" not in repr(config)
+
+
+def test_mixed_connections_load_platform_profiles_and_jira_separately(
+    tmp_path, monkeypatch
+):
+    from open_data_products import load_jira_connection
+
+    path = tmp_path / "connections.yaml"
+    data = {
+        "version": 1,
+        "default_connection": "om",
+        "connections": {
+            "om": {
+                "platform": "openmetadata",
+                "base_url": "https://metadata.example.test",
+                "auth": {
+                    "type": "bearer_token",
+                    "token": {"source": "env", "name": "TEST_OM_TOKEN"},
+                },
+            },
+            "ontos": {
+                "platform": "databricks",
+                "service": "ontos",
+                "base_url": "https://ontos.example.test",
+                "workspace_url": "https://workspace.example.test",
+                "auth": {"type": "oauth_browser"},
+            },
+            "jira": {
+                "platform": "jira_cloud",
+                "base_url": "https://jira.example.test",
+                "auth": {
+                    "type": "basic_env",
+                    "email_env": "TEST_JIRA_EMAIL",
+                    "token_env": "TEST_JIRA_TOKEN",
+                },
+            },
+        },
+    }
+    path.write_text(yaml.safe_dump(data))
+    monkeypatch.delenv("TEST_OM_TOKEN", raising=False)
+    config = load_integration_config(path)
+    assert config.select().platform == "openmetadata"
+    assert config.select("ontos").platform == "databricks"
+    assert set(config.connections) == {"om", "ontos"}
+    assert load_jira_connection(path, "jira").base_url == "https://jira.example.test"
+    with pytest.raises(ConfigurationError, match="select one by name"):
+        config.select("jira")
+    with pytest.raises(ConfigurationError, match="missing"):
+        config.select().token()
+
+    data["default_connection"] = "jira"
+    path.write_text(yaml.safe_dump(data))
+    config = load_integration_config(path)
+    assert config.select("om").platform == "openmetadata"
+    assert config.select("ontos").platform == "databricks"
+    with pytest.raises(ConfigurationError, match="select one by name"):
+        config.select()
+
+    data["connections"]["jira"]["auth"] = {"invalid": True}
+    path.write_text(yaml.safe_dump(data))
+    assert load_integration_config(path).select("ontos").platform == "databricks"
+    with pytest.raises(IntegrationError, match="Jira authentication"):
+        load_jira_connection(path, "jira")
+
+    data["connections"]["ontos"]["base_url"] = "http://insecure.example.test"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ConfigurationError, match="HTTPS"):
+        load_integration_config(path)
+
+
+def test_mixed_connections_still_reject_unknown_platform(config_file):
+    config_file.write_text(
+        config_file.read_text() + "  unknown:\n    platform: unknown\n"
+    )
+    with pytest.raises(ConfigurationError, match="adapter is unavailable"):
+        load_integration_config(config_file)
 
 
 def test_config_rejects_duplicates_and_bad_tls(config_file):

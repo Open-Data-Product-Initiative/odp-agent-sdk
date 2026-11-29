@@ -1242,9 +1242,15 @@ def handle_ontos(args):
                 digest = review["review_sha256"]
             elif not args.json and sys.stdin.isatty() and sys.stdout.isatty():
                 _emit(review, False)
-                if input(
-                    "Execute this Ontos " + action + "? [y/N]: "
-                ).strip().lower() not in ("y", "yes"):
+                try:
+                    confirmed = (
+                        input("Execute this Ontos " + action + "? [y/N]: ")
+                        .strip()
+                        .lower()
+                    )
+                except EOFError:
+                    confirmed = ""
+                if confirmed not in ("y", "yes"):
                     return 1
                 digest = review["review_sha256"]
             else:

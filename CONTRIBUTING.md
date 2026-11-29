@@ -436,14 +436,18 @@ We follow [Semantic Versioning](https://semver.org/):
 
 ### Release Steps
 
-1. **Update version** in `odps/__init__.py`
+1. **Update version** in `open_data_products/__init__.py`
 2. **Update CHANGELOG.md** with new version
 3. **Create release tag**:
    ```bash
-   git tag -a v0.7.0 -m "Release version 0.7.0"
-   git push origin v0.7.0
+   git tag -a v1.0.0rc1 -m "Release version 1.0.0rc1"
+   git push origin v1.0.0rc1
    ```
 4. **Build and publish** to PyPI (maintainers only)
+
+For 1.0, review the [release-candidate gates](docs/releases/1.0-readiness.md)
+and publish a candidate only after its checks have evidence. A release tag or
+publishing workflow is an explicit release action, not part of local testing.
 
 ## 🙋 Getting Help
 

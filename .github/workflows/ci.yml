@@ -19,7 +19,33 @@ jobs:
       - name: Install and test on Python 3.8
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
+          python -m pip install -e '.[dev,databricks]' 'databricks-sdk==0.60.0'
+          python -m pytest -q
+          python -m pip install 'setuptools==75.3.0' wheel
+          python -m build --no-isolation --wheel --outdir /tmp/odps-python38-wheel
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile(next(Path('/tmp/odps-python38-wheel').glob('*.whl'))) as wheel:
+              name = next(n for n in wheel.namelist() if n.endswith('.dist-info/METADATA'))
+              assert 'License: Apache-2.0' in wheel.read(name).decode('utf-8')
+          PY
+
+  test-supported-python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install and test the SDK with the Databricks extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev,databricks]'
           python -m pytest -q
 
   test-and-package:
@@ -72,10 +98,14 @@ jobs:
               assert "open_data_products/_handoff_implementation.py" in archive.namelist()
               assert "open_data_products/integrations/_guided_cli.py" in archive.namelist()
               assert "open_data_products/integrations/_odpc_catalog.py" in archive.namelist()
+              assert "open_data_products/integrations/ontos.py" in archive.namelist()
+              assert "open_data_products/integrations/_ontos_cli.py" in archive.namelist()
+              assert "open_data_products/integrations/_ontos_mapping.py" in archive.namelist()
               assert "open_data_products/integrations/connections.yaml" in archive.namelist()
               assert "open_data_products/_interop/odps_draft.py" in archive.namelist()
               metadata_name = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
               assert "Requires-Python: >=3.8.1" in archive.read(metadata_name).decode("utf-8")
+              assert "License-Expression: Apache-2.0" in archive.read(metadata_name).decode("utf-8")
           sdist = next(Path("dist").glob("*.tar.gz"))
           with tarfile.open(sdist) as archive:
               names = archive.getnames()
@@ -83,6 +113,8 @@ jobs:
               assert any(name.endswith("/CHANGELOG.md") for name in names)
               assert any(name.endswith("/docs/releases/0.8.0.md") for name in names)
               assert any(name.endswith("/docs/integrations/handoff.md") for name in names)
+              assert any(name.endswith("/docs/integrations/databricks-ontos.md") for name in names)
+              assert any(name.endswith("/docs/releases/1.0-readiness.md") for name in names)
               assert not any(name.endswith("/examples/integrations/connections.yaml") for name in names)
               assert not any(name.endswith("/.env") or name.endswith(".local.json") for name in names)
               assert not any(name.count("/") == 1 and name.endswith("/generation.config.yaml") for name in names)
@@ -97,6 +129,7 @@ jobs:
           /tmp/open-data-products-wheel/bin/pip install dist/*.whl
           cd /tmp
           /tmp/open-data-products-wheel/bin/python - <<'PY'
+          import importlib.util
           import os
           from pathlib import Path
 
@@ -116,8 +149,11 @@ jobs:
           assert callable(load_integration_config)
           assert OpenMetadataAdapter.__module__ == "open_data_products.integrations.openmetadata"
           from open_data_products import JiraCloudAdapter, preview_implementation_handoff
+          from open_data_products import OntosAdapter
           assert callable(preview_implementation_handoff)
           assert JiraCloudAdapter.__module__ == "open_data_products.integrations.jira"
+          assert OntosAdapter.__module__ == "open_data_products.integrations.ontos"
+          assert importlib.util.find_spec("databricks") is None
 
           fixture = Path(os.environ["WORKSPACE"]) / "tests/fixtures/odps_v42_profiles.yaml"
           assert validate_document(fixture).valid
@@ -155,6 +191,14 @@ jobs:
               for resource in dcat_inventory.resources
           )
           PY
+
+      - name: Smoke test the Databricks extra from the built wheel
+        run: |
+          WHEEL_PATH="$(find dist -name '*.whl' -print -quit)"
+          /tmp/open-data-products-wheel/bin/pip install "${WHEEL_PATH}[databricks]"
+          cd /tmp
+          /tmp/open-data-products-wheel/bin/python -c "from databricks.sdk.core import Config; from open_data_products import OntosAdapter; assert Config and OntosAdapter"
+          /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products create --help | grep -- '--mode {human,agent}'
 
       - name: Set up Java for independent DPROD SHACL validation
         uses: actions/setup-java@v5
