@@ -92,7 +92,12 @@ class OntosAdapter(PlatformAdapter):
             ) as response:
                 raw = response.read(5 * 1024 * 1024 + 1)
             if len(raw) > 5 * 1024 * 1024:
-                raise IntegrationError("Ontos response exceeds the size limit")
+                message = "Ontos response exceeds the size limit"
+                if method != "GET":
+                    message += (
+                        "; write outcome may be unknown; inspect Ontos before retrying"
+                    )
+                raise IntegrationError(message)
             return json.loads(raw) if raw else None
         except error.HTTPError as exc:
             status = exc.code

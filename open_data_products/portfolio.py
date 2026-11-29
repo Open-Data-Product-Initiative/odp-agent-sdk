@@ -7,9 +7,11 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
+from collections import Counter
 from collections.abc import Mapping as MappingABC
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -455,6 +457,7 @@ def _build_portfolio_mapping(
 ) -> Dict[str, object]:
     """Build a portfolio workspace and return the legacy mapping payload."""
     root = Path(workspace)
+    _load_product_specs(root)
     previous_state = _load_optional_mapping(root / "portfolio-state.yaml")
     snapshot = _snapshot_existing_workspace(root, run_kind)
     lane_paths = _resolve_source_lane_paths(
@@ -479,6 +482,28 @@ def _build_portfolio_mapping(
         if process_all_sources or not has_previous_sources
         else _changed_source_lanes(lanes, source_changes)
     )
+    prior_pending = previous_state.get("pendingSources", {})
+    if not isinstance(prior_pending, dict):
+        prior_pending = {}
+    if process_lanes is not lanes:
+        for lane, files in lanes.items():
+            if lane == SOURCE_WARNING_KEY:
+                continue
+            saved = prior_pending.get(lane, [])
+            pending_ids = (
+                set(item for item in saved if isinstance(item, str))
+                if isinstance(saved, list)
+                else set()
+            )
+            selected_ids = {
+                item.get("sourceId") for item in process_lanes.get(lane, [])
+            }
+            process_lanes[lane] = [
+                source
+                for source in files
+                if source.get("sourceId") in selected_ids
+                or source.get("sourceId") in pending_ids
+            ]
     source_budget_settings = source_budget or PortfolioSourceBudget(
         max_source_chars=PORTFOLIO_SOURCE_CHUNK_CHARS,
         max_prompt_chars=PORTFOLIO_SOURCE_PROMPT_CHARS,
@@ -504,6 +529,7 @@ def _build_portfolio_mapping(
     llm_call_count = 0
     llm_phases: List[str] = []
     lane_generation_warnings: List[str] = []
+    failed_sources: Dict[str, Set[str]] = {}
     written: List[Tuple[Path, str]] = []
     if _has_processable_sources(reduced_process_lanes):
         if client is None:
@@ -513,11 +539,13 @@ def _build_portfolio_mapping(
             max_prompt_chars=source_budget_settings.max_prompt_chars,
             report=prompt_budget_report,
         )
-        lane_phases, lane_generation_warnings = _generate_portfolio_lane_fragments(
-            root,
-            reduced_process_lanes,
-            guarded_client,
-            model,
+        lane_phases, lane_generation_warnings, failed_sources = (
+            _generate_portfolio_lane_fragments(
+                root,
+                reduced_process_lanes,
+                guarded_client,
+                model,
+            )
         )
         llm_call_count += len(lane_phases)
         llm_phases.extend(lane_phases)
@@ -575,6 +603,29 @@ def _build_portfolio_mapping(
     created: List[str] = []
     updated: List[str] = []
     unchanged: List[str] = []
+    pending_sources: Dict[str, List[str]] = {}
+    for lane, files in lanes.items():
+        if lane == SOURCE_WARNING_KEY:
+            continue
+        current_ids = {
+            source.get("sourceId") for source in files if source.get("sourceId")
+        }
+        attempted_ids = {
+            source.get("sourceId")
+            for source in reduced_process_lanes.get(lane, [])
+            if source.get("sourceId")
+        }
+        saved = prior_pending.get(lane, [])
+        saved_ids = (
+            {item for item in saved if isinstance(item, str)}
+            if isinstance(saved, list)
+            else set()
+        )
+        pending_ids = ((saved_ids & current_ids) - attempted_ids) | failed_sources.get(
+            lane, set()
+        )
+        if pending_ids:
+            pending_sources[lane] = sorted(pending_ids)
     written.extend(
         _write_portfolio_metadata_artifacts(
             root,
@@ -584,6 +635,7 @@ def _build_portfolio_mapping(
             title=workspace_title,
             model=model,
             context_format=context_format,
+            pending_sources=pending_sources,
         )
     )
     for path, state in written:
@@ -637,6 +689,7 @@ def _build_portfolio_mapping(
         "unchanged": unchanged,
         "removed": source_changes["removed"],
         "sourceChanges": source_changes["lanes"],
+        "pendingSources": pending_sources,
         "warnings": warnings,
         "unresolvedLinks": [],
         "weakLinks": [],
@@ -805,6 +858,7 @@ def inspect_portfolio_intake(
 def sync_portfolio(workspace: Union[str, Path]) -> Dict[str, object]:
     """Sync edited YAML artifacts into catalog, state, and rendered HTML."""
     root = Path(workspace)
+    _load_product_specs(root)
     previous_state = _load_optional_mapping(root / "portfolio-state.yaml")
     snapshot = _snapshot_existing_workspace(root, "PortfolioSync")
     product_writes = _normalize_product_spec_files(root)
@@ -1684,6 +1738,7 @@ def _write_portfolio_metadata_artifacts(
     title: Optional[str] = None,
     model: Optional[str] = None,
     context_format: str = "markdown",
+    pending_sources: Optional[Dict[str, List[str]]] = None,
 ) -> List[Tuple[Path, str]]:
     written: List[Tuple[Path, str]] = []
     written.append(_write_yaml(root / "portfolio.yaml", _portfolio_map(plan, lanes)))
@@ -1693,7 +1748,9 @@ def _write_portfolio_metadata_artifacts(
     written.append(
         _write_yaml(
             root / "portfolio-state.yaml",
-            _portfolio_state(plan, lanes, lane_paths or {}, title, context_format),
+            _portfolio_state(
+                plan, lanes, lane_paths or {}, title, context_format, pending_sources
+            ),
         )
     )
     return written
@@ -1704,9 +1761,7 @@ def _generate_portfolio_lane_fragments(
     lanes: Dict[str, List[Dict[str, str]]],
     client: PortfolioBuildClient,
     model: str,
-) -> Tuple[List[str], List[str]]:
-    from .generation import generate_local_artifacts_for_kind
-
+) -> Tuple[List[str], List[str], Dict[str, Set[str]]]:
     fragments_dir = root / "odpc" / "fragments"
     lane_specs = (
         ("objectives", "objective", "objective"),
@@ -1716,6 +1771,7 @@ def _generate_portfolio_lane_fragments(
     )
     phases: List[str] = []
     warnings: List[str] = []
+    failed: Dict[str, Set[str]] = {}
     for lane_name, artifact_kind, phase in lane_specs:
         for source in lanes.get(lane_name, []):
             source_path = source.get("path")
@@ -1725,7 +1781,7 @@ def _generate_portfolio_lane_fragments(
                 root, lane_name, source
             )
             try:
-                reference_artifacts = generate_local_artifacts_for_kind(
+                reference_artifacts = _generate_checked_artifacts(
                     artifact_kind,
                     generation_source,
                     fragments_dir,
@@ -1733,8 +1789,9 @@ def _generate_portfolio_lane_fragments(
                     client=client,
                 )
             except Exception as exc:
+                failed.setdefault(lane_name, set()).add(source["sourceId"])
                 if lane_name == "products":
-                    fallback_id = _write_fallback_product_artifacts(
+                    fallback_id, reused = _write_fallback_product_artifacts(
                         root, source, generation_error=str(exc)
                     )
                     phases.extend(
@@ -1747,8 +1804,12 @@ def _generate_portfolio_lane_fragments(
                         ]
                     )
                     warnings.append(
-                        "Created fallback product reference for "
-                        f"{Path(str(source_path)).name} as {fallback_id} after "
+                        (
+                            "Preserved existing fallback product reference for "
+                            if reused
+                            else "Created fallback product reference for "
+                        )
+                        + f"{Path(str(source_path)).name} as {fallback_id} after "
                         f"generation failed: {_compact_warning(str(exc))}"
                     )
                     continue
@@ -1760,8 +1821,9 @@ def _generate_portfolio_lane_fragments(
                 continue
             phases.append(phase)
             if lane_name == "products":
+                odps_artifacts: List[Any] = []
                 try:
-                    odps_artifacts = generate_local_artifacts_for_kind(
+                    odps_artifacts = _generate_checked_artifacts(
                         "odps-product",
                         generation_source,
                         root / "odps" / "products",
@@ -1770,16 +1832,25 @@ def _generate_portfolio_lane_fragments(
                         profile="complete-draft",
                         include_components=("dataAccess", "license"),
                     )
+                    _normalize_generated_odps_artifacts(odps_artifacts)
+                    _align_generated_odps_products_to_reference(
+                        odps_artifacts, reference_artifacts
+                    )
                 except Exception as exc:
+                    for artifact in odps_artifacts:
+                        output_path = getattr(artifact, "output_path", None)
+                        if (
+                            isinstance(output_path, Path)
+                            and output_path.is_file()
+                            and not output_path.is_symlink()
+                        ):
+                            output_path.unlink()
+                    failed.setdefault(lane_name, set()).add(source["sourceId"])
                     warnings.append(
                         "Skipped ODPS product generation for "
                         f"{Path(str(source_path)).name}: {_compact_warning(str(exc))}"
                     )
                     continue
-                _normalize_generated_odps_artifacts(odps_artifacts)
-                _align_generated_odps_products_to_reference(
-                    odps_artifacts, reference_artifacts
-                )
                 phases.extend(
                     [
                         "odpsProductFacts",
@@ -1788,7 +1859,81 @@ def _generate_portfolio_lane_fragments(
                         "odpsProductAssemble",
                     ]
                 )
-    return phases, warnings
+    return phases, warnings, failed
+
+
+def _generate_checked_artifacts(
+    kind: str,
+    source: Path,
+    destination: Path,
+    *,
+    model: str,
+    client: PortfolioBuildClient,
+    **options: Any,
+) -> List[Any]:
+    """Publish generated files only after their YAML has passed generator checks."""
+    from .generation import generate_local_artifacts_for_kind
+
+    with tempfile.TemporaryDirectory(prefix="odp-portfolio-generation-") as temp:
+        artifacts = generate_local_artifacts_for_kind(
+            kind, source, Path(temp), model=model, client=client, **options
+        )
+        if not artifacts:
+            raise RuntimeError(f"No artifacts generated for kind: {kind}")
+        invalid = [artifact for artifact in artifacts if not artifact.valid_yaml]
+        if invalid:
+            errors = [str(error) for artifact in invalid for error in artifact.errors]
+            raise ValueError("Generated artifact is invalid: " + "; ".join(errors))
+        targets = [destination / artifact.output_path.name for artifact in artifacts]
+        if len(set(targets)) != len(targets):
+            raise ValueError("Generated artifacts have conflicting output names")
+        if (
+            destination.is_symlink()
+            or destination.parent.is_symlink()
+            or any(path.is_symlink() for path in targets)
+        ):
+            raise ValueError("Generated artifact destination is linked")
+        if kind == "odps-product" and any(
+            path.exists() or path.is_symlink() for path in targets
+        ):
+            raise FileExistsError("Generated ODPS product output already exists")
+        if kind == "product-reference":
+            for artifact, target in zip(artifacts, targets):
+                if not target.exists():
+                    continue
+                try:
+                    existing = load_mapping(target, root_name="product reference").get(
+                        "productReference"
+                    )
+                    proposed = load_mapping(
+                        artifact.output_path, root_name="product reference"
+                    ).get("productReference")
+                    matches = (
+                        isinstance(existing, dict)
+                        and isinstance(proposed, dict)
+                        and all(
+                            existing.get(key) == value
+                            for key, value in proposed.items()
+                            if key != "productModel"
+                        )
+                    )
+                except (OSError, ValueError, yaml.YAMLError):
+                    matches = False
+                if not matches:
+                    raise FileExistsError(
+                        "Product reference already exists with different content: "
+                        + str(target)
+                    )
+        destination.mkdir(parents=True, exist_ok=True)
+        committed = []
+        for artifact, target in zip(artifacts, targets):
+            if kind == "product-reference" and target.exists():
+                committed.append(replace(artifact, output_path=target))
+                continue
+            with target.open("xb" if kind == "odps-product" else "wb") as output:
+                output.write(artifact.output_path.read_bytes())
+            committed.append(replace(artifact, output_path=target))
+        return committed
 
 
 def _normalize_generated_odps_artifacts(artifacts: List[Any]) -> None:
@@ -1807,9 +1952,49 @@ def _normalize_generated_odps_artifacts(artifacts: List[Any]) -> None:
 
 def _write_fallback_product_artifacts(
     root: Path, source: Dict[str, str], *, generation_error: str
-) -> str:
+) -> Tuple[str, bool]:
     title = _fallback_title_from_source(source, fallback="Generated Data Product")
-    product_id = _slug_id(title)
+    base_id = _slug_id(title)
+    source_path = str(source.get("path") or "")
+    source_digest = hashlib.sha256(source_path.encode("utf-8")).hexdigest()[:10]
+    product_id = base_id
+    suffix = 1
+    while True:
+        reference_path = (
+            root / "odpc" / "fragments" / f"product_reference_{product_id}.yaml"
+        )
+        product_path = root / "odps" / "products" / f"{product_id}.yaml"
+        occupied = any(
+            path.exists() or path.is_symlink()
+            for path in (reference_path, product_path)
+        )
+        if not occupied:
+            break
+        if (
+            source_path
+            and reference_path.is_file()
+            and not reference_path.is_symlink()
+            and product_path.is_file()
+            and not product_path.is_symlink()
+        ):
+            try:
+                existing = load_mapping(reference_path, root_name="product reference")
+                reference = existing.get("productReference")
+                generation = (
+                    reference.get("x-generation")
+                    if isinstance(reference, dict)
+                    else None
+                )
+                if (
+                    isinstance(generation, dict)
+                    and generation.get("fallback") is True
+                    and generation.get("sourcePath") == source_path
+                ):
+                    return product_id, True
+            except (OSError, ValueError):
+                pass
+        product_id = f"{base_id}-{source_digest}" + (f"-{suffix}" if suffix > 1 else "")
+        suffix += 1
     description = _fallback_description_from_source(source, title=title)
     reference = {
         "id": product_id,
@@ -1855,7 +2040,7 @@ def _write_fallback_product_artifacts(
         {"productReference": reference},
     )
     _write_yaml(root / "odps" / "products" / f"{product_id}.yaml", product)
-    return product_id
+    return product_id, False
 
 
 def _fallback_title_from_source(source: Dict[str, str], *, fallback: str) -> str:
@@ -1923,10 +2108,24 @@ def _align_generated_odps_products_to_reference(
             continue
         _set_odps_product_id(document, product_id)
         target = output_path.with_name(f"{_path_id(product_id)}.yaml")
-        target.write_text(
-            yaml.safe_dump(document, sort_keys=False, allow_unicode=False),
-            encoding="utf-8",
-        )
+        content = yaml.safe_dump(document, sort_keys=False, allow_unicode=False)
+        if target == output_path:
+            target.write_text(content, encoding="utf-8")
+        else:
+            if target.is_file() and not target.is_symlink():
+                try:
+                    if load_mapping(target, root_name="ODPS product") == document:
+                        output_path.unlink()
+                        continue
+                except (OSError, ValueError, yaml.YAMLError):
+                    pass
+            try:
+                with target.open("x", encoding="utf-8") as out:
+                    out.write(content)
+            except FileExistsError:
+                raise FileExistsError(
+                    "Aligned ODPS product already exists: " + str(target)
+                ) from None
         if target != output_path:
             output_path.unlink()
 
@@ -2108,19 +2307,51 @@ def _write_json_report(path: Path, report: Dict[str, object]) -> None:
 
 def _snapshot_existing_workspace(root: Path, run_kind: str) -> Optional[Path]:
     html_path = root / DEFAULT_PORTFOLIO_HTML
+    if html_path.is_symlink():
+        raise ValueError(
+            "Cannot snapshot linked artifact file: " + DEFAULT_PORTFOLIO_HTML
+        )
     if not html_path.exists():
         return None
+    for name in (
+        "portfolio.yaml",
+        "portfolio-state.yaml",
+        "executive-summary.yaml",
+        "portfolio-i18n.yaml",
+    ):
+        if (root / name).is_symlink():
+            raise ValueError("Cannot snapshot linked artifact file: " + name)
+    for name in ("odpc", "odps", "odpg", "assets"):
+        if (root / name).is_symlink():
+            raise ValueError("Cannot snapshot linked artifact directory: " + name)
     snapshot_id = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
-    snapshot = root / "versions" / snapshot_id
+    versions = root / "versions"
+    if versions.is_symlink():
+        raise ValueError("Cannot snapshot into linked versions directory")
+    versions.mkdir(parents=True, exist_ok=True)
     suffix = 1
-    while snapshot.exists():
-        snapshot = root / "versions" / f"{snapshot_id}-{suffix}"
-        suffix += 1
-    snapshot.mkdir(parents=True, exist_ok=True)
+    snapshot = versions / snapshot_id
+    while True:
+        try:
+            snapshot.mkdir()
+            break
+        except FileExistsError:
+            snapshot = versions / f"{snapshot_id}-{suffix}"
+            suffix += 1
     shutil.copy2(html_path, snapshot / DEFAULT_PORTFOLIO_HTML)
-    portfolio_path = root / "portfolio.yaml"
-    if portfolio_path.exists():
-        shutil.copy2(portfolio_path, snapshot / "portfolio.yaml")
+    for name in (
+        "portfolio.yaml",
+        "portfolio-state.yaml",
+        "executive-summary.yaml",
+        "portfolio-i18n.yaml",
+    ):
+        source = root / name
+        if source.is_file():
+            shutil.copy2(source, snapshot / name)
+    for name in ("odpc", "odps", "odpg", "assets"):
+        source = root / name
+        if source.is_dir():
+            shutil.copytree(source, snapshot / name, symlinks=True)
     _write_json_report(
         snapshot / "report.json",
         {
@@ -2177,6 +2408,7 @@ def _portfolio_state(
     lane_paths: Dict[str, str],
     title: Optional[str],
     context_format: str = "markdown",
+    pending_sources: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
     state: Dict[str, Any] = {
         "version": 1,
@@ -2198,6 +2430,8 @@ def _portfolio_state(
     }
     if title:
         state["title"] = title
+    if pending_sources:
+        state["pendingSources"] = pending_sources
     return state
 
 
@@ -2234,8 +2468,15 @@ def _reconcile_plan_identity(
         ("signals", "signals"),
     ):
         previous_by_fingerprint = _registry_by_fingerprint(registry.get(registry_key))
-        for item in _list(reconciled, collection):
-            previous = previous_by_fingerprint.get(_artifact_fingerprint(item))
+        items = _list(reconciled, collection)
+        counts = Counter(_artifact_fingerprint(item) for item in items)
+        for item in items:
+            fingerprint = _artifact_fingerprint(item)
+            previous = (
+                previous_by_fingerprint.get(fingerprint)
+                if counts[fingerprint] == 1
+                else None
+            )
             if not previous:
                 continue
             proposed_id = _text(item.get("id"))
@@ -2245,12 +2486,23 @@ def _reconcile_plan_identity(
                 item["id"] = stable_id
 
     previous_products = _registry_by_fingerprint(registry.get("products"))
-    for product in _list(reconciled, "products"):
+    products = _list(reconciled, "products")
+    product_counts = Counter(
+        _artifact_fingerprint(product["productReference"])
+        for product in products
+        if isinstance(product.get("productReference"), dict)
+    )
+    for product in products:
         reference = product.get("productReference")
         odps_product = product.get("odpsProduct")
         if not isinstance(reference, dict):
             continue
-        previous = previous_products.get(_artifact_fingerprint(reference))
+        fingerprint = _artifact_fingerprint(reference)
+        previous = (
+            previous_products.get(fingerprint)
+            if product_counts[fingerprint] == 1
+            else None
+        )
         if not previous:
             continue
         proposed_id = _text(reference.get("id"))
@@ -2308,10 +2560,15 @@ def _registry_by_fingerprint(value: Any) -> Dict[str, Dict[str, str]]:
     if not isinstance(value, list):
         return {}
     entries = {}
+    ambiguous = set()
     for item in value:
         if isinstance(item, dict):
             fingerprint = _text(item.get("fingerprint"))
-            if fingerprint:
+            if fingerprint and fingerprint not in ambiguous:
+                if fingerprint in entries:
+                    del entries[fingerprint]
+                    ambiguous.add(fingerprint)
+                    continue
                 entries[fingerprint] = {str(key): str(val) for key, val in item.items()}
     return entries
 
@@ -3006,9 +3263,7 @@ def _normalize_odps_data_access(product: Dict[str, Any], v42: bool) -> None:
             if isinstance(item, dict)
         ]
         if named_items:
-            product["dataAccess"] = _named_data_access_items(
-                named_items, v42, product
-            )
+            product["dataAccess"] = _named_data_access_items(named_items, v42, product)
         return
 
     if not isinstance(data_access, dict):
@@ -3050,16 +3305,15 @@ def _named_data_access_items(
         return named
     first_name = next(iter(named))
     primary = named[first_name]
-    named = {"default": primary, **{
-        key: value for key, value in named.items() if key != first_name
-    }}
+    named = {
+        "default": primary,
+        **{key: value for key, value in named.items() if key != first_name},
+    }
     _rewrite_data_access_references(product, first_name, "default")
     return named
 
 
-def _rewrite_data_access_references(
-    value: Any, old_name: str, new_name: str
-) -> None:
+def _rewrite_data_access_references(value: Any, old_name: str, new_name: str) -> None:
     """Update internal profile pointers after normalizing the primary profile."""
     old_ref = "#/product/dataAccess/{0}".format(old_name)
     new_ref = "#/product/dataAccess/{0}".format(new_name)
@@ -3079,9 +3333,12 @@ def _unique_named_items(
 ) -> Dict[str, Dict[str, Any]]:
     named: Dict[str, Dict[str, Any]] = {}
     for index, (key, value) in enumerate(items, start=1):
-        candidate = key or f"item{index}"
+        base = key or f"item{index}"
+        candidate = base
+        suffix = index
         while candidate in named:
-            candidate = f"{key}-{index}"
+            candidate = f"{base}-{suffix}"
+            suffix += 1
         named[candidate] = value
     return named
 
@@ -3559,7 +3816,7 @@ def _filter_delta_plan_by_changed_lanes(
                 accepted_ids.update(_plan_item_ids(collection, items))
 
     existing_ids = _plan_ids(existing)
-    discarded_ids = _plan_ids(delta) - accepted_ids
+    discarded_ids = _plan_ids(delta) - accepted_ids - existing_ids
     graph_edges = []
     for edge in _list(delta, "graphEdges"):
         source = _text(edge.get("source") or edge.get("from"))
@@ -4105,7 +4362,7 @@ def load_portfolio_workspace(workspace: Union[str, Path]) -> Dict[str, Any]:
     executive_summary = (
         load_mapping(executive_summary_path, root_name="Portfolio executive summary")
         if executive_summary_path.exists()
-        else {}
+        else None
     )
     catalog = load_catalog(catalog_path) if catalog_path.exists() else _empty_catalog()
     graph = load_graph(graph_path) if graph_path.exists() else _empty_graph()
@@ -4177,7 +4434,7 @@ def _valid_portfolio(validation_results: Dict[str, Any]) -> bool:
 
 
 def _validate_executive_summary(value: Any) -> Dict[str, Any]:
-    if not value:
+    if value is None:
         return {
             "valid": True,
             "missing": True,
@@ -4196,13 +4453,15 @@ def _validate_executive_summary(value: Any) -> Dict[str, Any]:
     for key in ("kind", "portfolioPosition", "priorityBriefing"):
         if key not in value:
             errors.append(f"{key} is required")
-    if value.get("kind") and value.get("kind") != "PortfolioExecutiveSummary":
+    if "kind" in value and value["kind"] != "PortfolioExecutiveSummary":
         errors.append("kind must be PortfolioExecutiveSummary")
     position = value.get("portfolioPosition")
     if isinstance(position, dict):
         for key in ("headline", "narrative"):
             if not _text(position.get(key)):
                 errors.append(f"portfolioPosition.{key} is required")
+    elif "portfolioPosition" in value:
+        errors.append("portfolioPosition must be a mapping")
     _validate_priority_briefing(value.get("priorityBriefing"), errors)
     swot = value.get("swot")
     if swot is not None:
@@ -4210,23 +4469,29 @@ def _validate_executive_summary(value: Any) -> Dict[str, Any]:
             errors.append("swot must be a mapping")
         else:
             _validate_legacy_swot(swot, errors)
+    for key in ("leadershipDecisions", "evidenceGaps"):
+        if key not in value:
+            continue
+        items = value[key]
+        if not isinstance(items, list):
+            errors.append(f"{key} must be a list")
+        else:
+            for index, item in enumerate(items):
+                if not isinstance(item, dict):
+                    errors.append(f"{key}[{index}] must be a mapping")
     for index, item in enumerate(_list(value, "leadershipDecisions")):
         path = f"leadershipDecisions[{index}]"
         for key in ("question", "decisionType", "urgency"):
             if not _text(item.get(key)):
                 errors.append(f"{path}.{key} is required")
-        for ref_index, reference in enumerate(_list(item, "evidenceRefs")):
-            _validate_evidence_ref(
-                reference,
-                f"{path}.evidenceRefs[{ref_index}]",
-                errors,
-            )
+        _validate_evidence_refs(item, path, errors)
     for index, item in enumerate(_list(value, "evidenceGaps")):
         path = f"evidenceGaps[{index}]"
         if not _text(item.get("statement")):
             errors.append(f"{path}.statement is required")
         if not _list(item, "evidenceRefs"):
             warnings.append(f"{path}.evidenceRefs is empty")
+        _validate_evidence_refs(item, path, errors)
     return {
         "valid": not errors,
         "missing": False,
@@ -4255,24 +4520,29 @@ def _validate_priority_briefing(value: Any, errors: List[str]) -> None:
             errors.append(f"{path}.confidence must be high, medium, or low")
         evidence = item.get("evidence")
         refs = _list(item, "evidenceRefs")
+        _validate_evidence_refs(item, path, errors)
         if isinstance(evidence, list):
             if not evidence:
                 errors.append(f"{path}.evidence is required")
             for index, reference in enumerate(evidence):
                 _validate_evidence_ref(reference, f"{path}.evidence[{index}]", errors)
-        elif refs:
-            for index, reference in enumerate(refs):
-                _validate_evidence_ref(
-                    reference, f"{path}.evidenceRefs[{index}]", errors
-                )
-        else:
+        elif not refs:
             errors.append(f"{path}.evidence is required")
 
 
 def _validate_legacy_swot(swot: Dict[str, Any], errors: List[str]) -> None:
     for bucket in EXECUTIVE_SUMMARY_SWOT_BUCKETS:
-        for index, item in enumerate(_list(swot, bucket)):
+        if bucket not in swot:
+            continue
+        items = swot[bucket]
+        if not isinstance(items, list):
+            errors.append(f"swot.{bucket} must be a list")
+            continue
+        for index, item in enumerate(items):
             path = f"swot.{bucket}[{index}]"
+            if not isinstance(item, dict):
+                errors.append(f"{path} must be a mapping")
+                continue
             if not _text(item.get("statement")):
                 errors.append(f"{path}.statement is required")
             if not _list(item, "evidenceRefs"):
@@ -4280,12 +4550,18 @@ def _validate_legacy_swot(swot: Dict[str, Any], errors: List[str]) -> None:
             confidence = _text(item.get("confidence"))
             if confidence and confidence not in EXECUTIVE_SUMMARY_CONFIDENCE_VALUES:
                 errors.append(f"{path}.confidence must be high, medium, or low")
-            for ref_index, reference in enumerate(_list(item, "evidenceRefs")):
-                _validate_evidence_ref(
-                    reference,
-                    f"{path}.evidenceRefs[{ref_index}]",
-                    errors,
-                )
+            _validate_evidence_refs(item, path, errors)
+
+
+def _validate_evidence_refs(item: Dict[str, Any], path: str, errors: List[str]) -> None:
+    if "evidenceRefs" not in item:
+        return
+    refs = item["evidenceRefs"]
+    if not isinstance(refs, list):
+        errors.append(f"{path}.evidenceRefs must be a list")
+        return
+    for index, reference in enumerate(refs):
+        _validate_evidence_ref(reference, f"{path}.evidenceRefs[{index}]", errors)
 
 
 def _validate_evidence_ref(
@@ -4767,6 +5043,12 @@ def _render_executive_summary(
     labels: Dict[str, str],
 ) -> str:
     if not isinstance(summary, dict) or not summary:
+        message = (
+            "Executive summary has not been generated for this workspace yet. "
+            "Run a LLM-backed portfolio build or refresh to create executive-summary.yaml."
+            if summary is None
+            else "Executive summary is empty or invalid. Review executive-summary.yaml before relying on it."
+        )
         return (
             '<section class="tab-panel executive-summary-panel" id="executive-summary">'
             '<div class="section-head"><div>'
@@ -4774,9 +5056,7 @@ def _render_executive_summary(
             "<h2>Executive Summary</h2>"
             "</div></div>"
             '<article class="action-card executive-empty">'
-            "<p>Executive summary has not been generated for this workspace yet. "
-            "Run a LLM-backed portfolio build or refresh to create "
-            "executive-summary.yaml.</p>"
+            f"<p>{_escape(message)}</p>"
             "</article>"
             "</section>"
         )
@@ -5080,6 +5360,8 @@ def _render_priority_meta(item: Dict[str, Any]) -> str:
 
 
 def _priority_evidence_type(item: Dict[str, Any]) -> str:
+    if not _has_valid_evidence_refs(item):
+        return "Unverified"
     evidence_type = _text(item.get("evidenceType")).lower()
     if evidence_type == "direct":
         return "Direct"
@@ -5320,14 +5602,30 @@ def _confidence_label(value: Any) -> str:
 
 
 def _evidence_type(item: Dict[str, Any]) -> str:
+    if not _has_valid_evidence_refs(item):
+        return "Unverified"
     return "Inferred" if item.get("inference") is True else "Direct"
+
+
+def _has_valid_evidence_refs(item: Dict[str, Any]) -> bool:
+    return any(
+        _text(ref.get("type")) and _text(ref.get("id"))
+        for key in ("evidence", "evidenceRefs")
+        for ref in _list(item, key)
+    )
 
 
 def _confidence_basis(item: Dict[str, Any]) -> str:
     confidence = _text(item.get("confidence"), "medium").lower()
+    refs = [
+        ref
+        for ref in _list(item, "evidenceRefs")
+        if _text(ref.get("type")) and _text(ref.get("id"))
+    ]
+    if not refs:
+        return "No evidence references"
     if confidence == "high" and item.get("inference") is not True:
         return "Direct portfolio alignment"
-    refs = _list(item, "evidenceRefs")
     types = [_business_evidence_type(_text(ref.get("type"))) for ref in refs]
     if confidence == "low":
         if any(label == "Signal" for label in types):
@@ -5861,16 +6159,23 @@ def _resolve_product(
     product_model = reference.get("productModel")
     if isinstance(product_model, dict):
         ref = _text(product_model.get("$ref") or product_model.get("ref"))
-        for product in products.values():
-            path = product["path"]
-            if isinstance(path, Path) and path.name == Path(ref).name:
-                return product
+        matches = [
+            product
+            for product in products.values()
+            if isinstance(product.get("path"), Path)
+            and product["path"].name == Path(ref).name
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            return None
     reference_keys = _product_reference_match_keys(reference)
-    for product in products.values():
-        product_keys = _product_spec_match_keys(product)
-        if reference_keys & product_keys:
-            return product
-    return None
+    matches = [
+        product
+        for product in products.values()
+        if reference_keys & _product_spec_match_keys(product)
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _product_reference_match_keys(reference: Dict[str, Any]) -> Set[str]:
@@ -6179,10 +6484,12 @@ def _load_product_specs(root: Path) -> Dict[str, Dict[str, Any]]:
     for path in _product_spec_paths(root):
         try:
             document = load_mapping(path, root_name="ODPS product")
-        except ValueError:
-            continue
+        except (ValueError, yaml.YAMLError, UnicodeError) as exc:
+            raise ValueError(f"Invalid ODPS product {path}: {exc}") from exc
         details = _product_details(document)
         product_id = _text(details.get("productID") or details.get("id"), path.stem)
+        if product_id in products:
+            raise ValueError("Duplicate ODPS product ID in workspace: " + product_id)
         products[product_id] = {"path": path, "document": document}
     return products
 
@@ -6458,15 +6765,20 @@ def _resolve_named_ref(reference: Any, value: Any) -> Optional[Dict[str, Any]]:
         named = value.get(profile_key)
         if isinstance(named, dict):
             return named
-        for key, item in value.items():
-            if _path_id(str(key)) == _path_id(profile_key) and isinstance(item, dict):
-                return item
+        matches = [
+            item
+            for key, item in value.items()
+            if _path_id(str(key)) == _path_id(profile_key) and isinstance(item, dict)
+        ]
+        return matches[0] if len(matches) == 1 else None
     if isinstance(value, list):
-        for item in value:
-            if isinstance(item, dict) and _path_id(_text(item.get("name"))) == _path_id(
-                profile_key
-            ):
-                return item
+        matches = [
+            item
+            for item in value
+            if isinstance(item, dict)
+            and _path_id(_text(item.get("name"))) == _path_id(profile_key)
+        ]
+        return matches[0] if len(matches) == 1 else None
     return None
 
 

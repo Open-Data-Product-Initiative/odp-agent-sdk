@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Report branch coverage in CI and strengthen Ontos HTTP failure tests; identify
+  oversized write responses as uncertain outcomes instead of implying failure.
+- Prevent duplicate portfolio access profiles from hanging normalization, avoid
+  merging identities with ambiguous names, preserve refresh links to unchanged
+  artifacts, and reject malformed executive-summary position mappings.
+- Show the underlying error when recipe commands fail in human mode.
+- Fix ODPV profile transformation CLI input handling. Preserve generated
+  catalog, product, graph and rendered asset files in portfolio snapshots,
+  and reject linked snapshot roots that could write outside the workspace.
+- Reject colliding catalog and graph output files; prevent ambiguous product
+  and profile references from showing arbitrary details; reject duplicate
+  product IDs before workspace changes. Preserve existing fallback drafts on
+  later generation failures and reject malformed summary evidence and SWOT data.
+- Reject unreadable or non-mapping portfolio product files before workspace
+  writes, distinguish empty executive summaries from absent ones, and return
+  structured configuration errors when `--json` is requested.
+- Mark portfolio evidence without a valid reference as unverified instead of
+  labeling it direct, and reject malformed executive-summary collections.
+- Track failed portfolio source generation as pending and retry it on a later
+  refresh even when the source has not changed; report pending source IDs.
+
 - Add experimental Databricks Ontos integration with optional SDK authentication,
   ODPS 4.1 and 4.2 source preservation, product and directory operations, ODCS
   import and association, ODPC export, comparison, and new product versions.
