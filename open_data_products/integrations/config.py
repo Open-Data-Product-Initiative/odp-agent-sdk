@@ -126,12 +126,15 @@ class IntegrationConfig:
         """Select an explicitly named or configured default connection."""
         selected = name if name is not None else self.default_connection
         if not selected or selected not in self.connections:
-            raise ConfigurationError("Connection is missing or not configured")
+            raise ConfigurationError(
+                "OpenMetadata or Ontos connection is missing or not configured; "
+                "select one by name"
+            )
         return self.connections[selected]
 
 
 def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
-    """Read and validate configuration without resolving secrets or contacting hosts."""
+    """Load OpenMetadata and Ontos profiles without resolving secrets or contacting hosts."""
     try:
         with Path(path).open(encoding="utf-8") as handle:
             root = yaml.load(handle, Loader=_UniqueLoader)
@@ -147,8 +150,13 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         raise ConfigurationError("At least one named connection is required")
     profiles = {}
     for name, raw in entries.items():
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+        if not isinstance(name, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*", name
+        ):
             raise ConfigurationError("Invalid connection name")
+        if isinstance(raw, dict) and raw.get("platform") == "jira_cloud":
+            # Jira has its own connection type and loader.
+            continue
         if isinstance(raw, dict) and raw.get("platform") == "databricks":
             raw = _object(
                 raw,
@@ -292,9 +300,9 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             service,
             account,
         )
+    if not profiles:
+        raise ConfigurationError("No OpenMetadata or Ontos connections configured")
     default = root.get("default_connection")
-    if default is not None and (
-        not isinstance(default, str) or default not in profiles
-    ):
+    if default is not None and (not isinstance(default, str) or default not in entries):
         raise ConfigurationError("Default connection is not configured")
     return IntegrationConfig(profiles, default)

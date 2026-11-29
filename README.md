@@ -76,6 +76,9 @@ The experimental [Databricks Ontos integration](docs/integrations/databricks-ont
 supports reviewed native product operations using the optional
 `open-data-products[databricks]` dependency.
 
+The proposed stable core, experimental surfaces, and release-candidate gates are
+described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
+
 ## What It Provides
 
 | Area | Capabilities |

@@ -8,10 +8,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-data-products"
-dynamic = ["version"]
+dynamic = ["version", "license"]
 description = "Python SDK and AI agent toolkit for the OpenDataProducts.org standards family, supporting ODPS, ODPC, ODPG, ODPV, MCP, CLI workflows, and LLM-assisted generation"
 readme = "README.md"
-license = {text = "Apache-2.0"}
 authors = [
     {name = "Jarkko Moilanen", email = "jarkko@vimo.fi"}
 ]

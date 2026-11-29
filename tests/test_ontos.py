@@ -149,6 +149,17 @@ def test_ontos_cli_reviewed_lifecycle(tmp_path, monkeypatch, capsys):
         assert main(prefix + ["create", str(source), "--mode", "human"]) == 1
     capsys.readouterr()
     assert not store
+    with monkeypatch.context() as human:
+        human.setattr(_ontos_cli.sys.stdin, "isatty", lambda: True)
+        human.setattr(_ontos_cli.sys.stdout, "isatty", lambda: True)
+
+        def closed_input(_):
+            raise EOFError
+
+        human.setattr("builtins.input", closed_input)
+        assert main(prefix + ["create", str(source), "--mode", "human"]) == 1
+    capsys.readouterr()
+    assert not store
     assert main(prefix + ["create", str(source), "--mode", "agent"]) == 0
     result = json.loads(capsys.readouterr().out)["result"]
     assert (
