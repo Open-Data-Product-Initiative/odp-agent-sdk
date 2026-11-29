@@ -42,4 +42,8 @@ def open_integration(profile: ConnectionProfile) -> PlatformAdapter:
         from .openmetadata import OpenMetadataAdapter
 
         return OpenMetadataAdapter(profile)
+    if profile.platform == "databricks":
+        from .ontos import OntosAdapter
+
+        return OntosAdapter(profile)
     raise IntegrationError("Connection adapter is unavailable")

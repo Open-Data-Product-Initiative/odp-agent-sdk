@@ -385,9 +385,15 @@ def _print_setup_overview(title="Current settings (local checks only):"):
             + "; credential "
             + generation["credential"]
         )
+        if generation.get("dependency"):
+            print("    Optional dependency: " + generation["dependency"])
     else:
         print("  LLM: " + generation.get("status", "unknown"))
-    for platform, label in (("openmetadata", "OpenMetadata"), ("jira_cloud", "Jira")):
+    for platform, label in (
+        ("openmetadata", "OpenMetadata"),
+        ("jira_cloud", "Jira"),
+        ("databricks", "Databricks Ontos"),
+    ):
         connections = [
             item for item in status["connections"] if item.get("platform") == platform
         ]
@@ -407,6 +413,7 @@ def _print_setup_overview(title="Current settings (local checks only):"):
                     else ""
                 )
             )
+    print("  Optional extensions: open-data-products config extensions list")
     return status
 
 
@@ -426,6 +433,8 @@ def _print_setting_section(kind):
             if item.get("endpoint_origin"):
                 print("  Endpoint origin: " + item["endpoint_origin"])
             print("  Credential: " + item["credential"] + " (value hidden)")
+            if item.get("dependency"):
+                print("  Optional dependency: " + item["dependency"])
             variable = item.get("credential_variable")
             if variable and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", variable):
                 print(
@@ -493,16 +502,20 @@ def run_setup(
     if llm_only or llm_edit_name:
         choice = "1"
     elif connection_action == "add":
-        print("Connection type: 1) OpenMetadata  2) Jira Cloud")
+        print("Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos")
         selected = _prompt("Selection")
+        if selected == "3":
+            return _setup_ontos_connection()
         if selected not in ("1", "2"):
-            raise ValueError("Choose 1 or 2")
+            raise ValueError("Choose 1, 2 or 3")
         choice = "2" if selected == "1" else "3"
     elif connection_action == "edit":
         root = _mapping(_read(Path("connections.yaml")), "connection configuration")
         entries = root.get("connections")
         entry = entries.get(connection_name) if isinstance(entries, dict) else None
         platform = entry.get("platform") if isinstance(entry, dict) else None
+        if platform == "databricks" and entry.get("service") == "ontos":
+            return _setup_ontos_connection(connection_name)
         if platform not in ("openmetadata", "jira_cloud"):
             raise ValueError(
                 "Connection is missing or its platform is not supported for editing"
@@ -512,9 +525,15 @@ def run_setup(
         _print_setup_overview()
         print("Start from a goal: 6) Get to a first result (recommended)")
         print(
-            "Configure: 1) LLM provider  2) OpenMetadata  3) Jira  4) LLM and connections  5) Organization"
+            "Configure: 1) LLM provider  2) OpenMetadata  3) Jira  4) LLM, OpenMetadata and Jira  5) Organization  8) Databricks Ontos  9) Optional extensions"
         )
         choice = _prompt("Selection")
+        if choice == "8":
+            return _setup_ontos_connection()
+        if choice == "9":
+            from ._optional_extensions import print_extensions
+
+            return print_extensions()
         if choice == "6":
             print("Choose a first result:")
             print("  1) Generate an ODPS product from a business document (LLM)")
@@ -548,7 +567,7 @@ def run_setup(
 
         return edit_organization()
     if choice not in ("1", "2", "3", "4", "7"):
-        raise ValueError("Choose 1, 2, 3, 4 or 5")
+        raise ValueError("Choose 1, 2, 3, 4, 5, 6, 8 or 9")
     llm, metadata, jira = (
         choice in ("1", "4", "7"),
         choice in ("2", "4"),
@@ -962,9 +981,12 @@ def run_setup(
 
 def config_status(*, test=False, llm_test=False):
     """Inspect local settings and optionally test read-only connections."""
+    from ._optional_extensions import extension_status
+
     result = {
         "generation": {"status": "not configured"},
         "connections": [],
+        "extensions": extension_status(),
         "next_steps": [],
         "notes": [
             "Local checks only; connectivity was not tested.",
@@ -991,11 +1013,11 @@ def config_status(*, test=False, llm_test=False):
     if test and not llm_test:
         result["notes"][
             0
-        ] = "Read-only OpenMetadata and Jira connection checks requested; LLM connectivity was not tested."
+        ] = "Read-only OpenMetadata, Jira and Databricks Ontos connection checks requested; LLM connectivity was not tested."
     elif llm_test:
         result["notes"][
             0
-        ] = "OpenMetadata and Jira checks are read-only; the LLM test sends a short prompt and may incur cost."
+        ] = "OpenMetadata, Jira and Databricks Ontos checks are read-only; the LLM test sends a short prompt and may incur cost."
     saved = dict(os.environ)
     try:
         if Path(".env").exists() or Path(".env").is_symlink():
@@ -1017,6 +1039,19 @@ def config_status(*, test=False, llm_test=False):
                         else "missing" if key else "not required"
                     ),
                 }
+                if settings.provider_type == "llama-cpp":
+                    extension = next(
+                        e for e in result["extensions"] if e["name"] == "llama-cpp"
+                    )
+                    result["generation"]["dependency"] = extension["status"]
+                    if extension["status"] == "not detected":
+                        result["next_steps"].append(
+                            {
+                                "scope": "LLM",
+                                "reason": "llama.cpp dependency not detected",
+                                "command": extension["install"],
+                            }
+                        )
                 if key:
                     result["generation"]["credential_variable"] = key
                     if not os.environ.get(key) and re.fullmatch(
@@ -1137,6 +1172,33 @@ def config_status(*, test=False, llm_test=False):
                                         else None
                                     ),
                                 )
+                    elif platform == "databricks":
+                        profile = _resolve_discovery_profile(str(path), name)
+                        item["endpoint_origin"] = _origin(profile.base_url)
+                        item["mode"] = (
+                            "read-only" if profile.read_only else "read-write"
+                        )
+                        item["credential"] = "Databricks OAuth (not checked)"
+                        extension = next(
+                            e for e in result["extensions"] if e["name"] == "databricks"
+                        )
+                        item["dependency"] = extension["status"]
+                        if extension["status"] == "not detected":
+                            result["next_steps"].append(
+                                {
+                                    "scope": name,
+                                    "reason": "Databricks SDK dependency not detected",
+                                    "command": extension["install"],
+                                }
+                            )
+                        if test:
+                            try:
+                                with open_integration(profile) as adapter:
+                                    adapter.check_connection()
+                                item["connectivity"] = "passed"
+                            except Exception as exc:
+                                item["connectivity"] = _test_failure(exc)
+                                _record_test_failure(result, name, item["connectivity"])
                     elif platform == "jira_cloud":
                         profile = load_jira_connection(path, name)
                         item["endpoint_origin"] = _origin(profile.base_url)
@@ -1242,6 +1304,8 @@ def run_status(*, as_json=False, test=False, llm_test=False):
             if generation.get("endpoint_origin"):
                 print("  Endpoint origin: " + generation["endpoint_origin"])
             print("  Credential: " + generation["credential"])
+            if generation.get("dependency"):
+                print("  Optional dependency: " + generation["dependency"])
             if generation.get("credential_variable"):
                 print("  Credential variable: " + generation["credential_variable"])
             if generation.get("connectivity"):
@@ -1274,6 +1338,7 @@ def run_status(*, as_json=False, test=False, llm_test=False):
                 ("endpoint_origin", "Endpoint origin"),
                 ("mode", "Access mode"),
                 ("credential", "Credential"),
+                ("dependency", "Optional dependency"),
                 ("credential_variable", "Credential variable"),
                 ("project_key", "Jira project"),
                 ("issue_type_id", "Jira issue type ID"),
@@ -1296,6 +1361,10 @@ def run_status(*, as_json=False, test=False, llm_test=False):
                     )
         if not result["connections"]:
             print("  none configured")
+        print("Optional extensions:")
+        for extension in result["extensions"]:
+            print("  " + extension["name"] + ": " + extension["status"])
+        print("  Details: open-data-products config extensions list")
         if result["next_steps"]:
             print("Next steps:")
             for step in result["next_steps"]:
@@ -1390,6 +1459,83 @@ def run_connections_add():
     return run_setup(connection_action="add")
 
 
+def _setup_ontos_connection(connection_name=None):
+    """Add an Ontos connection with browser-based Databricks login."""
+    from .integrations.config import load_integration_config
+    from ._optional_extensions import extension_status
+
+    dependency = next(e for e in extension_status() if e["name"] == "databricks")
+    print(
+        "Databricks SDK dependency: " + dependency["status"] + " (local detection only)"
+    )
+    if dependency["status"] == "not detected":
+        print("Install when needed: " + dependency["install"])
+
+    path = Path("connections.yaml")
+    previous = _read(path)
+    root = _mapping(previous, "connection configuration") or {
+        "version": 1,
+        "connections": {},
+    }
+    if root.get("version") != 1 or not isinstance(root.get("connections"), dict):
+        raise ValueError("Invalid connection configuration")
+    name = connection_name or _prompt("Connection name", "ontos")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or (
+        not connection_name and name in root["connections"]
+    ):
+        raise ValueError("Invalid or already configured connection name")
+    existing = root["connections"].get(name) if connection_name else None
+    workspace = _prompt(
+        "Databricks workspace URL", existing.get("workspace_url") if existing else None
+    )
+    app_url = _prompt("Ontos app URL", existing.get("base_url") if existing else None)
+    mode = _prompt(
+        "Access mode (read-only or read-write)",
+        (
+            "read-only"
+            if not existing or existing.get("read_only", True)
+            else "read-write"
+        ),
+    )
+    if mode not in ("read-only", "read-write"):
+        raise ValueError("Choose read-only or read-write")
+    profile = {
+        "platform": "databricks",
+        "service": "ontos",
+        "workspace_url": workspace,
+        "base_url": app_url,
+        "read_only": mode == "read-only",
+        "auth": (
+            existing.get("auth", {"type": "oauth_browser"})
+            if existing
+            else {"type": "oauth_browser"}
+        ),
+    }
+    root["connections"][name] = profile
+    root.setdefault("default_connection", name)
+    payload = yaml.safe_dump(root, sort_keys=False).encode()
+    with tempfile.TemporaryDirectory(prefix="odp-ontos-config-") as directory:
+        temp = Path(directory) / "connections.yaml"
+        temp.write_bytes(
+            yaml.safe_dump({"version": 1, "connections": {name: profile}}).encode()
+        )
+        load_integration_config(temp)
+    print("Ontos connection: " + name + "; mode: " + mode)
+    print(
+        "YAML comments and formatting may change; no credential is stored in this file."
+    )
+    if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("No files changed.")
+        return 0
+    _write(path, payload, previous)
+    print(
+        "Saved. Run open-data-products connect "
+        + name
+        + " to sign in and check access."
+    )
+    return 0
+
+
 def run_connections_edit(name):
     """Review changes to an existing named connection."""
     return run_setup(connection_action="edit", connection_name=name)
@@ -1416,7 +1562,8 @@ def run_connections_list(*, as_json=False):
             {
                 "name": name,
                 "platform": platform,
-                "supported": platform in ("openmetadata", "jira_cloud"),
+                "supported": platform in ("openmetadata", "jira_cloud")
+                or (platform == "databricks" and entry.get("service") == "ontos"),
                 "mode": (
                     ("read-only" if mode else "read-write")
                     if isinstance(mode, bool)

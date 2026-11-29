@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 TOP_LEVEL_HELP = """\
 Getting started:
   open-data-products config setup
+  open-data-products config extensions list
   LLM and platform commands require configuration; offline validation does not.
 
 Examples:
@@ -57,6 +58,7 @@ Examples:
   open-data-products handover prepare --input brief.md --discovery openmetadata
   open-data-products jira deliver --input WORKSPACE
   open-data-products openmetadata products create products/ --domain "Banking"
+  open-data-products databricks ontos products list
   open-data-products recipe list
 
 Next steps:
@@ -681,6 +683,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "  open-data-products config connections list\n"
             "  open-data-products config connections add\n"
             "  open-data-products config connections edit --name openmetadata\n"
+            "  open-data-products config extensions list\n"
             "  open-data-products config status --json\n"
             "  open-data-products config status --test\n"
             "  open-data-products config generation --check"
@@ -699,6 +702,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "test",
             "llm",
             "connections",
+            "extensions",
             "credentials",
             "organization",
         ],
@@ -709,7 +713,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "llm_action",
         nargs="?",
         choices=["add", "list", "use", "edit", "set", "show"],
-        help="Provider, connection or credential operation.",
+        help="Provider, connection, extension or credential operation.",
     )
     config_parser.add_argument(
         "--name", help="Provider, connection or credential environment variable name."
@@ -749,7 +753,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     config_parser.add_argument(
         "--test",
         action="store_true",
-        help="For config status, test OpenMetadata and Jira connections (read-only).",
+        help="For config status, test platform connections (read-only).",
     )
     config_parser.add_argument(
         "--print",
@@ -1890,6 +1894,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._guided_cli import add_guided_parsers
 
     add_guided_parsers(subparsers)
+    from .integrations._ontos_cli import add_ontos_parser
+
+    add_ontos_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -1928,6 +1935,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "connect",
             "products",
             "openmetadata",
+            "databricks",
             "jira",
         ):
             from ._guided_handoff import _load_env_file
@@ -2096,6 +2104,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_integrations(args)
+            )
+        if args.command == "databricks":
+            from .integrations._ontos_cli import handle_ontos
+
+            return _finalize_activity(
+                args, activity_context, activity_start_time, handle_ontos(args)
             )
         if args.command in ("connect", "products", "openmetadata"):
             from .integrations._guided_cli import handle_guided
@@ -2296,6 +2310,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                     activity_context,
                     activity_start_time,
                     run_credentials_set(args.name),
+                )
+            if args.domain == "extensions":
+                from ._optional_extensions import print_extensions
+
+                if args.llm_action not in (None, "list") or any(
+                    (
+                        args.name,
+                        args.config_path,
+                        args.copy_to,
+                        args.copy_prompts_to,
+                        args.overwrite,
+                        args.check,
+                        args.print,
+                        args.test,
+                    )
+                ):
+                    raise ValueError("Use config extensions list [--json]")
+                return _finalize_activity(
+                    args,
+                    activity_context,
+                    activity_start_time,
+                    print_extensions(as_json=args.json),
                 )
             if args.domain == "connections":
                 from ._config_setup import (

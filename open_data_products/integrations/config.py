@@ -64,6 +64,8 @@ class ConnectionProfile:
     token_source: str = "env"
     keychain_service: Optional[str] = None
     keychain_account: Optional[str] = None
+    workspace_url: Optional[str] = None
+    databricks_auth: Optional[str] = None
 
     def token(self) -> str:
         """Resolve the bearer token only when making a request."""
@@ -147,6 +149,58 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
     for name, raw in entries.items():
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
             raise ConfigurationError("Invalid connection name")
+        if isinstance(raw, dict) and raw.get("platform") == "databricks":
+            raw = _object(
+                raw,
+                {
+                    "platform",
+                    "service",
+                    "base_url",
+                    "workspace_url",
+                    "read_only",
+                    "auth",
+                },
+                "connection",
+            )
+            if raw.get("service") != "ontos":
+                raise ConfigurationError("Unsupported Databricks service")
+            auth = _object(raw.get("auth"), {"type"}, "authentication")
+            auth_type = auth.get("type")
+            if auth_type != "oauth_browser":
+                raise ConfigurationError("Unsupported Databricks authentication")
+            urls = []
+            for key in ("base_url", "workspace_url"):
+                url = raw.get(key)
+                if not isinstance(url, str) or any(
+                    c.isspace() or ord(c) < 32 for c in url
+                ):
+                    raise ConfigurationError("Invalid Databricks URL")
+                try:
+                    parts = urlsplit(url)
+                    _ = parts.port
+                except ValueError:
+                    raise ConfigurationError("Invalid Databricks URL") from None
+                if (
+                    parts.scheme != "https"
+                    or not parts.hostname
+                    or parts.username
+                    or parts.password
+                    or parts.query
+                    or parts.fragment
+                    or parts.path not in ("", "/")
+                ):
+                    raise ConfigurationError("Databricks URLs must be HTTPS origins")
+                urls.append(urlunsplit((parts.scheme, parts.netloc, "", "", "")))
+            profiles[name] = ConnectionProfile(
+                name,
+                "databricks",
+                urls[0],
+                "",
+                read_only=_boolean(raw.get("read_only", True), "read_only"),
+                workspace_url=urls[1],
+                databricks_auth=auth_type,
+            )
+            continue
         raw = _object(
             raw, {"platform", "base_url", "read_only", "auth", "http"}, "connection"
         )

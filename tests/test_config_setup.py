@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 import yaml
@@ -1167,3 +1168,164 @@ def test_first_result_setup_guides_offline_contract_conversion(
     assert "No LLM or platform setup is required" in output
     assert "product wrap-contract --input contract.yaml" in output
     assert not (tmp_path / "generation.config.yaml").exists()
+
+
+def test_setup_main_menu_adds_ontos_without_changing_other_connections(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    original = {
+        "version": 1,
+        "default_connection": "existing",
+        "connections": {
+            "existing": {
+                "platform": "openmetadata",
+                "base_url": "https://metadata.example.test",
+                "read_only": True,
+                "auth": {
+                    "type": "bearer_token",
+                    "token": {"source": "env", "name": "OM_TEST_TOKEN"},
+                },
+            }
+        },
+    }
+    (tmp_path / "connections.yaml").write_text(yaml.safe_dump(original))
+    _interactive(
+        monkeypatch,
+        [
+            "8",
+            "ontos",
+            "https://workspace.example.test",
+            "https://ontos.example.test",
+            "read-write",
+            "y",
+        ],
+        [],
+    )
+    assert main(["config", "setup"]) == 0
+    text = capsys.readouterr().out
+    assert "Databricks Ontos: not configured" in text
+    assert "8) Databricks Ontos" in text
+    assert "Databricks SDK dependency:" in text
+    result = yaml.safe_load((tmp_path / "connections.yaml").read_text())
+    assert result["connections"]["existing"] == original["connections"]["existing"]
+    assert result["default_connection"] == "existing"
+    assert result["connections"]["ontos"]["auth"] == {"type": "oauth_browser"}
+    assert result["connections"]["ontos"]["read_only"] is False
+    assert not (tmp_path / ".env").exists()
+
+
+def test_extensions_list_covers_declared_extras_and_reports_detection(
+    tmp_path, monkeypatch, capsys
+):
+    from open_data_products import _optional_extensions as ext
+
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        ext,
+        "_distribution_version",
+        lambda name: "1.2.3" if name == "databricks-sdk" else None,
+    )
+    monkeypatch.setattr(ext, "_contract_module_present", lambda: False)
+    monkeypatch.setattr(ext.shutil, "which", lambda _: None)
+    assert main(["config", "extensions", "list", "--json"]) == 0
+    found = {
+        item["name"]: item for item in json.loads(capsys.readouterr().out)["extensions"]
+    }
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert set(found) == set(project["project"]["optional-dependencies"])
+    assert found["databricks"]["status"] == "detected"
+    assert found["databricks"]["distribution_version"] == "1.2.3"
+    assert found["contracts-all"]["status"] == "not verifiable"
+    assert found["dev"]["status"] == "not verifiable"
+    assert all("python -m pip install" in x["install"] for x in found.values())
+    assert not list(tmp_path.iterdir())
+
+
+def test_ontos_status_reports_missing_optional_dependency(
+    tmp_path, monkeypatch, capsys
+):
+    from open_data_products import _optional_extensions as ext
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ext, "_distribution_version", lambda _: None)
+    monkeypatch.setattr(ext, "_contract_module_present", lambda: False)
+    monkeypatch.setattr(ext.shutil, "which", lambda _: None)
+    root = {
+        "version": 1,
+        "connections": {
+            "ontos": {
+                "platform": "databricks",
+                "service": "ontos",
+                "base_url": "https://ontos.example.test",
+                "workspace_url": "https://workspace.example.test",
+                "read_only": True,
+                "auth": {"type": "oauth_browser"},
+            }
+        },
+    }
+    (tmp_path / "connections.yaml").write_text(yaml.safe_dump(root))
+    assert main(["config", "status", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    connection = next(x for x in result["connections"] if x["name"] == "ontos")
+    assert (
+        connection["status"] == "configured"
+        and connection["dependency"] == "not detected"
+    )
+    assert any(
+        step["scope"] == "ontos" and "open-data-products[databricks]" in step["command"]
+        for step in result["next_steps"]
+    )
+    assert (
+        next(x for x in result["extensions"] if x["name"] == "databricks")["status"]
+        == "not detected"
+    )
+
+
+def test_setup_extensions_menu_is_read_only(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _interactive(monkeypatch, ["9"], [])
+    assert main(["config", "setup"]) == 0
+    output = capsys.readouterr().out
+    assert "Optional extensions (local detection only; no installation)" in output
+    assert (
+        "contracts-all" in output and "llama-cpp" in output and "databricks" in output
+    )
+    assert not list(tmp_path.iterdir())
+
+
+def test_status_shows_missing_llama_cpp_dependency_for_selected_provider(
+    tmp_path, monkeypatch, capsys
+):
+    from open_data_products import _optional_extensions as ext
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ext, "_distribution_version", lambda _: None)
+    monkeypatch.setattr(ext, "_contract_module_present", lambda: False)
+    monkeypatch.setattr(ext.shutil, "which", lambda _: None)
+    (tmp_path / "generation.config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "provider": "embedded",
+                "providers": {
+                    "embedded": {
+                        "type": "llama-cpp",
+                        "model": "test-model",
+                        "modelPath": "models/test.gguf",
+                    }
+                },
+            }
+        )
+    )
+    assert main(["config", "status", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["generation"]["status"] == "configured"
+    assert data["generation"]["dependency"] == "not detected"
+    assert any(
+        step["scope"] == "LLM" and "open-data-products[llama-cpp]" in step["command"]
+        for step in data["next_steps"]
+    )

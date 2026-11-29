@@ -77,6 +77,9 @@ open-data-products = "open_data_products.cli:main"
 open-data-products-odpg-generate = "open_data_products.odpg.cli:generate_main"
 
 [project.optional-dependencies]
+databricks = [
+    "databricks-sdk>=0.60",
+]
 contracts = [
     "datacontract-cli>=0.12.3; python_version < '3.13'",
 ]

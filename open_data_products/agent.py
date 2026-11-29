@@ -18,7 +18,7 @@ from .odpc import (
 from .odpg import explain_graph, load_graph, validate_graph
 from .odps import OpenDataProduct
 from .odps.exceptions import ODPSValidationError
-from .odps.versions import ODPS_V41, detect_version, load_schema
+from .odps.versions import ODPS_V41, ODPS_V42, detect_version, load_schema
 from .odpv import load_vocabulary, validate_vocabulary
 from .results import Reference, ValidationResult
 
@@ -92,7 +92,19 @@ def validate_document(
                 if isinstance(loaded, OpenDataProduct)
                 else OpenDataProduct.from_dict(loaded)
             )
-            product.validate()
+            if version == ODPS_V42 and not isinstance(document, OpenDataProduct):
+                # The original mapping has already passed the v4.2 schema check.
+                # Revalidating the model's lossy serialization can reject valid
+                # source documents; retain the model's behavioral validators.
+                from .odps.protocols import validate_protocol_compliance
+                from .odps.validation import ODPSValidationFramework
+
+                issues = validate_protocol_compliance(product, "ODPSDocumentProtocol")
+                issues.extend(ODPSValidationFramework().validate(product))
+                if issues:
+                    raise ODPSValidationError("Validation errors: " + "; ".join(issues))
+            else:
+                product.validate()
             return ValidationResult(True, spec, kind, path=source_path, version=version)
         except ODPSValidationError as exc:
             return ValidationResult(
@@ -305,10 +317,15 @@ def _validate_raw_odps_document(
         markers = " ".join(
             (str(raw.get("schema", "")).lower(), str(raw.get("version", "")).lower())
         )
-        if "v4.1" in markers or "v4.2" in markers or markers.strip() in {
-            "4.1",
-            "4.2",
-        }:
+        if (
+            "v4.1" in markers
+            or "v4.2" in markers
+            or markers.strip()
+            in {
+                "4.1",
+                "4.2",
+            }
+        ):
             return [
                 "/: conflicting ODPS version and schema marker; expected matching "
                 "v4.1 or v4.2 values"
@@ -331,9 +348,9 @@ def _validate_raw_odps_document(
         if version == ODPS_V41
         else _validate_odps_v42_semantics(raw)
     )
-    return marker_errors + shape_errors + [
-        _format_schema_error(error) for error in errors
-    ]
+    return (
+        marker_errors + shape_errors + [_format_schema_error(error) for error in errors]
+    )
 
 
 def _is_odps_v41(document: Dict[str, Any]) -> bool:
@@ -413,7 +430,11 @@ def _validate_odps_v42_semantics(document: Dict[str, Any]) -> List[str]:
             )
             continue
         profile_name = reference[len(expected) :]
-        if not profile_name or "/" in profile_name or profile_name not in contract_profiles:
+        if (
+            not profile_name
+            or "/" in profile_name
+            or profile_name not in contract_profiles
+        ):
             errors.append(
                 "/product/dataAccess/{0}/contract: invalid-contract-target; "
                 "profile '{1}' does not exist".format(access_name, profile_name)

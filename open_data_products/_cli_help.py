@@ -28,6 +28,7 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
                 "handover",
                 "jira",
                 "openmetadata",
+                "databricks",
                 "generate",
                 "product",
             ):
@@ -115,7 +116,7 @@ def show_focused_help(argv):
         (
             "setup",
             None,
-        ): "Configure LLM, platform connections, or organization defaults with an interactive review.",
+        ): "Configure LLM, OpenMetadata, Jira, Databricks Ontos, or organization defaults with an interactive review. Inspect optional extensions without installing them.",
         (
             "show",
             None,
@@ -127,7 +128,15 @@ def show_focused_help(argv):
         (
             "test",
             None,
-        ): "Test the configured LLM, OpenMetadata and Jira. The LLM test sends a short prompt and may incur cost; platform checks are read-only.",
+        ): "Test the configured LLM and platform connections. The LLM test sends a short prompt and may incur cost; platform checks are read-only.",
+        (
+            "extensions",
+            None,
+        ): "List optional SDK extensions and locally detected dependencies. Detection does not verify compatibility or connectivity; packages are not installed.",
+        (
+            "extensions",
+            "list",
+        ): "List optional SDK extensions and locally detected dependencies. Detection does not verify compatibility or connectivity; packages are not installed.",
         ("llm", None): "Manage named LLM providers. Choose add, list, use or edit.",
         (
             "llm",
@@ -146,7 +155,7 @@ def show_focused_help(argv):
         (
             "connections",
             "add",
-        ): "Interactively add a named OpenMetadata or Jira Cloud connection.",
+        ): "Interactively add a named OpenMetadata, Jira Cloud or Databricks Ontos connection.",
         (
             "connections",
             "list",
@@ -178,7 +187,10 @@ def show_focused_help(argv):
             "credentials",
             None,
         ): "Next: open-data-products config credentials set --name OPENAI_API_KEY",
-        ("setup", None): "Next: open-data-products config show",
+        (
+            "setup",
+            None,
+        ): "Next: open-data-products config show; open-data-products config extensions list",
         ("organization", None): "Change: open-data-products config organization edit",
         ("llm", "add"): "Next: open-data-products config llm use --name PROVIDER",
         ("connections", "add"): "Next: open-data-products config connections list",
@@ -202,6 +214,8 @@ def show_focused_help(argv):
         ("organization", "show"),
         ("organization", None),
         ("connections", "list"),
+        ("extensions", None),
+        ("extensions", "list"),
         ("show", None),
         ("status", None),
         ("test", None),
