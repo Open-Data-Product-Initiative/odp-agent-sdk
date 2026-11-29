@@ -24,8 +24,9 @@ def add_guided_parsers(subparsers: argparse._SubParsersAction) -> None:
     connect = subparsers.add_parser(
         "connect",
         help="Select a platform connection for this workspace",
-        description="Select a named profile from the connection configuration for guided OpenMetadata commands.",
-        epilog="Example: open-data-products connect openmetadata --config connections.yaml",
+        description="Check and select a named OpenMetadata or Databricks Ontos connection for this workspace.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n  open-data-products connect openmetadata --config connections.yaml\n  open-data-products connect ontos --config connections.yaml",
     )
     connect.add_argument("connection", nargs="?", help="Connection profile name")
     connect.add_argument("--config", help="Connection configuration YAML")

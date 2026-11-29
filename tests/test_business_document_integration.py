@@ -11,7 +11,12 @@ import yaml
 
 from open_data_products import OpenMetadataAdapter, validate_document
 from open_data_products.generation import generate_local_artifact
-from open_data_products.integrations import ConnectionProfile
+from open_data_products.integrations import ConnectionProfile, IntegrationError
+from open_data_products.integrations._ontos_mapping import (
+    map_odps_41_to_ontos,
+    map_odps_to_ontos,
+    restore_odps,
+)
 
 BUSINESS_TEXT = """Product ID: business-queue-test
 Name: Airport Queue Monitoring
@@ -79,6 +84,114 @@ class _Opener:
                 b'{"id":"2ae0905f-bf50-4491-bd19-e82e6ae6f05f","name":"business-queue-test","fullyQualifiedName":"business-queue-test","displayName":"Airport Queue Monitoring","description":"A dataset for airport staff to monitor queues and respond to congestion.","dataProductType":"DATASET","visibility":"PRIVATE","domains":[{"fullyQualifiedName":"test-domain"}],"version":0.1}'
             )
         raise AssertionError("Unexpected integration request")
+
+
+@pytest.mark.parametrize("version", ["4.1", "4.2"])
+@pytest.mark.parametrize("extension", ["md", "docx"])
+def test_business_document_generates_odps_and_ontos_payload(
+    tmp_path, version, extension
+):
+    from open_data_products.integrations.ontos import OntosAdapter
+
+    source = tmp_path / ("business-brief." + extension)
+    if extension == "docx":
+        _word_document(source, BUSINESS_TEXT)
+    else:
+        source.write_text(BUSINESS_TEXT, encoding="utf-8")
+
+    def model(prompt, model_name):
+        assert "airport staff to monitor queues" in prompt
+        if prompt.startswith("# Extract ODPS Product Facts"):
+            return "product:\n  productID: business-queue-test\n  name: Airport Queue Monitoring\nevidenceGaps: []\n"
+        return f"""schema: https://opendataproducts.org/v{version}/schema/odps.json
+version: "{version}"
+product:
+  details:
+    en:
+      name: Airport Queue Monitoring
+      productID: business-queue-test
+      visibility: private
+      status: development
+      type: dataset
+      description: A dataset for airport staff to monitor queues and respond to congestion.
+"""
+
+    artifact = generate_local_artifact(
+        "odps-product",
+        source,
+        tmp_path / "generated",
+        client=model,
+        odps_version=version,
+    )
+    assert artifact.valid_yaml, artifact.errors
+    document = yaml.safe_load(artifact.output_path.read_text())
+    assert document["version"] == version
+    assert validate_document(document).valid
+    mapping = map_odps_to_ontos(document)
+    assert restore_odps(mapping.payload) == document
+    assert mapping.payload["id"] == "business-queue-test"
+    assert mapping.payload["name"] == "Airport Queue Monitoring"
+    assert mapping.payload["status"] == "draft"
+    assert mapping.payload["description"]["purpose"] in BUSINESS_TEXT
+    assert "product.details.en.visibility" in mapping.preserved
+    assert "product.details.en.status" in mapping.preserved
+    assert "product.details.en.type" in mapping.preserved
+    adapter = object.__new__(OntosAdapter)
+    adapter.profile = ConnectionProfile(
+        "test",
+        "databricks",
+        "https://ontos.example.test",
+        "",
+        read_only=False,
+        workspace_url="https://workspace.example.test",
+        databricks_auth="oauth_browser",
+    )
+    adapter._closed = False
+
+    class Auth:
+        def authenticate(self):
+            return {"Authorization": "Bearer test-token"}
+
+    class OntosOpener:
+        def open(self, req, timeout):
+            assert req.method == "POST"
+            assert req.full_url == "https://ontos.example.test/api/data-products"
+            sent = json.loads(req.data)
+            assert sent == mapping.payload
+            return _Response(
+                json.dumps(
+                    dict(sent, id="034d89aa-4291-47fd-945c-f1b485b381ca")
+                ).encode()
+            )
+
+    import json
+
+    adapter._auth = Auth()
+    adapter._opener = OntosOpener()
+    created = adapter.create_product(mapping.payload)
+    assert created["id"] == "034d89aa-4291-47fd-945c-f1b485b381ca"
+
+
+def test_ontos_mapping_rejects_invalid_or_other_version():
+    with pytest.raises(IntegrationError, match="valid OpenDataProducts.org ODPS 4.1"):
+        map_odps_41_to_ontos({"version": "4.1", "product": {}})
+    document = {
+        "schema": "https://opendataproducts.org/v4.2/schema/odps.json",
+        "version": "4.2",
+        "product": {
+            "details": {
+                "en": {
+                    "name": "Airport Queue Monitoring",
+                    "productID": "business-queue-test",
+                    "visibility": "private",
+                    "status": "development",
+                    "type": "dataset",
+                }
+            }
+        },
+    }
+    with pytest.raises(IntegrationError, match="valid OpenDataProducts.org ODPS 4.1"):
+        map_odps_41_to_ontos(document)
 
 
 @pytest.mark.parametrize("extension", ["md", "docx"])

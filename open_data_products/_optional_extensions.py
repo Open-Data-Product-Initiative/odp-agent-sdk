@@ -1,0 +1,102 @@
+"""Inspect optional SDK dependency availability without installing software."""
+
+from importlib import metadata, util
+import shutil
+import sys
+
+_EXTENSIONS = (
+    ("databricks", "Databricks Ontos authentication", "databricks-sdk"),
+    ("contracts", "Data Contract CLI validation and export", "datacontract-cli"),
+    ("contracts-all", "Data Contract CLI and optional connectors", "datacontract-cli"),
+    ("measurements", "Token-count measurement", "tiktoken"),
+    ("email", "Outlook .msg document intake", "extract-msg"),
+    ("llama-cpp", "Embedded llama.cpp model provider", "llama-cpp-python"),
+    ("dev", "Development and testing tools", None),
+)
+
+
+def _distribution_version(name):
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def _contract_module_present():
+    try:
+        return util.find_spec("datacontract") is not None
+    except (ImportError, ValueError, AttributeError):
+        return False
+
+
+def extension_status():
+    """Report optional dependency detection and installation guidance."""
+    results = []
+    for extra, description, distribution in _EXTENSIONS:
+        version = _distribution_version(distribution) if distribution else None
+        executable = (
+            bool(shutil.which("datacontract"))
+            if extra in ("contracts", "contracts-all")
+            else False
+        )
+        module = (
+            _contract_module_present()
+            if extra in ("contracts", "contracts-all")
+            else False
+        )
+        detected = bool(version or executable or module)
+        supported = not (
+            extra in ("contracts", "contracts-all") and sys.version_info >= (3, 13)
+        ) and not (extra == "measurements" and sys.version_info < (3, 9))
+        if extra in ("contracts-all", "dev"):
+            status = "not verifiable"
+        elif detected:
+            status = "detected"
+        elif not supported:
+            status = "not supported by this Python version"
+        else:
+            status = "not detected"
+        note = "Dependency detection does not verify import, compatibility or connectivity."
+        if extra == "contracts-all":
+            note = "Extra installation and connector coverage cannot be determined from package metadata."
+        elif extra == "dev":
+            note = (
+                "The complete development toolchain and its versions are not checked."
+            )
+        elif extra == "contracts" and executable and not (version or module):
+            note = "An external datacontract command was detected; its version and compatibility were not tested."
+        if not supported and extra in ("contracts", "contracts-all"):
+            note += " The packaged extra installs datacontract-cli only on Python below 3.13; an existing external command may still be usable."
+        elif not supported:
+            note += " The packaged extra installs tiktoken only on Python 3.9 or later."
+        item = {
+            "name": extra,
+            "purpose": description,
+            "status": status,
+            "install": "python -m pip install 'open-data-products[" + extra + "]'",
+            "note": note,
+        }
+        if version:
+            item["distribution_version"] = version
+        results.append(item)
+    return results
+
+
+def print_extensions(*, as_json=False):
+    """Display optional extension status and installation commands."""
+    import json
+
+    items = extension_status()
+    if as_json:
+        print(json.dumps({"extensions": items}, indent=2))
+    else:
+        print("Optional extensions (local detection only; no installation):")
+        for item in items:
+            print("  " + item["name"] + ": " + item["status"] + " — " + item["purpose"])
+            if item.get("distribution_version"):
+                print(
+                    "    Detected distribution version: " + item["distribution_version"]
+                )
+            print("    " + item["note"])
+            print("    Install: " + item["install"])
+    return 0
