@@ -2871,6 +2871,55 @@ def test_build_portfolio_continues_after_one_product_source_fails(
     assert "Fallback reason:" in html
 
 
+def test_build_reuses_failed_source_fallback_without_overwriting_edits(
+    tmp_path: Path,
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    (sources / "products" / "aaa-bad-product.md").write_text(
+        "Product discussion: malformed source that fails product reference generation.\n"
+    )
+
+    def partially_failing_client(prompt: str, model: str) -> str:
+        if (
+            prompt.startswith("# Generate ODPS Data Product")
+            and "aaa-bad-product.md" in prompt
+        ):
+            return "productReferences: []\n"
+        return staged_portfolio_client(prompt, model)
+
+    options = {
+        "objectives": sources / "objectives",
+        "use_cases": sources / "use-cases",
+        "signals": sources / "signals",
+        "products": sources / "products",
+        "client": partially_failing_client,
+        "model": "test-model",
+    }
+    build_portfolio(workspace, **options)
+    product = (
+        workspace
+        / "odps"
+        / "products"
+        / "product-discussion-malformed-source-that-fails-product-reference-generation.yaml"
+    )
+    data = yaml.safe_load(product.read_text())
+    data["product"]["details"]["en"]["valueProposition"] = "Human reviewed edit"
+    product.write_text(yaml.safe_dump(data, sort_keys=False))
+    result = build_portfolio(workspace, **options)
+    assert (
+        yaml.safe_load(product.read_text())["product"]["details"]["en"][
+            "valueProposition"
+        ]
+        == "Human reviewed edit"
+    )
+    assert any(
+        "Preserved existing fallback product reference" in warning
+        for warning in result["warnings"]
+    )
+
+
 def test_build_portfolio_reports_skipped_msg_sources_without_counting_warning_lane(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4210,6 +4259,224 @@ def test_refresh_portfolio_uses_state_sources_and_snapshots_previous_html(
     ).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("change_source", [True, False])
+def test_refresh_retries_unchanged_source_after_generation_failure(
+    tmp_path: Path,
+    change_source: bool,
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    objective = sources / "objectives" / "retention-objective.md"
+    if change_source:
+        objective.write_text(
+            "Business objective: Reduce churn and protect renewals with revised policy\n"
+        )
+
+    def failing_client(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            raise RuntimeError("temporary objective failure")
+        return fake_portfolio_client(prompt, model)
+
+    first = refresh_portfolio(
+        workspace,
+        client=failing_client,
+        model="test-model",
+        all_sources=not change_source,
+    )
+    assert any(
+        "temporary objective failure" in warning for warning in first["warnings"]
+    )
+    assert len(first["pendingSources"]["objectives"]) == 1
+    assert (
+        load_mapping(workspace / "portfolio-state.yaml")["pendingSources"]
+        == first["pendingSources"]
+    )
+    repeated = refresh_portfolio(workspace, client=failing_client, model="test-model")
+    assert repeated["processedSourceCounts"]["objectives"] == 1
+    assert repeated["pendingSources"] == first["pendingSources"]
+    calls = []
+
+    def recovering_client(prompt: str, model: str) -> str:
+        calls.append(prompt)
+        return fake_portfolio_client(prompt, model)
+
+    second = refresh_portfolio(workspace, client=recovering_client, model="test-model")
+    assert second["processedSourceCounts"]["objectives"] == 1
+    assert any(
+        prompt.startswith("# Generate ODPC Business Objective") for prompt in calls
+    )
+    assert second["pendingSources"] == {}
+    assert "pendingSources" not in load_mapping(workspace / "portfolio-state.yaml")
+    third = refresh_portfolio(
+        workspace, client=lambda *_: pytest.fail("unexpected retry"), model="test-model"
+    )
+    assert third["llmCallCount"] == 0
+
+
+@pytest.mark.parametrize("failing_phase", ["reference", "odps"])
+def test_refresh_retries_product_after_partial_generation_failure(
+    tmp_path: Path, failing_phase: str
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    product_source = sources / "products" / "customer.md"
+    product_source.write_text("Product discussion: Customer Product revised\n")
+
+    def failing_client(prompt: str, model: str) -> str:
+        if failing_phase == "reference" and prompt.startswith(
+            "# Generate ODPS Data Product"
+        ):
+            raise RuntimeError("temporary product reference failure")
+        if failing_phase == "odps" and prompt.startswith(
+            "# Extract ODPS Product Facts"
+        ):
+            raise RuntimeError("temporary ODPS failure")
+        return fake_portfolio_client(prompt, model)
+
+    first = refresh_portfolio(workspace, client=failing_client, model="test-model")
+    assert first["processedSourceCounts"]["products"] == 1
+    assert len(first["pendingSources"]["products"]) == 1
+    assert any("temporary" in warning for warning in first["warnings"])
+    second = refresh_portfolio(
+        workspace, client=fake_portfolio_client, model="test-model"
+    )
+    assert second["processedSourceCounts"]["products"] == 1
+    assert second["processedSourceCounts"]["objectives"] == 0
+    assert second["pendingSources"] == {}
+
+
+def test_refresh_preserves_existing_human_edited_product_on_generation_collision(
+    tmp_path: Path,
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    product = workspace / "odps" / "products" / "customer-product.yaml"
+    reference = workspace / "odpc" / "fragments" / "product_reference_pr-customer.yaml"
+    document = yaml.safe_load(product.read_text())
+    document["product"]["details"]["en"]["valueProposition"] = "Human edited value"
+    product.write_text(yaml.safe_dump(document, sort_keys=False))
+    reference_doc = yaml.safe_load(reference.read_text())
+    reference_doc["productReference"]["x-human-note"] = "Human edited reference"
+    reference.write_text(yaml.safe_dump(reference_doc, sort_keys=False))
+    (sources / "products" / "customer.md").write_text(
+        "Product discussion: Customer Product revised\n"
+    )
+    result = refresh_portfolio(
+        workspace, client=fake_portfolio_client, model="test-model"
+    )
+    assert (
+        yaml.safe_load(product.read_text())["product"]["details"]["en"][
+            "valueProposition"
+        ]
+        == "Human edited value"
+    )
+    assert (
+        yaml.safe_load(reference.read_text())["productReference"]["x-human-note"]
+        == "Human edited reference"
+    )
+    assert result["pendingSources"]["products"]
+    assert any("already exists" in warning for warning in result["warnings"])
+
+
+def test_refresh_clears_pending_source_when_file_is_removed(tmp_path: Path) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    source = sources / "objectives" / "retention-objective.md"
+    source.write_text("Changed objective content\n")
+
+    def failing_client(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            raise RuntimeError("unavailable")
+        return fake_portfolio_client(prompt, model)
+
+    failed = refresh_portfolio(workspace, client=failing_client, model="test-model")
+    assert failed["pendingSources"]["objectives"]
+    source.unlink()
+    result = refresh_portfolio(
+        workspace,
+        client=lambda *_: pytest.fail("unexpected model call"),
+        model="test-model",
+    )
+    assert result["pendingSources"] == {}
+    assert str(source) in result["removed"]
+    assert result["llmCallCount"] == 0
+
+
+def test_refresh_quarantines_invalid_generated_fragment_and_retries(
+    tmp_path: Path,
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    (sources / "objectives" / "retention-objective.md").write_text(
+        "Changed objective content\n"
+    )
+
+    def malformed_client(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            return "businessObjectives: ["
+        return fake_portfolio_client(prompt, model)
+
+    failed = refresh_portfolio(workspace, client=malformed_client, model="test-model")
+    assert failed["pendingSources"]["objectives"]
+    assert any("objective" in warning.lower() for warning in failed["warnings"])
+    assert not (workspace / "odpc" / "fragments" / "odpc_objectives.yaml").exists()
+    result = refresh_portfolio(
+        workspace, client=fake_portfolio_client, model="test-model"
+    )
+    assert result["processedSourceCounts"]["objectives"] == 1
+    assert result["pendingSources"] == {}
+
+
 def test_refresh_portfolio_all_sources_forces_full_source_processing(
     tmp_path: Path,
 ) -> None:
@@ -4498,6 +4765,47 @@ def test_portfolio_cli_refresh_emits_one_final_json_report(
     assert payload["workspace"] == str(workspace)
     assert payload["snapshot"] is not None
     assert "validationResults" in payload
+
+
+def test_portfolio_cli_reports_pending_retry_as_incomplete(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    (sources / "objectives" / "retention-objective.md").write_text(
+        "Revised objective\n"
+    )
+
+    def failing_client(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            raise RuntimeError("provider unavailable")
+        return fake_portfolio_client(prompt, model)
+
+    from open_data_products import generation
+
+    monkeypatch.setattr(
+        generation, "create_generation_client", lambda _: failing_client
+    )
+    args = ["portfolio", "refresh", str(workspace), "--model", "test-model", "--json"]
+    assert main(args) == 1
+    first = json.loads(capsys.readouterr().out)
+    assert first["pendingSources"]["objectives"]
+    monkeypatch.setattr(
+        generation, "create_generation_client", lambda _: fake_portfolio_client
+    )
+    assert main(args) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["pendingSources"] == {}
 
 
 def test_sync_portfolio_rebuilds_catalog_and_html_from_yaml_fragments(
@@ -4863,6 +5171,209 @@ def test_portfolio_cli_sync_emits_one_final_json_report(
     assert payload["workspace"] == str(workspace)
     assert payload["snapshot"] is not None
     assert "validationResults" in payload
+
+
+def test_render_portfolio_escapes_untrusted_names_and_descriptions(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    write_sample_workspace(workspace)
+    catalog_path = workspace / "odpc" / "catalog.yaml"
+    catalog = yaml.safe_load(catalog_path.read_text())
+    product = catalog["catalog"]["productReferences"][0]
+    product["name"] = {"en": '<script>alert("bad")</script>'}
+    product["description"] = {"en": '<img src=x onerror="bad()">'}
+    catalog_path.write_text(yaml.safe_dump(catalog, sort_keys=False))
+    render_portfolio(workspace)
+    rendered = (workspace / "index.html").read_text()
+    assert '<script>alert("bad")</script>' not in rendered
+    assert '<img src=x onerror="bad()">' not in rendered
+    assert "&lt;script&gt;" in rendered
+    assert "&lt;img" in rendered
+
+
+def test_render_rejects_duplicate_product_ids_without_replacing_existing_html(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    write_sample_workspace(workspace)
+    render_portfolio(workspace)
+    original_html = (workspace / "index.html").read_bytes()
+    product_path = workspace / "odps" / "products" / "customer-product.yaml"
+    document = yaml.safe_load(product_path.read_text())
+    document["product"]["details"]["en"]["name"] = "Conflicting product"
+    duplicate = product_path.with_name("duplicate.yaml")
+    duplicate.write_text(yaml.safe_dump(document, sort_keys=False))
+    with pytest.raises(ValueError, match="Duplicate.*product"):
+        render_portfolio(workspace)
+    assert (workspace / "index.html").read_bytes() == original_html
+    original_files = {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    }
+    with pytest.raises(ValueError, match="Duplicate.*product"):
+        sync_portfolio(workspace)
+    assert {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    } == original_files
+
+    def unexpected_client(*args):
+        pytest.fail("duplicate workspace should be rejected before model calls")
+
+    with pytest.raises(ValueError, match="Duplicate.*product"):
+        refresh_portfolio(workspace, client=unexpected_client)
+    assert {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    } == original_files
+
+
+@pytest.mark.parametrize(
+    "name,content",
+    [
+        ("invalid.yaml", "- not a product mapping\n"),
+        ("invalid.yaml", "product: [\n"),
+        ("invalid.json", "["),
+    ],
+)
+def test_workspace_rejects_non_mapping_product_before_render_sync_or_refresh(
+    tmp_path: Path, name: str, content: str
+) -> None:
+    workspace = tmp_path / "workspace"
+    write_sample_workspace(workspace)
+    render_portfolio(workspace)
+    invalid = workspace / "odps" / "products" / name
+    invalid.write_text(content)
+    before = {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    }
+
+    def unexpected_client(*args):
+        pytest.fail("model called despite malformed product")
+
+    for operation in (
+        lambda: render_portfolio(workspace),
+        lambda: sync_portfolio(workspace),
+        lambda: refresh_portfolio(workspace, client=unexpected_client),
+    ):
+        with pytest.raises(ValueError, match=name):
+            operation()
+        assert {
+            p.relative_to(workspace): p.read_bytes()
+            for p in workspace.rglob("*")
+            if p.is_file()
+        } == before
+
+
+def test_failed_localization_leaves_existing_workspace_unchanged(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    write_sample_workspace(workspace)
+    render_portfolio(workspace)
+    (workspace / "portfolio-i18n.yaml").write_text("defaultLanguage: en\n")
+    before = {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    }
+    calls = []
+
+    def invalid_client(prompt, model):
+        calls.append(prompt)
+        return "translations: ["
+
+    with pytest.raises(ValueError, match="Repair attempt also failed"):
+        localize_portfolio(
+            workspace, languages="fi", client=invalid_client, model="test"
+        )
+    after = {
+        p.relative_to(workspace): p.read_bytes()
+        for p in workspace.rglob("*")
+        if p.is_file()
+    }
+    assert len(calls) == 2
+    assert after == before
+
+
+def test_empty_executive_summary_is_invalid_but_absent_summary_is_missing(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    write_sample_workspace(workspace)
+    summary = workspace / "executive-summary.yaml"
+    if summary.exists():
+        summary.unlink()
+    missing = render_portfolio(workspace)["validationResults"]["executiveSummary"]
+    assert missing["missing"] is True and missing["valid"] is True
+    summary.write_text("{}\n")
+    empty = render_portfolio(workspace)["validationResults"]["executiveSummary"]
+    assert empty["missing"] is False and empty["valid"] is False
+    assert "portfolioPosition is required" in empty["errors"]
+    assert (
+        "Executive summary is empty or invalid"
+        in (workspace / "index.html").read_text()
+    )
+
+
+def test_failed_refresh_preserves_original_html_in_snapshot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from open_data_products import portfolio
+
+    workspace = tmp_path / "workspace"
+    sources = tmp_path / "sources"
+    write_sample_workspace(workspace)
+    render_portfolio(workspace)
+    write_source_lanes(sources)
+    original_html = (workspace / "index.html").read_bytes()
+    original_portfolio = (workspace / "portfolio.yaml").read_bytes()
+    original_catalog = (workspace / "odpc" / "catalog.yaml").read_bytes()
+    original_product = (
+        workspace / "odps" / "products" / "customer-product.yaml"
+    ).read_bytes()
+    original_graph = (workspace / "odpg" / "graph.yaml").read_bytes()
+    original_icon = (
+        workspace / "assets" / "executive_summary_icons" / "priority_1_trophy.png"
+    ).read_bytes()
+    versions = workspace / "versions"
+    previous_snapshots = {p.name for p in versions.iterdir() if p.is_dir()}
+
+    def failed_graph(*args, **kwargs):
+        raise RuntimeError("Graph service failed")
+
+    monkeypatch.setattr(portfolio, "build_graph", failed_graph)
+    with pytest.raises(RuntimeError, match="Graph service failed"):
+        refresh_portfolio(
+            workspace,
+            objectives=sources / "objectives",
+            use_cases=sources / "use-cases",
+            signals=sources / "signals",
+            products=sources / "products",
+            client=fake_portfolio_client,
+            model="test-model",
+        )
+    snapshots = [
+        p for p in versions.iterdir() if p.is_dir() and p.name not in previous_snapshots
+    ]
+    assert len(snapshots) == 1
+    assert (snapshots[0] / "index.html").read_bytes() == original_html
+    assert (snapshots[0] / "portfolio.yaml").read_bytes() == original_portfolio
+    assert (snapshots[0] / "odpc" / "catalog.yaml").read_bytes() == original_catalog
+    assert (
+        snapshots[0] / "odps" / "products" / "customer-product.yaml"
+    ).read_bytes() == original_product
+    assert (snapshots[0] / "odpg" / "graph.yaml").read_bytes() == original_graph
+    assert (
+        snapshots[0] / "assets" / "executive_summary_icons" / "priority_1_trophy.png"
+    ).read_bytes() == original_icon
+    assert (workspace / "index.html").read_bytes() == original_html
 
 
 def test_portfolio_helpers_are_public_exports() -> None:

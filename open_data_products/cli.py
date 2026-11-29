@@ -167,9 +167,25 @@ def _portfolio_validation_mode(args: argparse.Namespace) -> str:
 
 def _portfolio_exit_code(payload: Dict[str, object], args: argparse.Namespace) -> int:
     """Return portfolio command exit code for the selected validation mode."""
+    pending = payload.get("pendingSources")
+    if isinstance(pending, dict) and any(
+        isinstance(items, list) and items for items in pending.values()
+    ):
+        return 1
     if _portfolio_validation_mode(args) == "strict" and not payload.get("valid", False):
         return 1
     return 0
+
+
+def _check_distinct_outputs(values: List[Optional[str]]) -> None:
+    """Reject output paths that resolve to the same file."""
+    paths = [Path(value).expanduser().resolve() for value in values if value]
+    for index, path in enumerate(paths):
+        for other in paths[:index]:
+            if path == other or (
+                path.exists() and other.exists() and path.samefile(other)
+            ):
+                raise ValueError("Output paths must be distinct")
 
 
 def _activity_command_id(args: argparse.Namespace) -> str:
@@ -1931,6 +1947,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     activity_start_time = time.monotonic()
 
     try:
+        if args.command in ("odpc-build", "odpg-build"):
+            _check_distinct_outputs(
+                [args.output, getattr(args, "html", None), args.toon, args.gcf]
+            )
         if args.command in (
             "connect",
             "products",
@@ -2599,7 +2619,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ValueError,
                 ConfigurationError,
             ) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json)
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2834,6 +2854,15 @@ def main(argv: Optional[List[str]] = None) -> int:
                 }
                 exit_code = 1
 
+            if (
+                not args.json
+                and isinstance(payload, dict)
+                and payload.get("kind") == "Error"
+            ):
+                print(payload["error"], file=sys.stderr)
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, exit_code
+                )
             if args.json:
                 print(json.dumps(payload, indent=2))
             else:
@@ -3353,7 +3382,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             from ._io import load_mapping
             from .profiles import profile_ref, transform_profile
 
-            source = load_mapping(args.source, root_name="ODPV profile source")
+            source = load_mapping(Path(args.source), root_name="ODPV profile source")
             result = transform_profile(
                 profile_ref(args.profile_id, args.profile_version),
                 args.direction,
