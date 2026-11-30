@@ -18,6 +18,7 @@ they encode failures into the text payload so the agent can recover.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -89,6 +90,8 @@ from ._response import envelope as _envelope
 from ._response import json_envelope as _json_envelope
 from ._response import redact_local_paths as _redact_local_paths
 from ._handover import tool_definitions as _handover_tool_definitions
+from ._catalog import tool_definitions as _catalog_tool_definitions
+from ._portfolio import tool_definitions as _portfolio_tool_definitions
 from .interop import (
     discover_dcat_catalog_handler as _discover_dcat_catalog_handler,
     discover_dprod_catalog_handler as _discover_dprod_catalog_handler,
@@ -608,11 +611,22 @@ def _h_build_portfolio(args: Dict[str, Any]) -> Dict[str, Any]:
 
 def _portfolio_build_summary(result: Dict[str, Any], workspace: str) -> Dict[str, Any]:
     """Return an agent-safe portfolio build summary without filesystem paths."""
+    pending = result.get("pendingSources", {})
+    pending_sources = {
+        lane: [
+            "source-" + hashlib.sha256(source_id.encode("utf-8")).hexdigest()
+            for source_id in source_ids
+        ]
+        for lane, source_ids in pending.items()
+        if source_ids
+    }
     return {
         "spec": "portfolio",
         "kind": result.get("kind", "PortfolioBuild"),
         "workspace_id": Path(workspace).name or "portfolio",
         "valid": bool(result.get("valid", False)),
+        "source_generation_complete": not bool(pending_sources),
+        "pending_sources": pending_sources,
         "artifact_counts": result.get("artifactCounts", {}),
         "llm_call_count": result.get("llmCallCount", 0),
         "llm_phases": result.get("llmPhases", []),
@@ -1304,7 +1318,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "build_portfolio",
-        "description": "Build a portfolio workspace from source lanes after explicit approval.",
+        "description": "Build a portfolio after approval; report validation and pending generation separately.",
         "class": "state-changing",
         "inputSchema": _object_schema(
             {
@@ -1408,6 +1422,8 @@ TOOLS: List[Dict[str, Any]] = [
 ]
 
 TOOLS.extend(_handover_tool_definitions(_object_schema))
+TOOLS.extend(_catalog_tool_definitions(_object_schema))
+TOOLS.extend(_portfolio_tool_definitions(_object_schema))
 
 
 def get_tool(name: str) -> Optional[Dict[str, Any]]:

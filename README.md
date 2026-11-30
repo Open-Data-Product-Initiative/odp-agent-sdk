@@ -27,11 +27,16 @@ platform commands:
 ```bash
 open-data-products config setup
 open-data-products config show
+open-data-products config extensions list
 ```
 
 Offline validation and inspection commands do not require setup.
 Use `open-data-products config test` to test configured services; it sends a
 short LLM prompt and may incur provider costs.
+The setup menu can add a Databricks Ontos connection and show optional
+extensions. Extension status is local dependency detection, not proof that an
+integration can connect. Setup provides installation commands but does not
+install packages; use the same Python environment as the SDK.
 
 Optional extras:
 
@@ -42,6 +47,15 @@ pip install "open-data-products[email]"
 # Data Contract CLI integration
 pip install "open-data-products[contracts]"
 
+# Data Contract CLI with optional connectors
+pip install "open-data-products[contracts-all]"
+
+# Databricks Ontos authentication
+pip install "open-data-products[databricks]"
+
+# Token-count measurement
+pip install "open-data-products[measurements]"
+
 # Embedded llama.cpp generation support
 pip install "open-data-products[llama-cpp]"
 
@@ -50,11 +64,20 @@ pip install "open-data-products[dev]"
 ```
 
 Python 3.8.1 or newer is required.
+The packaged contract extras install `datacontract-cli` only on Python below
+3.13; the measurements extra installs `tiktoken` on Python 3.9 or later.
 
 The experimental [OpenMetadata integration](docs/integrations/openmetadata.md)
 supports product discovery, ODPS export, reviewed creation and updates, domain
 management, and contract attachment. It was tested against one OpenMetadata
 2.1.0 deployment. Other versions and their export behavior require verification.
+
+The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
+supports reviewed native product operations using the optional
+`open-data-products[databricks]` dependency.
+
+The proposed stable core, experimental surfaces, and release-candidate gates are
+described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 
 ## What It Provides
 
@@ -77,6 +100,16 @@ management, and contract attachment. It was tested against one OpenMetadata
 
 Most commands print human-readable output by default. Add `--json` for CI,
 scripts, MCP clients, and agents.
+
+For MCP product catalog and portfolio tools, reviewed writes, and usage
+examples, see the [MCP catalog guide](docs/user/mcp-catalog.md).
+
+Execution and argument errors in JSON mode are printed to stdout as an object
+with `spec`, `kind: "Error"`, `valid: false`, and an `error` message. Argument
+errors exit with code 2; execution errors normally exit with code 1. Human-mode
+errors are printed to stderr. Validation, review, and partial-operation results
+retain their own detailed report format, even when their exit status is nonzero;
+check both the exit status and the report before retrying a platform write.
 
 Run the SDK through Python:
 

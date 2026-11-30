@@ -2254,7 +2254,10 @@ def test_unified_cli_local_generation_requires_kind(
         )
 
     assert exc_info.value.code == 2
-    assert "the following arguments are required: --kind" in capsys.readouterr().err
+    assert (
+        "the following arguments are required: --kind"
+        in json.loads(capsys.readouterr().out)["error"]
+    )
 
 
 def test_unified_cli_local_generation_rejects_all_kind(
@@ -3473,3 +3476,89 @@ def test_removed_cli_command_groups_are_not_registered(capsys):
     output = capsys.readouterr().out
     assert "    handoff " not in output
     assert "    integrations " not in output
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        (["connect"], ["OpenMetadata or Databricks Ontos", "connect ontos"]),
+        (
+            ["config", "setup"],
+            ["Databricks Ontos", "optional extensions", "without installing"],
+        ),
+        (
+            ["config", "extensions", "list"],
+            [
+                "locally detected dependencies",
+                "not verify compatibility or connectivity",
+                "not installed",
+            ],
+        ),
+        (
+            ["databricks", "ontos", "products"],
+            [
+                "search",
+                "compare",
+                "export",
+                "Retrieve a product",
+                "Review and create",
+                "version",
+            ],
+        ),
+        (
+            ["databricks", "ontos", "products", "list"],
+            ["ODPC catalog by default", "--format native --json"],
+        ),
+        (
+            ["databricks", "ontos", "products", "search"],
+            ["shared index", "Candidate limits", "--offset", "--limit"],
+        ),
+        (
+            ["databricks", "ontos", "products", "get"],
+            ["preserved ODPS", "incomplete ODPS draft", "retrieval baseline"],
+        ),
+        (
+            ["databricks", "ontos", "products", "compare"],
+            ["without writing", "--source", "--id"],
+        ),
+        (
+            ["databricks", "ontos", "products", "create"],
+            [
+                "ODPS 4.1 or 4.2",
+                "agent mode executes without prompts",
+                "--mode {human,agent}",
+                "--with-contract",
+            ],
+        ),
+        (
+            ["databricks", "ontos", "products", "update"],
+            ["retrieval baseline", "--native-input", "--reviewed-sha256", "--mode"],
+        ),
+        (
+            ["databricks", "ontos", "products", "delete"],
+            [
+                "permanent product deletion",
+                "--confirm-permanent",
+                "--reviewed-sha256",
+                "--mode",
+            ],
+        ),
+        (
+            ["databricks", "ontos", "products", "version", "create"],
+            [
+                "retrieval baseline",
+                "MAJOR.MINOR.PATCH",
+                "--bump",
+                "--version",
+                "--mode",
+            ],
+        ),
+    ],
+)
+def test_ontos_and_setup_help_matches_workflows(command, expected, capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main(command + ["--help"])
+    assert exc_info.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    for value in expected:
+        assert value in text

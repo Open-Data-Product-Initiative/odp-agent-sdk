@@ -53,17 +53,24 @@ aligned with Python and CLI behavior.
 
 `server.py` implements a small JSON-RPC loop over stdio:
 
-- `initialize`
+- `initialize` and `ping`
 - `tools/list`
 - `tools/call`
 - `shutdown`
 - `exit`
 
-The server owns the error boundary for tool calls. If a handler raises, the
-server returns an MCP error envelope instead of crashing the process.
+The server checks tool arguments against their declared schemas, limits stdio
+message sizes, and redacts sensitive details from handler errors. The optional
+`serve --read-only` mode filters the tool list and rejects write calls. Tool
+annotations and caller-supplied approval flags do not replace host authorization.
+The default server advertises MCP 2024-11-05; newer clients require handshake
+fallback. The optional `mcp` extra adds an official SDK-backed `serve --modern`
+transport for MCP 2026-07-28 and older clients on Python 3.11+. Its calls are
+serialized because connection configuration can temporarily alter process
+environment variables.
 
-Do not add third-party MCP runtime dependencies unless there is a strong reason.
-The current server is intentionally small and portable.
+The official MCP runtime is optional; the default transport remains available
+on every supported Python version.
 
 ## Manifest
 

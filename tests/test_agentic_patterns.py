@@ -135,6 +135,107 @@ EXPECTED_TOOLS = {
 
 
 class TestMCPToolDefinitions:
+    def test_catalog_tools_expose_separate_read_review_and_write_classes(self):
+        from open_data_products.mcp.tools import TOOLS
+
+        tools = {tool["name"]: tool for tool in TOOLS}
+        expected = {
+            "catalog_list": "safe",
+            "catalog_search": "safe",
+            "catalog_get": "safe",
+            "catalog_compare": "safe",
+            "catalog_review": "safe",
+            "catalog_review_version": "safe",
+            "catalog_review_batch": "safe",
+            "catalog_get_contracts": "safe",
+            "catalog_review_contract": "safe",
+            "catalog_export": "state-changing",
+            "catalog_apply": "state-changing",
+            "catalog_create_version": "state-changing",
+            "catalog_apply_batch": "state-changing",
+            "catalog_import_contract": "state-changing",
+            "catalog_export_contract": "state-changing",
+            "catalog_delete": "destructive",
+        }
+        for name, classification in expected.items():
+            assert tools[name]["class"] == classification
+        for name in (
+            "catalog_apply",
+            "catalog_create_version",
+            "catalog_apply_batch",
+            "catalog_import_contract",
+            "catalog_delete",
+        ):
+            required = tools[name]["inputSchema"]["required"]
+            assert "reviewed_sha256" in required and "approved" in required
+        assert "confirm_permanent" in tools["catalog_delete"]["inputSchema"]["required"]
+
+    def test_portfolio_lifecycle_mcp_tools_classify_writes(self):
+        from open_data_products.mcp.tools import TOOLS
+
+        tools = {tool["name"]: tool for tool in TOOLS}
+        assert tools["explain_portfolio"]["class"] == "safe"
+        for name in (
+            "refresh_portfolio",
+            "sync_portfolio",
+            "render_portfolio",
+            "localize_portfolio",
+        ):
+            assert tools[name]["class"] == "state-changing"
+            assert "approved" in tools[name]["inputSchema"]["required"]
+
+    def test_business_draft_mcp_accepts_both_odps_versions(self):
+        from open_data_products.mcp.tools import TOOLS
+
+        tools = {tool["name"]: tool for tool in TOOLS}
+        for name in ("preview_business_handover", "create_business_odps_draft"):
+            assert tools[name]["inputSchema"]["properties"]["odps_version"]["enum"] == [
+                "4.1",
+                "4.2",
+            ]
+
+    def test_manifest_describes_platform_catalog_mcp_operations(self):
+        from open_data_products.mcp.manifest import generate_agent_manifest
+
+        manifest = generate_agent_manifest()
+        capability = next(
+            item
+            for item in manifest["capabilities"]
+            if item["id"] == "platform-catalogs"
+        )
+        assert set(capability["platforms"]) == {"openmetadata", "databricks-ontos"}
+        assert "mcp" in capability["interfaces"]
+        workflows = {item["id"]: item for item in manifest["workflows"]}
+        assert "catalog_review" in workflows["review-platform-product"]["mcp_tools"]
+        assert "catalog_delete" in workflows["delete-platform-product"]["mcp_tools"]
+        assert (
+            "catalog_create_version" in workflows["version-ontos-product"]["mcp_tools"]
+        )
+
+    def test_portfolio_summary_distinguishes_pending_generation_from_validation(
+        self, tmp_path
+    ):
+        import hashlib
+
+        from open_data_products.mcp.tools import _portfolio_build_summary
+
+        source_id = str(tmp_path / "brief.md") + "#file-1"
+        summary = _portfolio_build_summary(
+            {"valid": True, "pendingSources": {"objectives": [source_id]}},
+            str(tmp_path / "workspace"),
+        )
+        assert summary["valid"] is True
+        assert summary["source_generation_complete"] is False
+        assert summary["pending_sources"]["objectives"] == [
+            "source-" + hashlib.sha256(source_id.encode("utf-8")).hexdigest()
+        ]
+        assert str(tmp_path) not in json.dumps(summary)
+        complete = _portfolio_build_summary(
+            {"valid": False}, str(tmp_path / "workspace")
+        )
+        assert complete["source_generation_complete"] is True
+        assert complete["pending_sources"] == {}
+
     def test_tools_module_importable(self):
         from open_data_products.mcp import tools  # noqa: F401
 
@@ -256,6 +357,7 @@ class TestCodexProjectConfig:
         assert server["enabled"] is True
         assert server["startup_timeout_sec"] == 10
         assert server["tool_timeout_sec"] == 60
+        assert server["default_tools_approval_mode"] == "writes"
         assert "/" not in server["command"]
 
 
@@ -477,6 +579,10 @@ class TestAgentManifest:
             "explain",
         ]
         assert portfolio["interfaces"] == ["cli", "mcp"]
+        assert portfolio["lifecycle_by_interface"] == {
+            "cli": ["build", "refresh", "sync", "localize", "render", "explain"],
+            "mcp": ["build", "refresh", "sync", "localize", "render", "explain"],
+        }
         assert workflow_ids >= {
             "build-portfolio",
             "refresh-portfolio",
@@ -485,6 +591,39 @@ class TestAgentManifest:
             "render-portfolio",
             "explain-portfolio",
         }
+
+    def test_portfolio_workflows_only_advertise_tools_that_perform_them(self):
+        from open_data_products.mcp.manifest import generate_agent_manifest
+
+        workflows = {
+            item["id"]: item for item in generate_agent_manifest()["workflows"]
+        }
+        assert workflows["build-portfolio"]["mcp_tools"] == ["build_portfolio"]
+        for operation in ("refresh", "sync", "localize", "render", "explain"):
+            workflow = workflows[operation + "-portfolio"]
+            assert workflow["commands"]
+            assert workflow["mcp_tools"] == [operation + "_portfolio"]
+
+    def test_cli_manifest_exposes_accurate_portfolio_mcp_support(self, capsys):
+        from open_data_products.cli import main
+
+        assert main(["manifest", "--json"]) == 0
+        manifest = json.loads(capsys.readouterr().out)
+        portfolio = next(
+            item
+            for item in manifest["capabilities"]
+            if item["id"] == "portfolio-workspaces"
+        )
+        assert portfolio["lifecycle_by_interface"]["mcp"] == [
+            "build",
+            "refresh",
+            "sync",
+            "localize",
+            "render",
+            "explain",
+        ]
+        workflows = {item["id"]: item for item in manifest["workflows"]}
+        assert workflows["localize-portfolio"]["mcp_tools"] == ["localize_portfolio"]
 
     def test_manifest_describes_fragment_generation_and_assembly(self):
         from open_data_products.mcp.manifest import generate_agent_manifest
@@ -662,7 +801,18 @@ class TestAgentManifest:
             "create_business_odps_draft",
             "create_jira_issue",
             "deliver_jira_handover",
+            "catalog_export",
+            "catalog_apply",
+            "catalog_create_version",
+            "catalog_apply_batch",
+            "catalog_import_contract",
+            "catalog_export_contract",
+            "refresh_portfolio",
+            "sync_portfolio",
+            "render_portfolio",
+            "localize_portfolio",
         ]
+        assert safety["mcp_destructive_tools"] == ["catalog_delete"]
         assert "state-changing" in safety["cli_note"]
 
 
@@ -841,3 +991,43 @@ class TestCLIManifest:
         assert payload["name"]
         assert payload["tools"]
         assert rc == 0
+
+
+class TestMcpServerSecurityBoundary:
+    def test_read_only_surface_excludes_and_rejects_mutating_tools(self):
+        from open_data_products.mcp.server import handle
+
+        listing = handle(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, read_only=True
+        )
+        tools = listing["result"]["tools"]
+        assert tools and all(item["annotations"]["readOnlyHint"] for item in tools)
+        denied = handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "catalog_delete", "arguments": {"approved": True}},
+            },
+            read_only=True,
+        )
+        assert "error" in denied or denied["result"].get("isError")
+
+    def test_server_announces_discovery_and_host_approval_boundary(self):
+        from open_data_products.mcp.server import handle
+
+        result = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]
+        assert "catalog" in result["instructions"].lower()
+        assert "approval" in result["instructions"].lower()
+
+    def test_modern_mcp_is_optional_and_keeps_legacy_default(self, capsys):
+        from open_data_products.cli import main
+
+        with pytest.raises(SystemExit):
+            main(["serve", "--help"])
+        assert "--modern" in capsys.readouterr().out
+        config = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+        assert any(
+            "mcp>=2" in entry
+            for entry in config["project"]["optional-dependencies"]["mcp"]
+        )

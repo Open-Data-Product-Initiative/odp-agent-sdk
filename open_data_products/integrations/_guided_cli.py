@@ -10,6 +10,7 @@ from typing import Dict, Optional, Tuple
 
 import yaml
 
+from ..cli_core import print_error_payload
 from ..odpc.catalog import iter_catalog_input_files
 from .adapter import open_integration
 from .config import ConnectionProfile, IntegrationError
@@ -24,8 +25,9 @@ def add_guided_parsers(subparsers: argparse._SubParsersAction) -> None:
     connect = subparsers.add_parser(
         "connect",
         help="Select a platform connection for this workspace",
-        description="Select a named profile from the connection configuration for guided OpenMetadata commands.",
-        epilog="Example: open-data-products connect openmetadata --config connections.yaml",
+        description="Check and select a named OpenMetadata or Databricks Ontos connection for this workspace.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n  open-data-products connect openmetadata --config connections.yaml\n  open-data-products connect ontos --config connections.yaml",
     )
     connect.add_argument("connection", nargs="?", help="Connection profile name")
     connect.add_argument("--config", help="Connection configuration YAML")
@@ -657,8 +659,5 @@ def handle_guided(args):  # type: ignore[no-untyped-def]
             if isinstance(exc, IntegrationError)
             else "Unable to read or write a local file"
         )
-        if getattr(args, "json", False):
-            print(json.dumps({"error": message}))
-        else:
-            print(message, file=sys.stderr)
+        print_error_payload(message, as_json=getattr(args, "json", False))
         return 1

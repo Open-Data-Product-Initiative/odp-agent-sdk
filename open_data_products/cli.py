@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 TOP_LEVEL_HELP = """\
 Getting started:
   open-data-products config setup
+  open-data-products config extensions list
   LLM and platform commands require configuration; offline validation does not.
 
 Examples:
@@ -57,6 +58,7 @@ Examples:
   open-data-products handover prepare --input brief.md --discovery openmetadata
   open-data-products jira deliver --input WORKSPACE
   open-data-products openmetadata products create products/ --domain "Banking"
+  open-data-products databricks ontos products list
   open-data-products recipe list
 
 Next steps:
@@ -165,9 +167,25 @@ def _portfolio_validation_mode(args: argparse.Namespace) -> str:
 
 def _portfolio_exit_code(payload: Dict[str, object], args: argparse.Namespace) -> int:
     """Return portfolio command exit code for the selected validation mode."""
+    pending = payload.get("pendingSources")
+    if isinstance(pending, dict) and any(
+        isinstance(items, list) and items for items in pending.values()
+    ):
+        return 1
     if _portfolio_validation_mode(args) == "strict" and not payload.get("valid", False):
         return 1
     return 0
+
+
+def _check_distinct_outputs(values: List[Optional[str]]) -> None:
+    """Reject output paths that resolve to the same file."""
+    paths = [Path(value).expanduser().resolve() for value in values if value]
+    for index, path in enumerate(paths):
+        for other in paths[:index]:
+            if path == other or (
+                path.exists() and other.exists() and path.samefile(other)
+            ):
+                raise ValueError("Output paths must be distinct")
 
 
 def _activity_command_id(args: argparse.Namespace) -> str:
@@ -588,7 +606,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     cli_argv = list(sys.argv[1:] if argv is None else argv)
     parse_start_time = time.monotonic()
-    parser = argparse.ArgumentParser(
+    option_argv = cli_argv[: cli_argv.index("--")] if "--" in cli_argv else cli_argv
+    structured_errors = "--json" in option_argv or any(
+        item == "--mode=agent"
+        or (item == "--mode" and option_argv[index + 1 : index + 2] == ["agent"])
+        for index, item in enumerate(option_argv)
+    )
+
+    class CommandParser(argparse.ArgumentParser):
+        def error(self, message: str) -> None:
+            if structured_errors:
+                _print_error_payload(message, as_json=True)
+                raise SystemExit(2)
+            super().error(message)
+
+    parser = CommandParser(
         prog="open-data-products",
         description="Create, validate and work with Open Data Product artifacts.",
         epilog=TOP_LEVEL_HELP,
@@ -681,6 +713,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "  open-data-products config connections list\n"
             "  open-data-products config connections add\n"
             "  open-data-products config connections edit --name openmetadata\n"
+            "  open-data-products config extensions list\n"
             "  open-data-products config status --json\n"
             "  open-data-products config status --test\n"
             "  open-data-products config generation --check"
@@ -699,6 +732,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "test",
             "llm",
             "connections",
+            "extensions",
             "credentials",
             "organization",
         ],
@@ -709,7 +743,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "llm_action",
         nargs="?",
         choices=["add", "list", "use", "edit", "set", "show"],
-        help="Provider, connection or credential operation.",
+        help="Provider, connection, extension or credential operation.",
     )
     config_parser.add_argument(
         "--name", help="Provider, connection or credential environment variable name."
@@ -749,7 +783,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     config_parser.add_argument(
         "--test",
         action="store_true",
-        help="For config status, test OpenMetadata and Jira connections (read-only).",
+        help="For config status, test platform connections (read-only).",
     )
     config_parser.add_argument(
         "--print",
@@ -1428,7 +1462,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--json", action="store_true", help="Emit JSON"
     )
 
-    subparsers.add_parser("serve", help="Run the MCP server over stdio")
+    serve_parser = subparsers.add_parser("serve", help="Run the MCP server over stdio")
+    serve_parser.add_argument(
+        "--read-only", action="store_true", help="Expose only read-only MCP tools"
+    )
+    serve_parser.add_argument(
+        "--modern",
+        action="store_true",
+        help="Use the optional modern MCP SDK transport",
+    )
 
     portfolio_parser = subparsers.add_parser(
         "portfolio",
@@ -1890,6 +1932,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._guided_cli import add_guided_parsers
 
     add_guided_parsers(subparsers)
+    from .integrations._ontos_cli import add_ontos_parser
+
+    add_ontos_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -1924,10 +1969,39 @@ def main(argv: Optional[List[str]] = None) -> int:
     activity_start_time = time.monotonic()
 
     try:
+        if args.command == "generate":
+            if args.source_dir and args.input_dir:
+                message = (
+                    "Provide the generation input as either positional source_dir "
+                    "or --input, not both."
+                )
+                if args.source_dir.strip() == "":
+                    message += (
+                        "\nCheck for a trailing space after a line-continuation "
+                        "backslash before the next option."
+                    )
+                _print_error_payload(message, as_json=args.json, spec="generation")
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, 2
+                )
+            if args.odps_version and args.kind != "odps-product":
+                _print_error_payload(
+                    "--odps-version requires --kind odps-product",
+                    as_json=args.json,
+                    spec="generation",
+                )
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, 1
+                )
+        if args.command in ("odpc-build", "odpg-build"):
+            _check_distinct_outputs(
+                [args.output, getattr(args, "html", None), args.toon, args.gcf]
+            )
         if args.command in (
             "connect",
             "products",
             "openmetadata",
+            "databricks",
             "jira",
         ):
             from ._guided_handoff import _load_env_file
@@ -2097,6 +2171,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_integrations(args)
             )
+        if args.command == "databricks":
+            from .integrations._ontos_cli import handle_ontos
+
+            return _finalize_activity(
+                args, activity_context, activity_start_time, handle_ontos(args)
+            )
         if args.command in ("connect", "products", "openmetadata"):
             from .integrations._guided_cli import handle_guided
 
@@ -2227,7 +2307,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 written = import_okf_bundle(args.bundle, args.output)
             except (OSError, ValueError) as exc:
-                print(f"OKF import error: {exc}", file=sys.stderr)
+                _print_error_payload(
+                    ValueError(f"OKF import error: {exc}"),
+                    as_json=args.json,
+                    spec="okf",
+                )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2251,7 +2335,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 written = export_okf_bundle(args.source, args.output)
             except (OSError, ValueError) as exc:
-                print(f"OKF export error: {exc}", file=sys.stderr)
+                _print_error_payload(
+                    ValueError(f"OKF export error: {exc}"),
+                    as_json=args.json,
+                    spec="okf",
+                )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2296,6 +2384,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                     activity_context,
                     activity_start_time,
                     run_credentials_set(args.name),
+                )
+            if args.domain == "extensions":
+                from ._optional_extensions import print_extensions
+
+                if args.llm_action not in (None, "list") or any(
+                    (
+                        args.name,
+                        args.config_path,
+                        args.copy_to,
+                        args.copy_prompts_to,
+                        args.overwrite,
+                        args.check,
+                        args.print,
+                        args.test,
+                    )
+                ):
+                    raise ValueError("Use config extensions list [--json]")
+                return _finalize_activity(
+                    args,
+                    activity_context,
+                    activity_start_time,
+                    print_extensions(as_json=args.json),
                 )
             if args.domain == "connections":
                 from ._config_setup import (
@@ -2495,6 +2605,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             from .integrations.config import ConfigurationError
 
             try:
+                if args.copy_prompts_to and args.domain != "generation":
+                    raise ValueError(
+                        "--copy-prompts-to is only available for generation config"
+                    )
                 if args.print:
                     if args.domain == "recipes":
                         print(print_recipe_config(args.config_path), end="")
@@ -2546,10 +2660,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                     payload["config_path"] = str(copied_to)
                     payload["editable"] = True
                 if args.copy_prompts_to:
-                    if args.domain != "generation":
-                        raise ValueError(
-                            "--copy-prompts-to is only available for generation config"
-                        )
                     copied_prompts = copy_generation_prompts(
                         args.copy_prompts_to,
                         overwrite=args.overwrite,
@@ -2563,7 +2673,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ValueError,
                 ConfigurationError,
             ) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json)
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2791,6 +2901,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     raise ValueError(f"Unknown recipe command: {args.recipe_command}")
             except (FileExistsError, FileNotFoundError, ValueError) as exc:
                 payload = {
+                    "spec": "odpr",
                     "kind": "Error",
                     "mode": getattr(args, "recipe_command", "recipe"),
                     "valid": False,
@@ -2798,6 +2909,15 @@ def main(argv: Optional[List[str]] = None) -> int:
                 }
                 exit_code = 1
 
+            if (
+                not args.json
+                and isinstance(payload, dict)
+                and payload.get("kind") == "Error"
+            ):
+                print(payload["error"], file=sys.stderr)
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, exit_code
+                )
             if args.json:
                 print(json.dumps(payload, indent=2))
             else:
@@ -2871,21 +2991,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 resolve_generation_settings,
             )
 
-            if args.source_dir and args.input_dir:
-                print(
-                    "Provide the generation input as either positional source_dir "
-                    "or --input, not both.",
-                    file=sys.stderr,
-                )
-                if args.source_dir.strip() == "":
-                    print(
-                        "Check for a trailing space after a line-continuation "
-                        "backslash before the next option.",
-                        file=sys.stderr,
-                    )
-                return _finalize_activity(
-                    args, activity_context, activity_start_time, 2
-                )
             try:
                 settings = resolve_generation_settings(
                     config_path=args.config,
@@ -2901,7 +3006,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 model_client = create_generation_client(settings)
                 _write_llm_invocation_activity(args, settings, phase=args.kind)
             except (FileNotFoundError, RuntimeError, ValueError) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json, spec="generation")
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2910,11 +3015,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 {"prompt_dir": settings.prompt_path} if settings.prompt_path else {}
             )
             include_components = _split_csv(args.include_components)
-            if args.odps_version and args.kind != "odps-product":
-                print("--odps-version requires --kind odps-product", file=sys.stderr)
-                return _finalize_activity(
-                    args, activity_context, activity_start_time, 1
-                )
             odps_kwargs = (
                 {
                     "profile": args.profile,
@@ -2940,7 +3040,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     **odps_kwargs,
                 )
             except (KeyError, RuntimeError, ValueError, OSError) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json, spec="generation")
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -3317,7 +3417,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             from ._io import load_mapping
             from .profiles import profile_ref, transform_profile
 
-            source = load_mapping(args.source, root_name="ODPV profile source")
+            source = load_mapping(Path(args.source), root_name="ODPV profile source")
             result = transform_profile(
                 profile_ref(args.profile_id, args.profile_version),
                 args.direction,
@@ -3395,17 +3495,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             except (FileNotFoundError, KeyError, RuntimeError, ValueError) as exc:
                 if args.json:
-                    print(
-                        json.dumps(
-                            {
-                                "spec": "odpg",
-                                "kind": "Graph",
-                                "output": str(output),
-                                "valid": False,
-                                "errors": [str(exc)],
-                            },
-                            indent=2,
-                        )
+                    _print_error_payload(
+                        exc,
+                        as_json=True,
+                        spec="odpg",
+                        details={"output": str(output), "errors": [str(exc)]},
                     )
                 else:
                     print(f"Could not build ODPG graph: {exc}", file=sys.stderr)
@@ -3612,10 +3706,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finalize_activity(args, activity_context, activity_start_time, 0)
 
         if args.command == "serve":
+            if args.modern:
+                from .mcp._modern import serve_modern
+
+                return _finalize_activity(
+                    args,
+                    activity_context,
+                    activity_start_time,
+                    serve_modern(read_only=args.read_only),
+                )
             from .mcp.server import serve
 
             return _finalize_activity(
-                args, activity_context, activity_start_time, serve()
+                args,
+                activity_context,
+                activity_start_time,
+                serve(read_only=args.read_only),
             )
 
         if args.command == "portfolio":

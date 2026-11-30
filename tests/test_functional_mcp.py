@@ -181,8 +181,20 @@ def test_mcp_manifest_is_json_serializable_and_preserves_tool_contracts() -> Non
             "create_business_odps_draft",
             "create_jira_issue",
             "deliver_jira_handover",
+            "catalog_export",
+            "catalog_apply",
+            "catalog_create_version",
+            "catalog_apply_batch",
+            "catalog_import_contract",
+            "catalog_export_contract",
+            "catalog_delete",
+            "refresh_portfolio",
+            "sync_portfolio",
+            "render_portfolio",
+            "localize_portfolio",
         }
     )
+    assert classes["catalog_delete"] == "destructive"
     assert all("handler" not in tool for tool in manifest_tools)
     assert all(tool["inputSchema"]["type"] == "object" for tool in manifest_tools)
     assert {tool["name"] for tool in manifest_tools} >= {
@@ -330,12 +342,53 @@ def test_mcp_build_portfolio_invokes_pipeline(
     assert payload["kind"] == "PortfolioBuild"
     assert payload["workspace_id"] == "portfolio"
     assert payload["valid"] is True
+    assert payload["source_generation_complete"] is True
+    assert payload["pending_sources"] == {}
     assert str(workspace) not in result["content"][0]["text"]
     assert observed["workspace"] == str(workspace)
     assert observed["client"] == "client"
     assert observed["model"] == "test-model"
     assert observed["context_format"] == "gcf"
     assert observed["title"] == "MCP Portfolio"
+
+
+def test_mcp_build_portfolio_reports_pending_sources_from_failed_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from open_data_products import generation
+    from tests.test_portfolio import fake_portfolio_client, write_source_lanes
+
+    def unavailable_provider(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            raise RuntimeError("provider unavailable")
+        if prompt.startswith("# Infer ODPG Edges"):
+            return "edges:\n- from: UC-RETENTION\n  to: PR-CUSTOMER\n  type: uses\n  confidence: high\n"
+        return fake_portfolio_client(prompt, model)
+
+    monkeypatch.setattr(
+        generation, "create_generation_client", lambda settings: unavailable_provider
+    )
+    sources = tmp_path / "sources"
+    write_source_lanes(sources)
+    workspace = tmp_path / "portfolio"
+    result = _call_tool(
+        "build_portfolio",
+        {
+            "workspace": str(workspace),
+            "objectives": str(sources / "objectives"),
+            "use_cases": str(sources / "use-cases"),
+            "signals": str(sources / "signals"),
+            "products": str(sources / "products"),
+            "model": "test-model",
+            "approved": True,
+        },
+    )
+    payload = json.loads(result["content"][0]["text"])
+    assert payload["source_generation_complete"] is False
+    assert len(payload["pending_sources"]["objectives"]) == 1
+    assert payload["pending_sources"]["objectives"][0].startswith("source-")
+    assert "provider unavailable" in " ".join(payload["warnings"])
+    assert str(sources) not in result["content"][0]["text"]
 
 
 def test_mcp_load_summary_exposes_context_sidecar_references(tmp_path: Path) -> None:

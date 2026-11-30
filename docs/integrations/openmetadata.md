@@ -246,6 +246,12 @@ with open_integration(config.select("openmetadata")) as adapter:
         document = yaml.safe_load(result.data)  # Pass to existing SDK interfaces.
 ```
 
+The same file can contain OpenMetadata, Ontos and Jira profiles.
+`load_integration_config` validates and returns OpenMetadata and Ontos profiles;
+Jira profiles are handled independently by `load_jira_connection` and are not
+validated or returned by this loader. If the configured default is Jira, pass
+the OpenMetadata or Ontos profile name explicitly to `select`.
+
 The candidate export uses `GET /api/v1/dataProducts/{id}/odps/yaml`.
 A 404 can indicate a missing product or endpoint and is not interpreted as a
 version diagnosis. There is no automatic fallback to native mapping, version

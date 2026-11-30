@@ -73,6 +73,8 @@ def safe_http_uri(source: str) -> str:
 
 def _load_local(path: Path, *, label: str) -> List[Tuple[Graph, str]]:
     """Load supported local RDF files without following linked resources."""
+    if not path.exists():
+        raise FileNotFoundError("{} does not exist: {}".format(label, path))
     paths = (
         sorted(item for item in path.iterdir() if item.suffix.lower() in _RDF_SUFFIXES)
         if path.is_dir()
@@ -91,6 +93,8 @@ def _load_local(path: Path, *, label: str) -> List[Tuple[Graph, str]]:
                 item.resolve().as_uri(),
             )
         )
+    if not loaded:
+        raise ValueError("No supported RDF files were found")
     return loaded
 
 

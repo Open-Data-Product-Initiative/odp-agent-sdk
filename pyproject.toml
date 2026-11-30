@@ -8,10 +8,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-data-products"
-dynamic = ["version"]
+dynamic = ["version", "license"]
 description = "Python SDK and AI agent toolkit for the OpenDataProducts.org standards family, supporting ODPS, ODPC, ODPG, ODPV, MCP, CLI workflows, and LLM-assisted generation"
 readme = "README.md"
-license = {text = "Apache-2.0"}
 authors = [
     {name = "Jarkko Moilanen", email = "jarkko@vimo.fi"}
 ]
@@ -77,6 +76,12 @@ open-data-products = "open_data_products.cli:main"
 open-data-products-odpg-generate = "open_data_products.odpg.cli:generate_main"
 
 [project.optional-dependencies]
+mcp = [
+    "mcp>=2,<3; python_version >= '3.11'",
+]
+databricks = [
+    "databricks-sdk>=0.60",
+]
 contracts = [
     "datacontract-cli>=0.12.3; python_version < '3.13'",
 ]

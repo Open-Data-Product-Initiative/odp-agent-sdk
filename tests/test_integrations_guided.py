@@ -816,3 +816,344 @@ def test_openmetadata_discover_uses_selected_adapter(setup, monkeypatch, capsys)
         "query": None,
         "limit": 4,
     }
+
+
+@pytest.mark.parametrize(
+    "content,expected",
+    [
+        ("[", "Cannot read workspace integration selection"),
+        ("config: ''\nconnection: alpha\n", "Invalid workspace integration selection"),
+        (
+            "config: connections.yaml\nconnection: alpha\nextra: true\n",
+            "Invalid workspace integration selection",
+        ),
+    ],
+)
+def test_saved_connection_selection_errors_are_reported_without_connecting(
+    setup, capsys, content, expected
+):
+    _, adapters = setup
+    guided.SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    guided.SETTINGS.write_text(content)
+    assert main(["openmetadata", "products", "list", "--json"]) == 1
+    assert expected in json.loads(capsys.readouterr().out)["error"]
+    assert not adapters
+
+
+def test_saved_connection_not_created_when_connection_check_fails(
+    setup, monkeypatch, capsys
+):
+    config, adapters = setup
+    monkeypatch.setattr(
+        FakeAdapter, "check_connection", lambda self: {"status": "failed"}
+    )
+    assert main(["connect", "alpha", "--config", str(config), "--json"]) == 1
+    assert "did not succeed" in json.loads(capsys.readouterr().out)["error"]
+    assert not guided.SETTINGS.exists()
+
+
+@pytest.mark.parametrize(
+    "content,expected",
+    [
+        ("version: [", "Cannot read connection configuration"),
+        ("version: 1\nconnections: {}\n", "Select an OpenMetadata connection by name"),
+    ],
+)
+def test_explicit_connection_invalid_config_fails_before_adapter(
+    setup, tmp_path, capsys, content, expected
+):
+    _, adapters = setup
+    config = tmp_path / "bad.yaml"
+    config.write_text(content)
+    assert (
+        main(["openmetadata", "products", "list", "--config", str(config), "--json"])
+        == 1
+    )
+    assert expected in json.loads(capsys.readouterr().out)["error"]
+    assert not adapters
+
+
+def test_create_rejects_empty_or_unsupported_source_without_review(
+    setup, tmp_path, capsys
+):
+    config, _ = setup
+    source = tmp_path / "note.txt"
+    source.write_text("not a product")
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "create",
+                str(source),
+                "--domain",
+                "Banking",
+                "--config",
+                str(config),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert "No YAML or JSON" in json.loads(capsys.readouterr().out)["error"]
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "create",
+                str(tmp_path / "absent"),
+                "--domain",
+                "Banking",
+                "--config",
+                str(config),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert "does not exist" in json.loads(capsys.readouterr().out)["error"]
+
+
+@pytest.mark.parametrize("behavior", ["incomplete", "unknown", "error", "unverified"])
+def test_guided_creation_stops_or_reports_unsafe_outcomes(
+    setup, monkeypatch, tmp_path, capsys, behavior
+):
+    config, adapters = setup
+    assert main(["connect", "alpha", "--config", str(config)]) == 0
+    adapter = FakeAdapter(adapters[0].profile)
+    calls = []
+
+    def candidates(*args, **kwargs):
+        calls.append("check")
+        return {"complete": behavior != "incomplete", "candidates": []}
+
+    adapter.find_create_candidates = candidates
+    if behavior == "unknown":
+        adapter.failures["one"] = UnknownCreateOutcome("Uncertain result")
+    elif behavior == "error":
+        adapter.failures["one"] = OSError("sensitive local path")
+    elif behavior == "unverified":
+        adapter.create_product = lambda *a, **kw: SimpleNamespace(
+            status="unverified", to_dict=lambda: {"status": "unverified"}
+        )
+    monkeypatch.setattr(guided, "open_integration", lambda p: adapter)
+    monkeypatch.setattr(guided, "_interactive", lambda args: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    source = tmp_path / "p.yaml"
+    source.write_text("name: one\n")
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "create",
+                str(source),
+                "--domain",
+                "Banking",
+                "--config",
+                str(config),
+            ]
+        )
+        == 1
+    )
+    out = capsys.readouterr().out
+    expected = {
+        "incomplete": "No eligible products",
+        "unknown": "uncertain",
+        "error": "Unable to read or execute source",
+        "unverified": "inspect the returned outcome",
+    }[behavior]
+    assert expected in out
+    assert "sensitive local path" not in out
+    assert len(calls) == (1 if behavior == "incomplete" else 2)
+
+
+@pytest.mark.parametrize(
+    "refs", [None, [], [{"fullyQualifiedName": "a"}, {"fullyQualifiedName": "b"}], [{}]]
+)
+def test_compare_rejects_missing_or_ambiguous_domain_without_comparison(
+    setup, monkeypatch, capsys, tmp_path, refs
+):
+    config, adapters = setup
+    assert main(["connect", "alpha", "--config", str(config)]) == 0
+    capsys.readouterr()
+    adapter = FakeAdapter(adapters[0].profile)
+    adapter.get_product = lambda *a, **kw: SimpleNamespace(data={"domains": refs})
+    adapter.compare_product = lambda *a, **kw: pytest.fail("comparison must not run")
+    monkeypatch.setattr(guided, "open_integration", lambda p: adapter)
+    source = tmp_path / "p.yaml"
+    source.write_text("name: one\n")
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "compare",
+                "--id",
+                "11111111-1111-4111-8111-111111111111",
+                "--source",
+                str(source),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert "missing or ambiguous" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_compare_resolves_single_domain_and_reports_invalid_source(
+    setup, monkeypatch, capsys, tmp_path
+):
+    config, adapters = setup
+    assert main(["connect", "alpha", "--config", str(config)]) == 0
+    capsys.readouterr()
+    adapter = FakeAdapter(adapters[0].profile)
+    adapter.get_product = lambda *a, **kw: SimpleNamespace(
+        data={"domains": [{"fullyQualifiedName": "Banking.Retail"}]}
+    )
+    calls = []
+
+    def compare(source, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(
+            source_validation=SimpleNamespace(valid=False),
+            to_dict=lambda: {"valid": False},
+        )
+
+    adapter.compare_product = compare
+    monkeypatch.setattr(guided, "open_integration", lambda p: adapter)
+    source = tmp_path / "p.yaml"
+    source.write_text("name: one\n")
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "compare",
+                "--id",
+                "11111111-1111-4111-8111-111111111111",
+                "--source",
+                str(source),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert calls[0]["domain"] == "Banking.Retail"
+    assert json.loads(capsys.readouterr().out)["valid"] is False
+
+
+def test_no_saved_connection_or_config_fails_with_setup_guidance(
+    setup, monkeypatch, capsys, tmp_path
+):
+    config, adapters = setup
+    config.unlink()
+    assert main(["openmetadata", "products", "list", "--json"]) == 1
+    assert "config setup" in json.loads(capsys.readouterr().out)["error"]
+    assert not adapters
+
+
+@pytest.mark.parametrize(
+    "items,expected",
+    [
+        ([], "No products found"),
+        ([{"displayName": "Orders", "id": "abc"}], "Orders\tabc"),
+    ],
+)
+def test_guided_list_human_output_displays_products(
+    setup, monkeypatch, capsys, items, expected
+):
+    config, _ = setup
+    monkeypatch.setattr(FakeAdapter, "list_products_odpc", lambda self: items)
+    assert main(["openmetadata", "products", "list", "--config", str(config)]) == 0
+    assert expected in capsys.readouterr().out
+
+
+def test_guided_get_rejects_duplicate_uuid_arguments(setup, monkeypatch, capsys):
+    config, _ = setup
+    monkeypatch.setattr(
+        FakeAdapter,
+        "get_product",
+        lambda *a, **kw: pytest.fail("must not retrieve"),
+        raising=False,
+    )
+    ident = "11111111-1111-4111-8111-111111111111"
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "get",
+                ident,
+                "--id",
+                ident,
+                "--config",
+                str(config),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert "UUID once" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_guided_export_rejects_invalid_extension_before_listing(
+    setup, monkeypatch, tmp_path, capsys
+):
+    config, _ = setup
+    monkeypatch.setattr(
+        FakeAdapter, "list_products_odpc", lambda self: pytest.fail("must not list")
+    )
+    output = tmp_path / "catalog.txt"
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "export",
+                "--config",
+                str(config),
+                "--output",
+                str(output),
+                "--json",
+            ]
+        )
+        == 1
+    )
+    assert "extension" in json.loads(capsys.readouterr().out)["error"]
+    assert not output.exists()
+
+
+def test_guided_interactive_readonly_update_is_not_executed(setup, monkeypatch, capsys):
+    config, _ = setup
+    review = SimpleNamespace(
+        write_enabled=False, to_dict=lambda: {"review_sha256": "digest"}
+    )
+    monkeypatch.setattr(
+        FakeAdapter, "review_update", lambda *a, **kw: review, raising=False
+    )
+    monkeypatch.setattr(
+        FakeAdapter,
+        "update_product",
+        lambda *a, **kw: pytest.fail("must not update"),
+        raising=False,
+    )
+    monkeypatch.setattr(guided, "_interactive", lambda args: True)
+    assert (
+        main(
+            [
+                "openmetadata",
+                "products",
+                "update",
+                "--id",
+                "11111111-1111-4111-8111-111111111111",
+                "--title",
+                "New",
+                "--config",
+                str(config),
+            ]
+        )
+        == 1
+    )
+    assert "read-only" in capsys.readouterr().err

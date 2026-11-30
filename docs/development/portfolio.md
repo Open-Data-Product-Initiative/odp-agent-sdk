@@ -161,6 +161,8 @@ The workflow owns this generated workspace shape:
     <timestamp>/
       index.html
       portfolio.yaml
+      portfolio-state.yaml
+      odpc/  odps/  odpg/  assets/
       report.json
 ```
 
@@ -233,7 +235,7 @@ an LLM call.
 9. Normalize generated ODPC, ODPS, and ODPG shapes.
 10. Render a separate Executive Summary prompt from the normalized portfolio
     evidence and write the result to `executive-summary.yaml`.
-11. Snapshot the previous HTML and portfolio map when rerunning.
+11. Snapshot the previous browser output and generated artifacts when rerunning.
 12. Write `portfolio.yaml`, `portfolio-state.yaml`, ODPC fragments, ODPS
     products, ODPC catalog YAML, and ODPG graph YAML.
 13. Render `index.html`.
@@ -248,11 +250,50 @@ Normal LLM-backed build or refresh runs make two model calls:
 
 Each phase may make one extra repair call when the model returns malformed YAML.
 Refresh runs with no source changes, `portfolio render`, and `portfolio sync`
-must make zero model calls.
+make zero model calls unless a source is pending after a failed generation.
 
 `refresh_portfolio` delegates to `build_portfolio`. By default it sends only
 new or changed source files to the model. `--all-sources` sets `all_sources`
 and forces the full saved source lane set through the model.
+
+When generation fails for a source, `portfolio-state.yaml` records its source
+ID in `pendingSources`; the JSON run result also reports it. A later refresh
+retries pending sources even when their content has not changed. Successfully
+processed sources are not retried unless changed or `--all-sources` is used.
+The MCP `build_portfolio` and `refresh_portfolio` responses report `source_generation_complete` separately from
+structural `valid`, and groups pending sources by lane in `pending_sources`.
+Its source IDs are SHA-256-based opaque identifiers, so they do not expose local
+paths; they can be matched to source IDs in the workspace state by hashing the
+UTF-8 source ID and adding the `source-` prefix.
+Repeated failures stay pending, and a pending source is removed when its file
+is removed. A retry occurs only when a user or automation runs refresh; it may
+call the configured model provider and incur cost. Review fallback drafts and
+any newly generated artifacts after a retry.
+If a file exists but cannot be extracted, its previous source records are
+retained and marked pending instead of being reported as removed. A later
+refresh retries it after extraction succeeds.
+The CLI returns a nonzero exit status while pending sources remain, regardless
+of schema-validation mode; the `valid` field continues to describe structural
+validation rather than generation completeness.
+
+Generated output is staged before publication. Invalid YAML is not installed
+as a workspace fragment, and a product reference is held until ODPS generation
+succeeds. Product and reference publication are separate local writes: if the
+reference write fails after the product write, the report identifies the product
+that may remain and leaves the source pending. Inspect it before retrying.
+If a generated product would replace a different
+existing ODPS product or product reference, the SDK keeps the existing file,
+reports the conflict and leaves the source pending; the rejected draft is not
+saved. Review the existing product and source before resolving the conflict and
+retrying. Product-reference
+fields may still be synchronized from the associated ODPS product as described
+in the sync flow below.
+
+When product-reference generation fails, a draft fallback is marked for review.
+Fallback IDs avoid occupied product and reference paths. A later failure for
+the same source reuses the existing fallback without overwriting its files, and
+the run reports that the fallback was preserved; review it against any changed
+source before relying on it.
 
 ## Sync Flow
 
@@ -373,17 +414,24 @@ or infer a new Executive Summary.
 
 ## Version Snapshots
 
-Successful build, refresh, and sync reruns snapshot previous browser output
-under `versions/<timestamp>/`.
+Build, refresh, and sync reruns snapshot the previous workspace before making
+changes, when a previous `index.html` exists. Snapshots are written under
+`versions/<timestamp>/` and can remain available if a later step fails.
 
 Snapshots currently preserve:
 
 - `index.html`
 - `portfolio.yaml`
+- `portfolio-state.yaml`, `portfolio-i18n.yaml` and `executive-summary.yaml`, when present
+- The `odpc/`, `odps/`, `odpg/` and rendered `assets/` directories, when present
 - `report.json`
 
 The latest workspace remains at the root. The latest `index.html` includes a
 version switcher that links to historical snapshot HTML pages.
+Snapshot creation rejects linked artifact directory roots and preserves links
+inside those directories as links. Snapshots do not copy external link targets
+or source documents, and a failed operation does not automatically restore them.
+Inspect and restore the saved artifacts before retrying a failed refresh.
 
 ## Localization
 

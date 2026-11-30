@@ -1,6 +1,8 @@
 """Versioned platform connection configuration and adapters."""
 
 from .adapter import PlatformAdapter, open_integration
+from .ontos import OntosAdapter
+from ._ontos_mapping import OntosProductMapping, map_odps_41_to_ontos, map_odps_to_ontos
 from .create import CreateResult, CreateReview, UnknownCreateOutcome
 from .delete import DeleteResult, DeleteReview, UnknownDeleteOutcome
 from .domains import DomainCreateResult, DomainCreateReview, UnknownDomainCreateOutcome
@@ -45,6 +47,10 @@ __all__ = [
     "IntegrationConfig",
     "IntegrationError",
     "OpenMetadataAdapter",
+    "OntosAdapter",
+    "OntosProductMapping",
+    "map_odps_41_to_ontos",
+    "map_odps_to_ontos",
     "NormalizedOdpsExport",
     "PlatformAdapter",
     "PlatformError",
