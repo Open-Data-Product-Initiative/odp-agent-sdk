@@ -212,6 +212,28 @@ def add_integrations_parser(subparsers: argparse._SubParsersAction) -> None:
         "--reviewed-sha256", help="Digest from a previous create review"
     )
     create.add_argument("--json", action="store_true", help="Emit structured JSON")
+    extensions = actions.add_parser(
+        "publish-fields",
+        help="Review or publish selected ODPS fields as custom properties",
+    )
+    extensions.add_argument("connection", help="Named OpenMetadata connection")
+    extensions.add_argument(
+        "--config", required=True, help="Connection configuration YAML"
+    )
+    extensions.add_argument("--id", required=True, help="Target data product UUID")
+    extensions.add_argument("--source", required=True, help="Local ODPS YAML source")
+    extensions.add_argument(
+        "--field",
+        dest="fields",
+        action="append",
+        required=True,
+        help="ODPS JSON pointer to publish; repeat for each field",
+    )
+    extensions.add_argument(
+        "--execute", action="store_true", help="Execute the reviewed operation"
+    )
+    extensions.add_argument("--reviewed-sha256", help="Digest from a previous review")
+    extensions.add_argument("--json", action="store_true", help="Emit structured JSON")
     recover = actions.add_parser(
         "recover-create",
         help="Find possible outcomes of an uncertain create (read-only)",
@@ -530,6 +552,28 @@ def handle_integrations(args: argparse.Namespace) -> int:
                 )
                 print(json.dumps(review.to_dict(), indent=2))
                 return 0 if review.compatible else 1
+            elif args.integration_action == "publish-fields":
+                from .update import _read_update_source
+
+                source = _read_update_source(args.source)
+                if args.execute:
+                    if not args.reviewed_sha256:
+                        raise IntegrationError(
+                            "Execution requires --reviewed-sha256 from a prior review"
+                        )
+                    result = adapter.publish_odps_fields(
+                        source,
+                        product_id=args.id,
+                        fields=args.fields,
+                        reviewed_sha256=args.reviewed_sha256,
+                    )
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                    return 0 if result["status"] == "verified" else 1
+                review = adapter.review_odps_fields(
+                    source, product_id=args.id, fields=args.fields
+                )
+                print(json.dumps(review.to_dict(), indent=2, ensure_ascii=False))
+                return 0
             elif args.integration_action == "recover-create":
                 source = Path(args.source).read_text(encoding="utf-8")
                 recovery_result = adapter.find_create_candidates(
