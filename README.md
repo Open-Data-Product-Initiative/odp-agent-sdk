@@ -101,6 +101,16 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 Most commands print human-readable output by default. Add `--json` for CI,
 scripts, MCP clients, and agents.
 
+For MCP product catalog and portfolio tools, reviewed writes, and usage
+examples, see the [MCP catalog guide](docs/user/mcp-catalog.md).
+
+Execution and argument errors in JSON mode are printed to stdout as an object
+with `spec`, `kind: "Error"`, `valid: false`, and an `error` message. Argument
+errors exit with code 2; execution errors normally exit with code 1. Human-mode
+errors are printed to stderr. Validation, review, and partial-operation results
+retain their own detailed report format, even when their exit status is nonzero;
+check both the exit status and the report before retrying a platform write.
+
 Run the SDK through Python:
 
 ```bash

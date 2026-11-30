@@ -882,3 +882,41 @@ def test_executive_summary_rejects_invalid_kind(kind):
         }
     )
     assert "kind must be PortfolioExecutiveSummary" in result["errors"]
+
+
+def test_unreadable_multirecord_file_retains_all_prior_source_ids():
+    from open_data_products.portfolio import _preserve_unreadable_sources
+
+    previous = {
+        "sources": {
+            "signals": [
+                {
+                    "sourceId": "report.xlsx#sheet-1",
+                    "path": "report.xlsx",
+                    "sha256": "one",
+                },
+                {
+                    "sourceId": "report.xlsx#sheet-2",
+                    "path": "report.xlsx",
+                    "sha256": "two",
+                },
+            ]
+        }
+    }
+    lanes = {
+        "signals": [],
+        "__warnings": [
+            {
+                "lane": "signals",
+                "path": "report.xlsx",
+                "sourceId": "report.xlsx#file-1",
+                "skipped": "true",
+            }
+        ],
+    }
+    tracked, pending = _preserve_unreadable_sources(previous, lanes)
+    assert {item["sourceId"] for item in tracked["signals"]} == {
+        "report.xlsx#sheet-1",
+        "report.xlsx#sheet-2",
+    }
+    assert pending["signals"] == {"report.xlsx#sheet-1", "report.xlsx#sheet-2"}

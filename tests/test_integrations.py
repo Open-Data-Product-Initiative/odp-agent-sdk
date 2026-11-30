@@ -339,7 +339,7 @@ def test_legacy_get_cli_rejects_name_without_platform_request(
         )
         == 1
     )
-    assert "UUID" in capsys.readouterr().err
+    assert "UUID" in json.loads(capsys.readouterr().out)["error"]
     assert not opener.requests
 
 
@@ -2678,7 +2678,7 @@ def test_legacy_compare_cli_rejects_names_without_platform_request(
         )
         == 1
     )
-    assert "UUID" in capsys.readouterr().err
+    assert "UUID" in json.loads(capsys.readouterr().out)["error"]
     assert not opener.requests
 
 

@@ -4323,6 +4323,41 @@ def test_refresh_retries_unchanged_source_after_generation_failure(
     assert third["llmCallCount"] == 0
 
 
+def test_refresh_retries_a_source_that_failed_in_initial_build(tmp_path: Path) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+
+    def failing_client(prompt: str, model: str) -> str:
+        if prompt.startswith("# Generate ODPC Business Objective"):
+            raise RuntimeError("temporary failure")
+        if prompt.startswith("# Infer ODPG Edges") and "OBJ-RETENTION" not in prompt:
+            return "edges:\n- from: UC-RETENTION\n  to: PR-CUSTOMER\n  type: uses\n  confidence: high\n"
+        return fake_portfolio_client(prompt, model)
+
+    first = build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=failing_client,
+        model="test-model",
+    )
+    assert first["pendingSources"]["objectives"]
+    result = refresh_portfolio(
+        workspace, client=fake_portfolio_client, model="test-model"
+    )
+    assert result["processedSourceCounts"] == {
+        "objectives": 1,
+        "useCases": 0,
+        "signals": 0,
+        "products": 0,
+    }
+    assert result["pendingSources"] == {}
+    assert result["artifactCounts"]["businessObjectives"] == 1
+
+
 @pytest.mark.parametrize("failing_phase", ["reference", "odps"])
 def test_refresh_retries_product_after_partial_generation_failure(
     tmp_path: Path, failing_phase: str
@@ -4363,6 +4398,128 @@ def test_refresh_retries_product_after_partial_generation_failure(
     assert second["processedSourceCounts"]["products"] == 1
     assert second["processedSourceCounts"]["objectives"] == 0
     assert second["pendingSources"] == {}
+
+
+def test_refresh_does_not_publish_product_reference_when_odps_generation_fails(
+    tmp_path: Path,
+) -> None:
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    (sources / "products" / "proposal.md").write_text(
+        "Product discussion: New Proposal\n"
+    )
+
+    def client(prompt: str, model: str) -> str:
+        if "proposal.md" in prompt and prompt.startswith(
+            "# Generate ODPS Data Product"
+        ):
+            return """productReferences:
+- id: PR-NEW
+  productID: new-proposal
+  productVersion: '0.1.0'
+  name: {en: New Proposal}
+  description: {en: Proposed draft.}
+  status: draft
+  visibility: private
+  type: dataset
+  productModel:
+    standard: ODPS
+    version: '4.1'
+    format: yaml
+    $ref: ../odps/products/new-proposal.yaml
+"""
+        if "proposal.md" in prompt and prompt.startswith(
+            "# Extract ODPS Product Facts"
+        ):
+            raise RuntimeError("ODPS generation unavailable")
+        return fake_portfolio_client(prompt, model)
+
+    result = refresh_portfolio(workspace, client=client, model="test-model")
+    assert result["pendingSources"]["products"]
+    assert any(
+        "ODPS generation unavailable" in warning for warning in result["warnings"]
+    ), result["warnings"]
+    assert not (
+        workspace / "odpc" / "fragments" / "product_reference_pr-new.yaml"
+    ).exists()
+    assert "PR-NEW" not in (workspace / "odpc" / "catalog.yaml").read_text()
+
+
+def test_refresh_reports_product_left_after_reference_publish_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from open_data_products import portfolio
+
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    (sources / "products" / "proposal.md").write_text(
+        "Product discussion: New Proposal\n"
+    )
+
+    def client(prompt: str, model: str) -> str:
+        if "proposal.md" in prompt and prompt.startswith(
+            "# Generate ODPS Data Product"
+        ):
+            return """productReferences:
+- id: PR-NEW
+  productID: new-proposal
+  productVersion: '0.1.0'
+  name: {en: New Proposal}
+  description: {en: Proposed draft.}
+  status: draft
+  visibility: private
+  type: dataset
+  productModel:
+    standard: ODPS
+    version: '4.1'
+    format: yaml
+    $ref: ../odps/products/new-proposal.yaml
+"""
+        if "proposal.md" in prompt and prompt.startswith(
+            "# Extract ODPS Product Facts"
+        ):
+            return "product: {productID: new-proposal, name: New Proposal}\nevidenceGaps: []\n"
+        return fake_portfolio_client(prompt, model)
+
+    original = portfolio._publish_checked_artifacts
+
+    def fail_publish(artifacts, destination, kind):
+        if (
+            destination == workspace / "odpc" / "fragments"
+            and kind == "product-reference"
+        ):
+            raise OSError("reference write unavailable")
+        return original(artifacts, destination, kind)
+
+    monkeypatch.setattr(portfolio, "_publish_checked_artifacts", fail_publish)
+    result = refresh_portfolio(workspace, client=client, model="test-model")
+    product = workspace / "odps" / "products" / "new-proposal.yaml"
+    assert product.exists()
+    assert result["pendingSources"]["products"]
+    assert any(
+        str(product) in warning and "inspect" in warning.lower()
+        for warning in result["warnings"]
+    )
 
 
 def test_refresh_preserves_existing_human_edited_product_on_generation_collision(
@@ -4440,6 +4597,101 @@ def test_refresh_clears_pending_source_when_file_is_removed(tmp_path: Path) -> N
     assert result["pendingSources"] == {}
     assert str(source) in result["removed"]
     assert result["llmCallCount"] == 0
+
+
+def test_refresh_does_not_treat_temporarily_unreadable_source_as_removed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from open_data_products import portfolio_sources
+
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    source = sources / "objectives" / "retention-objective.md"
+    original_loader = portfolio_sources.load_source_documents
+
+    def flaky_loader(path):
+        if path == source:
+            raise OSError("temporarily unreadable")
+        return original_loader(path)
+
+    monkeypatch.setattr(portfolio_sources, "load_source_documents", flaky_loader)
+    first = refresh_portfolio(
+        workspace,
+        client=lambda *_: pytest.fail("unexpected model call"),
+        model="test-model",
+    )
+    assert str(source) not in first["removed"]
+    assert first["pendingSources"]["objectives"]
+    assert any("temporarily unreadable" in warning for warning in first["warnings"])
+    monkeypatch.setattr(portfolio_sources, "load_source_documents", original_loader)
+    calls = []
+
+    def recovered(prompt: str, model: str) -> str:
+        calls.append(prompt)
+        return fake_portfolio_client(prompt, model)
+
+    second = refresh_portfolio(workspace, client=recovered, model="test-model")
+    assert second["processedSourceCounts"]["objectives"] == 1
+    assert any(
+        prompt.startswith("# Generate ODPC Business Objective") for prompt in calls
+    )
+    assert second["pendingSources"] == {}
+
+
+def test_new_unreadable_source_is_retried_after_it_becomes_readable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from open_data_products import portfolio_sources
+
+    sources = tmp_path / "sources"
+    workspace = tmp_path / "workspace"
+    write_source_lanes(sources)
+    build_portfolio(
+        workspace,
+        objectives=sources / "objectives",
+        use_cases=sources / "use-cases",
+        signals=sources / "signals",
+        products=sources / "products",
+        client=fake_portfolio_client,
+        model="test-model",
+    )
+    source = sources / "signals" / "regional.md"
+    source.write_text("Signal: regional retention pressure is rising\n")
+    original_loader = portfolio_sources.load_source_documents
+
+    def flaky_loader(path):
+        if path == source:
+            raise OSError("temporarily unreadable")
+        return original_loader(path)
+
+    monkeypatch.setattr(portfolio_sources, "load_source_documents", flaky_loader)
+    first = refresh_portfolio(
+        workspace,
+        client=lambda *_: pytest.fail("unexpected model call"),
+        model="test-model",
+    )
+    assert first["pendingSources"]["signals"]
+    assert str(source) not in first["removed"]
+    monkeypatch.setattr(portfolio_sources, "load_source_documents", original_loader)
+    second = refresh_portfolio(
+        workspace, client=fake_portfolio_client, model="test-model"
+    )
+    assert second["processedSourceCounts"]["signals"] == 1
+    assert second["pendingSources"] == {}
+    assert (
+        "regional-retention-pressure"
+        in (workspace / "odpc" / "catalog.yaml").read_text()
+    )
 
 
 def test_refresh_quarantines_invalid_generated_fragment_and_retries(
@@ -4767,8 +5019,9 @@ def test_portfolio_cli_refresh_emits_one_final_json_report(
     assert "validationResults" in payload
 
 
+@pytest.mark.parametrize("structured", [False, True])
 def test_portfolio_cli_reports_pending_retry_as_incomplete(
-    tmp_path: Path, capsys, monkeypatch
+    tmp_path: Path, capsys, monkeypatch, structured: bool
 ) -> None:
     sources = tmp_path / "sources"
     workspace = tmp_path / "workspace"
@@ -4796,16 +5049,24 @@ def test_portfolio_cli_reports_pending_retry_as_incomplete(
     monkeypatch.setattr(
         generation, "create_generation_client", lambda _: failing_client
     )
-    args = ["portfolio", "refresh", str(workspace), "--model", "test-model", "--json"]
+    args = ["portfolio", "refresh", str(workspace), "--model", "test-model"]
+    if structured:
+        args.append("--json")
     assert main(args) == 1
-    first = json.loads(capsys.readouterr().out)
-    assert first["pendingSources"]["objectives"]
+    output = capsys.readouterr().out
+    if structured:
+        assert json.loads(output)["pendingSources"]["objectives"]
+    else:
+        assert "provider unavailable" in output
     monkeypatch.setattr(
         generation, "create_generation_client", lambda _: fake_portfolio_client
     )
     assert main(args) == 0
-    second = json.loads(capsys.readouterr().out)
-    assert second["pendingSources"] == {}
+    output = capsys.readouterr().out
+    if structured:
+        assert json.loads(output)["pendingSources"] == {}
+    else:
+        assert "provider unavailable" not in output
 
 
 def test_sync_portfolio_rebuilds_catalog_and_html_from_yaml_fragments(

@@ -523,3 +523,97 @@ def test_mcp_metadata_url_is_included_and_digest_bound(tmp_path, monkeypatch):
         ).read_text()
     )
     assert refs["platform_url"] == "https://other.example.org"
+
+
+def test_business_draft_review_binds_odps_version_and_generates_v42(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "brief.md"
+    source.write_text("Customers need holdings.\n")
+    args = {
+        "business_document": str(source),
+        "output": str(tmp_path / "workspace"),
+        "provider": "openai",
+        "model": "test",
+        "odps_version": "4.2",
+    }
+    fixture = Path(__file__).parent / "fixtures/odps_v42_profiles.yaml"
+    calls = []
+
+    def generate(kind, staged, output, **kwargs):
+        calls.append(kwargs["odps_version"])
+        output.mkdir()
+        product = output / "product.yaml"
+        product.write_bytes(fixture.read_bytes())
+        return [
+            SimpleNamespace(valid_yaml=True, output_path=product, source_evidence={})
+        ]
+
+    monkeypatch.setattr(
+        "open_data_products.mcp._handover.create_generation_client", lambda _: None
+    )
+    monkeypatch.setattr(
+        "open_data_products.mcp._handover.generate_local_artifacts_for_kind", generate
+    )
+    response, preview = call("preview_business_handover", args)
+    assert not response.get("isError") and preview["odps_version"] == "4.2"
+    result, _ = call(
+        "create_business_odps_draft",
+        {**args, "odps_version": "4.1", "reviewed_sha256": preview["reviewed_sha256"]},
+    )
+    assert result["isError"] is True and not calls
+    result, payload = call(
+        "create_business_odps_draft",
+        {**args, "reviewed_sha256": preview["reviewed_sha256"]},
+    )
+    assert not result.get("isError") and payload["odps_version"] == "4.2"
+    assert calls == ["4.2"]
+    assert (
+        str(
+            yaml.safe_load(
+                (tmp_path / "workspace" / payload["odps_draft"]).read_text()
+            )["version"]
+        )
+        == "4.2"
+    )
+
+
+def test_business_draft_rejects_model_output_with_wrong_odps_version(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "brief.md"
+    source.write_text("Customers need holdings.\n")
+    args = {
+        "business_document": str(source),
+        "output": str(tmp_path / "workspace"),
+        "provider": "openai",
+        "model": "test",
+        "odps_version": "4.2",
+    }
+    fixture = Path(__file__).parent / "fixtures/business_one_pager/product.odps.yaml"
+
+    def generate(kind, staged, output, **kwargs):
+        output.mkdir()
+        product = output / "product.yaml"
+        product.write_bytes(fixture.read_bytes())
+        return [
+            SimpleNamespace(valid_yaml=True, output_path=product, source_evidence={})
+        ]
+
+    monkeypatch.setattr(
+        "open_data_products.mcp._handover.create_generation_client", lambda _: None
+    )
+    monkeypatch.setattr(
+        "open_data_products.mcp._handover.generate_local_artifacts_for_kind", generate
+    )
+    _, preview = call("preview_business_handover", args)
+    result, payload = call(
+        "create_business_odps_draft",
+        {**args, "reviewed_sha256": preview["reviewed_sha256"]},
+    )
+    assert result["isError"] is True
+    assert "version" in payload["message"].lower()
+    assert "inspect" in payload["message"]
+    assert (tmp_path / "workspace" / "odps" / "product.yaml").is_file()

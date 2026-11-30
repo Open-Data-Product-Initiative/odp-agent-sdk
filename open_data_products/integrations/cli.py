@@ -10,6 +10,7 @@ import tempfile
 from typing import Dict, List, Tuple
 from uuid import UUID
 
+from ..cli_core import print_error_payload
 from .config import IntegrationError, _UniqueLoader
 from .openmetadata import OpenMetadataAdapter, normalize_openmetadata_updated_dates
 
@@ -772,5 +773,5 @@ def handle_integrations(args: argparse.Namespace) -> int:
             if isinstance(exc, IntegrationError)
             else "Unable to read or write a local file"
         )
-        print(message, file=sys.stderr)
+        print_error_payload(message, as_json=getattr(args, "json", False))
         return 1

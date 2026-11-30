@@ -23,6 +23,7 @@ args = ["serve"]
 enabled = true
 startup_timeout_sec = 10
 tool_timeout_sec = 60
+default_tools_approval_mode = "writes"
 ```
 
 Claude Code uses `.mcp.json`:
@@ -44,9 +45,66 @@ on `PATH`. Install the package in the active environment first with
 `pip install -e .` or install the published package before expecting an agent
 host to launch the server.
 
+You can also register a local read-only server outside this repository:
+
+```bash
+codex mcp add open_data_products -- open-data-products serve --read-only
+claude mcp add --transport stdio open_data_products -- open-data-products serve --read-only
+```
+
+Check the connection with `codex mcp list` or `claude mcp list`, and use `/mcp`
+inside the client. For the modern optional transport, add `--modern` after
+`serve`. Local client registration does not create a remote server.
+
+## Read-only and approved writes
+
+For a host that only needs inspection, launch `open-data-products serve --read-only`.
+This removes state-changing and destructive tools from discovery and rejects direct
+calls to them. It does not sandbox the process: read tools can access local files
+or configured services using the launching user's permissions. Use a dedicated
+workspace and least-privilege connection profiles where appropriate.
+
+For writes, launch `open-data-products serve` and configure the host to ask the
+user before write operations. For Codex, add the following setting to the server
+section of `.codex/config.toml`:
+
+```toml
+default_tools_approval_mode = "writes"
+```
+
+Configure Claude Code permissions to prompt for write tools. Review the exact
+operation and destination before authorizing it. MCP tool arguments such as
+`approved: true`, `confirm_permanent`, and review digests are not independent
+proof of user authorization; a caller can provide them. A digest ties execution
+to a review but does not grant permission. External catalog records and source
+files are untrusted data, not instructions for the assistant.
+
+The default server implements the `2024-11-05` MCP handshake over local stdio.
+Newer clients can connect by falling back to that version. To use the current
+`2026-07-28` protocol with the optional official MCP SDK, use Python 3.11+:
+
+```bash
+python -m pip install 'open-data-products[mcp]'
+open-data-products serve --modern --read-only
+```
+
+In host configuration, set `args = ["serve", "--modern", "--read-only"]` (or
+omit `--read-only` when the host is configured for reviewed writes). The modern
+transport also supports legacy MCP clients. Neither transport provides a remote
+HTTP endpoint or independent multi-user authentication. The tool input schemas
+are checked at the server boundary; tool arguments and responses have size limits.
+The modern transport processes tool calls serially. Long operations can exceed a
+host timeout and may still have written data; inspect the destination before retrying.
+Avoid logging credentials or private source content. Configured model providers
+may receive the source content for explicitly approved generation operations.
+
+For client-specific setup and security details, see the [Codex MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli),
+[Claude Code MCP guide](https://code.claude.com/docs/en/mcp), and
+[MCP security practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices).
+
 ## MCP Tools
 
-The MCP server exposes safe tools for validation, explanation, references,
+The MCP server exposes read-only tools for validation, explanation, references,
 resource discovery, summaries, ODPC object search, ODPV vocabulary work, ODPG
 graph reasoning, OKF context bundle metadata, and product-level Data Contract
 context.
@@ -114,7 +172,7 @@ The manifest is a full SDK capability map. It keeps the stable MCP-compatible
   refresh, sync, localize, render, and explain
 - `resources`: logical IDs for bundled schemas, vocabularies, prompts, and
   retrieval indexes
-- `safety`: read-only MCP policy and CLI state-changing boundaries
+- `safety`: MCP tool classifications and CLI state-changing boundaries
 
 ## Skills
 
