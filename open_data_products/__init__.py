@@ -31,6 +31,7 @@ from .integrations.jira import (
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
+    DataHubAdapter,
     DatabricksMarketplaceAdapter,
     UnityCatalogAdapter,
     CreateResult,
@@ -305,6 +306,7 @@ __all__ = [
     "IntegrationError",
     "NormalizedOdpsExport",
     "OpenMetadataAdapter",
+    "DataHubAdapter",
     "OntosAdapter",
     "OntosProductMapping",
     "map_odps_41_to_ontos",

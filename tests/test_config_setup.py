@@ -755,7 +755,10 @@ def test_connection_add_rejects_existing_name_and_lists_future_platform(
     original = {
         "version": 1,
         "connections": {
-            "future": {"platform": "datahub", "base_url": "https://future.example.org"}
+            "future": {
+                "platform": "future-platform",
+                "base_url": "https://future.example.org",
+            }
         },
     }
     (tmp_path / "connections.yaml").write_text(yaml.safe_dump(original))
@@ -1348,3 +1351,21 @@ def test_modern_mcp_extension_reports_version_and_python_support(monkeypatch):
     monkeypatch.setattr(ext.sys, "version_info", (3, 8))
     result = next(item for item in ext.extension_status() if item["name"] == "mcp")
     assert result["status"] == "not supported by this Python version"
+
+
+def test_datahub_connection_can_be_added_and_listed(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _interactive(
+        monkeypatch,
+        ["6", "catalog", "https://datahub.example.org", "", "y"],
+        ["example-secret"],
+    )
+    assert main(["config", "connections", "add"]) == 0
+    assert "example-secret" not in capsys.readouterr().out
+    saved = yaml.safe_load((tmp_path / "connections.yaml").read_text())["connections"][
+        "catalog"
+    ]
+    assert saved["platform"] == "datahub"
+    assert main(["config", "connections", "list", "--json"]) == 0
+    entry = json.loads(capsys.readouterr().out)["connections"][0]
+    assert entry["supported"] is True

@@ -1205,7 +1205,6 @@ def test_discovery_uses_adapter_capability_for_non_openmetadata_platform(monkeyp
 
 def test_named_target_selected_from_mixed_platform_yaml(tmp_path):
     import open_data_products._guided_handoff as guided
-    from open_data_products.integrations.config import IntegrationError
 
     def metadata(url):
         return {
@@ -1226,7 +1225,10 @@ def test_named_target_selected_from_mixed_platform_yaml(tmp_path):
                 "connections": {
                     "banking-catalog": metadata("https://one.example.org"),
                     "second-catalog": metadata("https://two.example.org"),
-                    "datahub": {"platform": "datahub"},
+                    "datahub": {
+                        **metadata("https://datahub.example.org"),
+                        "platform": "datahub",
+                    },
                 },
             }
         )
@@ -1236,8 +1238,7 @@ def test_named_target_selected_from_mixed_platform_yaml(tmp_path):
     args.discovery = "second-catalog"
     assert guided._automatic_metadata_profile(args) == (str(config), "second-catalog")
     args.discovery = "datahub"
-    with pytest.raises(IntegrationError, match="adapter is unavailable"):
-        guided._automatic_metadata_profile(args)
+    assert guided._automatic_metadata_profile(args) == (str(config), "datahub")
     args.discovery = "second-catalog"
     assert guided._automatic_metadata_profile(args) == (str(config), "second-catalog")
 

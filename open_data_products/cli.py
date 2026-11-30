@@ -1987,6 +1987,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._ontos_cli import add_ontos_parser
 
     add_ontos_parser(subparsers)
+    from .integrations._datahub_cli import add_datahub_parser
+
+    add_datahub_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -2074,6 +2077,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "products",
             "openmetadata",
             "databricks",
+            "datahub",
             "jira",
         ):
             from ._guided_handoff import _load_env_file
@@ -2250,6 +2254,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_integrations(args)
+            )
+        if args.command == "datahub":
+            from .integrations._datahub_cli import handle_datahub
+
+            return _finalize_activity(
+                args, activity_context, activity_start_time, handle_datahub(args)
             )
         if args.command == "databricks":
             if args.databricks_service == "ontos":

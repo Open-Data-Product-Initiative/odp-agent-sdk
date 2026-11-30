@@ -72,6 +72,10 @@ supports product discovery, ODPS export, reviewed creation and updates, domain
 management, and contract attachment. It was tested against one OpenMetadata
 2.1.0 deployment. Other versions and their export behavior require verification.
 
+The experimental [DataHub integration](docs/integrations/datahub.md) supports
+catalog discovery, reviewed product and domain changes, and optional ODCS
+ingestion. Its DataHub-specific behavior has not yet been verified live.
+
 The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
 supports read-only native product discovery and inspection using the optional
 `open-data-products[databricks]` dependency.

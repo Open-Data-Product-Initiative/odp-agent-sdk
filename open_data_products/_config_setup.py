@@ -392,6 +392,7 @@ def _print_setup_overview(title="Current settings (local checks only):"):
         print("  LLM: " + generation.get("status", "unknown"))
     for platform, label, service in (
         ("openmetadata", "OpenMetadata", None),
+        ("datahub", "DataHub", None),
         ("jira_cloud", "Jira", None),
         ("databricks", "Databricks Ontos", "ontos"),
         ("databricks", "Databricks Unity Catalog", "unity-catalog"),
@@ -425,7 +426,12 @@ def _print_setup_overview(title="Current settings (local checks only):"):
 
 def _print_setting_section(kind):
     """Show the selected settings and safe commands for changing them."""
-    labels = {"llm": "LLM", "openmetadata": "OpenMetadata", "jira_cloud": "Jira"}
+    labels = {
+        "llm": "LLM",
+        "openmetadata": "OpenMetadata",
+        "datahub": "DataHub",
+        "jira_cloud": "Jira",
+    }
     print("\nCurrent " + labels[kind] + " settings (local checks only):")
     try:
         status = config_status()
@@ -505,11 +511,12 @@ def run_setup(
     """Review and save selected local configuration interactively."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Configuration setup requires an interactive terminal")
+    metadata_platform = "openmetadata"
     if llm_only or llm_edit_name:
         choice = "1"
     elif connection_action == "add":
         print(
-            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) Unity Catalog  5) Databricks Marketplace"
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) Unity Catalog  5) Databricks Marketplace  6) DataHub"
         )
         selected = _prompt("Selection")
         if selected == "3":
@@ -518,9 +525,10 @@ def run_setup(
             return _setup_databricks_workspace(
                 "unity-catalog" if selected == "4" else "marketplace"
             )
-        if selected not in ("1", "2"):
-            raise ValueError("Choose 1, 2, 3, 4 or 5")
-        choice = "2" if selected == "1" else "3"
+        if selected not in ("1", "2", "6"):
+            raise ValueError("Choose 1, 2, 3, 4, 5 or 6")
+        metadata_platform = "datahub" if selected == "6" else "openmetadata"
+        choice = "3" if selected == "2" else "2"
     elif connection_action == "edit":
         root = _mapping(_read(Path("connections.yaml")), "connection configuration")
         entries = root.get("connections")
@@ -533,11 +541,12 @@ def run_setup(
             "marketplace",
         ):
             return _setup_databricks_workspace(entry["service"], connection_name)
-        if platform not in ("openmetadata", "jira_cloud"):
+        if platform not in ("openmetadata", "datahub", "jira_cloud"):
             raise ValueError(
                 "Connection is missing or its platform is not supported for editing"
             )
-        choice = "2" if platform == "openmetadata" else "3"
+        metadata_platform = "datahub" if platform == "datahub" else "openmetadata"
+        choice = "3" if platform == "jira_cloud" else "2"
     else:
         _print_setup_overview()
         print("Start from a goal: 6) Get to a first result (recommended)")
@@ -736,11 +745,12 @@ def run_setup(
                 values[key] = secret
         changed.append(generation)
     if metadata:
-        _print_setting_section("openmetadata")
+        _print_setting_section(metadata_platform)
+        platform_label = "DataHub" if metadata_platform == "datahub" else "OpenMetadata"
         name = (
             connection_name
             if connection_action == "edit"
-            else _prompt("OpenMetadata connection name", "openmetadata")
+            else _prompt(platform_label + " connection name", metadata_platform)
         )
         metadata_name = name
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
@@ -751,18 +761,21 @@ def run_setup(
                 "Connection already exists; use config connections edit --name NAME"
             )
         if existing is not None and (
-            not isinstance(existing, dict) or existing.get("platform") != "openmetadata"
+            not isinstance(existing, dict)
+            or existing.get("platform") != metadata_platform
         ):
             raise ValueError("Connection name already belongs to another platform")
         url = _prompt(
-            "OpenMetadata base URL", existing.get("base_url") if existing else None
+            platform_label + " base URL", existing.get("base_url") if existing else None
         )
-        token_env = _profile_env("OPENMETADATA", name, "TOKEN", "openmetadata")
+        token_env = _profile_env(
+            metadata_platform.upper(), name, "TOKEN", metadata_platform
+        )
         profile = (
             dict(existing)
             if existing
             else {
-                "platform": "openmetadata",
+                "platform": metadata_platform,
                 "read_only": False,
                 "auth": {
                     "type": "bearer_token",
@@ -777,7 +790,8 @@ def run_setup(
         ):
             print(
                 color_status(
-                    "Warning: HTTP sends the OpenMetadata token without TLS.", "warning"
+                    "Warning: HTTP sends the " + platform_label + " token without TLS.",
+                    "warning",
                 )
             )
             if input("Allow HTTP for this connection? [y/N]: ").strip().lower() not in (
@@ -791,7 +805,8 @@ def run_setup(
             http["allow_insecure_http"] = True
             profile["http"] = http
             review.append(
-                "OpenMetadata transport: HTTP explicitly allowed; token is not protected by TLS"
+                platform_label
+                + " transport: HTTP explicitly allowed; token is not protected by TLS"
             )
         token_config = profile.get("auth", {}).get("token", {})
         source = token_config.get("source")
@@ -803,11 +818,12 @@ def run_setup(
                 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)
             )
         ):
-            raise ValueError("Invalid OpenMetadata credential reference")
+            raise ValueError("Invalid " + platform_label + " credential reference")
         conn["connections"][name] = profile
         conn.setdefault("default_connection", name)
         review.append(
-            "OpenMetadata connection: "
+            platform_label
+            + " connection: "
             + name
             + "; URL: "
             + url
@@ -817,7 +833,7 @@ def run_setup(
             + ("read-only" if profile.get("read_only", True) else "read-write")
         )
         if token_env:
-            secret = _secret("OpenMetadata token")
+            secret = _secret(platform_label + " token")
             if secret:
                 values[token_env] = secret
         changed.append(connections)
@@ -1153,7 +1169,7 @@ def config_status(*, test=False, llm_test=False):
                     "default": name == root.get("default_connection"),
                 }
                 try:
-                    if platform == "openmetadata":
+                    if platform in ("openmetadata", "datahub"):
                         profile = _resolve_discovery_profile(str(path), name)
                         item["endpoint_origin"] = _origin(profile.base_url)
                         item["mode"] = (
@@ -1693,7 +1709,7 @@ def run_connections_list(*, as_json=False):
             {
                 "name": name,
                 "platform": platform,
-                "supported": platform in ("openmetadata", "jira_cloud")
+                "supported": platform in ("openmetadata", "datahub", "jira_cloud")
                 or (
                     platform == "databricks"
                     and entry.get("service")

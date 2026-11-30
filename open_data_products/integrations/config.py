@@ -128,14 +128,14 @@ class IntegrationConfig:
         selected = name if name is not None else self.default_connection
         if not selected or selected not in self.connections:
             raise ConfigurationError(
-                "OpenMetadata or Ontos connection is missing or not configured; "
+                "Integration connection is missing or not configured; "
                 "select one by name"
             )
         return self.connections[selected]
 
 
 def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
-    """Load OpenMetadata and Ontos profiles without resolving secrets or contacting hosts."""
+    """Load connection profiles without resolving secrets or contacting hosts."""
     try:
         with Path(path).open(encoding="utf-8") as handle:
             root = yaml.load(handle, Loader=_UniqueLoader)
@@ -219,7 +219,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         raw = _object(
             raw, {"platform", "base_url", "read_only", "auth", "http"}, "connection"
         )
-        if raw.get("platform") != "openmetadata":
+        if raw.get("platform") not in ("openmetadata", "datahub"):
             raise ConfigurationError("Connection adapter is unavailable")
         auth = _object(raw.get("auth"), {"type", "token"}, "authentication")
         token = _object(
@@ -295,7 +295,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         )
         profiles[name] = ConnectionProfile(
             name,
-            "openmetadata",
+            raw["platform"],
             normalized,
             env or "",
             read_only,
@@ -308,7 +308,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             account,
         )
     if not profiles:
-        raise ConfigurationError("No OpenMetadata or Ontos connections configured")
+        raise ConfigurationError("No platform connections configured")
     default = root.get("default_connection")
     if default is not None and (not isinstance(default, str) or default not in entries):
         raise ConfigurationError("Default connection is not configured")

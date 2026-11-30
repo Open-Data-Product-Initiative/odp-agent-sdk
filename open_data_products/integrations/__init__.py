@@ -1,6 +1,7 @@
 """Versioned platform connection configuration and adapters."""
 
 from .adapter import PlatformAdapter, open_integration
+from .datahub import DataHubAdapter
 from .ontos import OntosAdapter
 from .databricks import DatabricksMarketplaceAdapter, UnityCatalogAdapter
 from ._ontos_mapping import OntosProductMapping, map_odps_41_to_ontos, map_odps_to_ontos
@@ -48,6 +49,7 @@ __all__ = [
     "IntegrationConfig",
     "IntegrationError",
     "OpenMetadataAdapter",
+    "DataHubAdapter",
     "OntosAdapter",
     "DatabricksMarketplaceAdapter",
     "UnityCatalogAdapter",
