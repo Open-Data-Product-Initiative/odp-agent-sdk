@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from .cli_core import print_error_payload
+from .cli_core import color_status, print_error_payload
 from .dcat import discover_dcat_catalog, render_dcat_catalog_html
 from .dprod import discover_dprod_catalog, validate_dprod
 
@@ -51,9 +51,16 @@ def handle_interop_command(args: argparse.Namespace) -> Optional[int]:
         if args.json:
             print(json.dumps(validation_result.to_dict(), indent=2))
         else:
-            print("DPROD Beta 2 SHACL conforms: {}".format(validation_result.conforms))
+            print(
+                color_status(
+                    "DPROD Beta 2 SHACL conforms: {}".format(
+                        validation_result.conforms
+                    ),
+                    "passed" if validation_result.conforms else "failed",
+                )
+            )
             for error in validation_result.parse_errors:
-                print("- Parse error: {}".format(error))
+                print(color_status("- Parse error: {}".format(error), "failed"))
             for violation in validation_result.violations:
                 print("- {}: {}".format(violation.property_path, violation.message))
         return 0 if validation_result.conforms else 1
@@ -70,9 +77,14 @@ def handle_interop_command(args: argparse.Namespace) -> Optional[int]:
             print(json.dumps(dprod_result.to_dict(), indent=2))
         else:
             print("DPROD products: {}".format(len(dprod_result.products)))
-            print("SHACL conforms: {}".format(dprod_result.validation.conforms))
+            print(
+                color_status(
+                    "SHACL conforms: {}".format(dprod_result.validation.conforms),
+                    "passed" if dprod_result.validation.conforms else "failed",
+                )
+            )
             for error in dprod_result.validation.parse_errors:
-                print("- Parse error: {}".format(error))
+                print(color_status("- Parse error: {}".format(error), "failed"))
         return 1 if dprod_result.validation.parse_errors else 0
 
     if args.portfolio_command == "discover-dcat":
