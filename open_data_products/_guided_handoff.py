@@ -21,6 +21,7 @@ from ._handoff_implementation import (
     generate_implementation_handoff,
     preview_implementation_handoff,
 )
+from .cli_core import color_status
 from .generation import (
     MAX_ODPS_SOURCE_CHARS,
     _strip_markdown_fence,
@@ -1180,9 +1181,21 @@ def run_delivery_input(args):
     else:
         print("\nDelivery summary:")
         for record in records:
-            print(" - " + record["workspace"] + ": " + record["status"])
+            print(
+                " - "
+                + record["workspace"]
+                + ": "
+                + color_status(
+                    record["status"],
+                    (
+                        "passed"
+                        if record["status"] in ("created", "already_created")
+                        else "failed" if record["status"] == "failed" else "warning"
+                    ),
+                )
+            )
             if record.get("error"):
-                print("   " + _safe_display(record["error"]))
+                print(color_status("   " + _safe_display(record["error"]), "failed"))
     return (
         1
         if any(

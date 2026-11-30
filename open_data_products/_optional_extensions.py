@@ -4,6 +4,8 @@ from importlib import metadata, util
 import shutil
 import sys
 
+from .cli_core import color_status
+
 _EXTENSIONS = (
     ("databricks", "Databricks Ontos authentication", "databricks-sdk"),
     ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),
@@ -106,7 +108,17 @@ def print_extensions(*, as_json=False):
     else:
         print("Optional extensions (local detection only; no installation):")
         for item in items:
-            print("  " + item["name"] + ": " + item["status"] + " — " + item["purpose"])
+            print(
+                "  "
+                + item["name"]
+                + ": "
+                + color_status(
+                    item["status"],
+                    "passed" if item["status"] == "detected" else "warning",
+                )
+                + " — "
+                + item["purpose"]
+            )
             if item.get("distribution_version"):
                 print(
                     "    Detected distribution version: " + item["distribution_version"]

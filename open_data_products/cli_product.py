@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .cli_core import color_status
 from .agent import validate_document
 from ._io import load_mapping
 
@@ -277,12 +278,16 @@ def handle_product_command(args: argparse.Namespace) -> int:
             )
         else:
             for item in results:
-                state = "valid" if item.validation.valid else "invalid"
+                state = (
+                    color_status("valid", "passed")
+                    if item.validation.valid
+                    else color_status("invalid", "failed")
+                )
                 print(f"ODPS 4.2 DCAT draft {state}: {item.output}")
                 for warning in item.warnings:
-                    print(f"- {warning}")
+                    print(color_status(f"- {warning}", "warning"))
                 for error in item.validation.errors:
-                    print(f"- ODPS_VALIDATION: {error}")
+                    print(color_status(f"- ODPS_VALIDATION: {error}", "failed"))
         return 0 if all(item.validation.valid for item in results) else 1
 
     if args.product_command == "wrap-dprod":
@@ -294,10 +299,14 @@ def handle_product_command(args: argparse.Namespace) -> int:
         if args.json:
             print(json.dumps(result.to_dict(), indent=2))
         else:
-            state = "valid" if result.validation.valid else "invalid"
+            state = (
+                color_status("valid", "passed")
+                if result.validation.valid
+                else color_status("invalid", "failed")
+            )
             print("ODPS 4.2 DPROD draft {}: {}".format(state, result.output))
             for warning in result.warnings:
-                print("- " + warning)
+                print(color_status("- " + warning, "warning"))
         return 0 if result.validation.valid else 1
 
     if args.product_command == "export-dprod":
@@ -345,14 +354,18 @@ def handle_product_command(args: argparse.Namespace) -> int:
             print(json.dumps(result.to_dict(), indent=2))
         else:
             destination = args.output if not args.dry_run else "(dry run)"
-            state = "valid" if result.validation.valid else "invalid"
+            state = (
+                color_status("valid", "passed")
+                if result.validation.valid
+                else color_status("invalid", "failed")
+            )
             print(f"ODPS 4.2 draft {state}: {destination}")
             for warning in result.warnings:
-                print(f"- {warning}")
+                print(color_status(f"- {warning}", "warning"))
             for error in result.errors:
-                print(f"- {error}")
+                print(color_status(f"- {error}", "failed"))
             for error in result.validation.errors:
-                print(f"- ODPS_VALIDATION: {error}")
+                print(color_status(f"- ODPS_VALIDATION: {error}", "failed"))
         return 0 if result.validation.valid else 1
 
     if args.product_command == "check-contract":
@@ -377,7 +390,7 @@ def handle_product_command(args: argparse.Namespace) -> int:
             if not product_result.valid:
                 print("Product findings:")
                 for error in product_result.errors:
-                    print(f"- {error}")
+                    print(color_status(f"- {error}", "failed"))
             if not contract_result.passed:
                 print("Contract findings:")
                 for finding in contract_result.findings:
