@@ -606,7 +606,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     cli_argv = list(sys.argv[1:] if argv is None else argv)
     parse_start_time = time.monotonic()
-    parser = argparse.ArgumentParser(
+    option_argv = cli_argv[: cli_argv.index("--")] if "--" in cli_argv else cli_argv
+    structured_errors = "--json" in option_argv or any(
+        item == "--mode=agent"
+        or (item == "--mode" and option_argv[index + 1 : index + 2] == ["agent"])
+        for index, item in enumerate(option_argv)
+    )
+
+    class CommandParser(argparse.ArgumentParser):
+        def error(self, message: str) -> None:
+            if structured_errors:
+                _print_error_payload(message, as_json=True)
+                raise SystemExit(2)
+            super().error(message)
+
+    parser = CommandParser(
         prog="open-data-products",
         description="Create, validate and work with Open Data Product artifacts.",
         epilog=TOP_LEVEL_HELP,
@@ -1448,7 +1462,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--json", action="store_true", help="Emit JSON"
     )
 
-    subparsers.add_parser("serve", help="Run the MCP server over stdio")
+    serve_parser = subparsers.add_parser("serve", help="Run the MCP server over stdio")
+    serve_parser.add_argument(
+        "--read-only", action="store_true", help="Expose only read-only MCP tools"
+    )
+    serve_parser.add_argument(
+        "--modern",
+        action="store_true",
+        help="Use the optional modern MCP SDK transport",
+    )
 
     portfolio_parser = subparsers.add_parser(
         "portfolio",
@@ -1947,6 +1969,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     activity_start_time = time.monotonic()
 
     try:
+        if args.command == "generate":
+            if args.source_dir and args.input_dir:
+                message = (
+                    "Provide the generation input as either positional source_dir "
+                    "or --input, not both."
+                )
+                if args.source_dir.strip() == "":
+                    message += (
+                        "\nCheck for a trailing space after a line-continuation "
+                        "backslash before the next option."
+                    )
+                _print_error_payload(message, as_json=args.json, spec="generation")
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, 2
+                )
+            if args.odps_version and args.kind != "odps-product":
+                _print_error_payload(
+                    "--odps-version requires --kind odps-product",
+                    as_json=args.json,
+                    spec="generation",
+                )
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, 1
+                )
         if args.command in ("odpc-build", "odpg-build"):
             _check_distinct_outputs(
                 [args.output, getattr(args, "html", None), args.toon, args.gcf]
@@ -2261,7 +2307,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 written = import_okf_bundle(args.bundle, args.output)
             except (OSError, ValueError) as exc:
-                print(f"OKF import error: {exc}", file=sys.stderr)
+                _print_error_payload(
+                    ValueError(f"OKF import error: {exc}"),
+                    as_json=args.json,
+                    spec="okf",
+                )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2285,7 +2335,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 written = export_okf_bundle(args.source, args.output)
             except (OSError, ValueError) as exc:
-                print(f"OKF export error: {exc}", file=sys.stderr)
+                _print_error_payload(
+                    ValueError(f"OKF export error: {exc}"),
+                    as_json=args.json,
+                    spec="okf",
+                )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2551,6 +2605,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             from .integrations.config import ConfigurationError
 
             try:
+                if args.copy_prompts_to and args.domain != "generation":
+                    raise ValueError(
+                        "--copy-prompts-to is only available for generation config"
+                    )
                 if args.print:
                     if args.domain == "recipes":
                         print(print_recipe_config(args.config_path), end="")
@@ -2602,10 +2660,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                     payload["config_path"] = str(copied_to)
                     payload["editable"] = True
                 if args.copy_prompts_to:
-                    if args.domain != "generation":
-                        raise ValueError(
-                            "--copy-prompts-to is only available for generation config"
-                        )
                     copied_prompts = copy_generation_prompts(
                         args.copy_prompts_to,
                         overwrite=args.overwrite,
@@ -2847,6 +2901,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     raise ValueError(f"Unknown recipe command: {args.recipe_command}")
             except (FileExistsError, FileNotFoundError, ValueError) as exc:
                 payload = {
+                    "spec": "odpr",
                     "kind": "Error",
                     "mode": getattr(args, "recipe_command", "recipe"),
                     "valid": False,
@@ -2936,21 +2991,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 resolve_generation_settings,
             )
 
-            if args.source_dir and args.input_dir:
-                print(
-                    "Provide the generation input as either positional source_dir "
-                    "or --input, not both.",
-                    file=sys.stderr,
-                )
-                if args.source_dir.strip() == "":
-                    print(
-                        "Check for a trailing space after a line-continuation "
-                        "backslash before the next option.",
-                        file=sys.stderr,
-                    )
-                return _finalize_activity(
-                    args, activity_context, activity_start_time, 2
-                )
             try:
                 settings = resolve_generation_settings(
                     config_path=args.config,
@@ -2966,7 +3006,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 model_client = create_generation_client(settings)
                 _write_llm_invocation_activity(args, settings, phase=args.kind)
             except (FileNotFoundError, RuntimeError, ValueError) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json, spec="generation")
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -2975,11 +3015,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 {"prompt_dir": settings.prompt_path} if settings.prompt_path else {}
             )
             include_components = _split_csv(args.include_components)
-            if args.odps_version and args.kind != "odps-product":
-                print("--odps-version requires --kind odps-product", file=sys.stderr)
-                return _finalize_activity(
-                    args, activity_context, activity_start_time, 1
-                )
             odps_kwargs = (
                 {
                     "profile": args.profile,
@@ -3005,7 +3040,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     **odps_kwargs,
                 )
             except (KeyError, RuntimeError, ValueError, OSError) as exc:
-                print(str(exc), file=sys.stderr)
+                _print_error_payload(exc, as_json=args.json, spec="generation")
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -3460,17 +3495,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 )
             except (FileNotFoundError, KeyError, RuntimeError, ValueError) as exc:
                 if args.json:
-                    print(
-                        json.dumps(
-                            {
-                                "spec": "odpg",
-                                "kind": "Graph",
-                                "output": str(output),
-                                "valid": False,
-                                "errors": [str(exc)],
-                            },
-                            indent=2,
-                        )
+                    _print_error_payload(
+                        exc,
+                        as_json=True,
+                        spec="odpg",
+                        details={"output": str(output), "errors": [str(exc)]},
                     )
                 else:
                     print(f"Could not build ODPG graph: {exc}", file=sys.stderr)
@@ -3677,10 +3706,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finalize_activity(args, activity_context, activity_start_time, 0)
 
         if args.command == "serve":
+            if args.modern:
+                from .mcp._modern import serve_modern
+
+                return _finalize_activity(
+                    args,
+                    activity_context,
+                    activity_start_time,
+                    serve_modern(read_only=args.read_only),
+                )
             from .mcp.server import serve
 
             return _finalize_activity(
-                args, activity_context, activity_start_time, serve()
+                args,
+                activity_context,
+                activity_start_time,
+                serve(read_only=args.read_only),
             )
 
         if args.command == "portfolio":

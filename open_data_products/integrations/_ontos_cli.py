@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import yaml
 
+from ..cli_core import print_error_payload
 from ..odpc.catalog import iter_catalog_input_files
 from ._guided_cli import _emit, _select
 from ._ontos_mapping import (
@@ -537,7 +538,8 @@ def _version_payload(current, proposed, version):
     return payload
 
 
-def _create_odps_version(adapter, args):
+def _create_odps_version(adapter, args, *, emit=None):
+    emit = emit or _emit
     review = _version_review(adapter, args)
     if adapter.profile.read_only:
         raise IntegrationError("The connection is configured read-only")
@@ -547,7 +549,7 @@ def _create_odps_version(adapter, args):
     elif args.mode == "agent":
         pass
     elif not args.json and sys.stdin.isatty() and sys.stdout.isatty():
-        _emit(review, False)
+        emit(review, False)
         try:
             confirmed = input("Create this new Ontos version? [y/N]: ").strip().lower()
         except EOFError:
@@ -555,7 +557,7 @@ def _create_odps_version(adapter, args):
         if confirmed not in ("y", "yes"):
             return 1
     else:
-        _emit(review, args.json)
+        emit(review, args.json)
         return 1
     if _version_review(adapter, args)["review_sha256"] != review["review_sha256"]:
         raise IntegrationError("Source or target changed; review again")
@@ -612,7 +614,7 @@ def _create_odps_version(adapter, args):
                 + " was created but verification failed; inspect it before retrying: "
                 + str(exc)
             ) from None
-        _emit({"review": review, "result": result} if args.json else result, args.json)
+        emit({"review": review, "result": result} if args.json else result, args.json)
         return 0
     version = (
         review["resume_target"]
@@ -667,7 +669,7 @@ def _create_odps_version(adapter, args):
             + ": "
             + str(exc)
         ) from None
-    _emit({"review": review, "result": result} if args.json else result, args.json)
+    emit({"review": review, "result": result} if args.json else result, args.json)
     return 0
 
 
@@ -1041,7 +1043,8 @@ def _directory_review(adapter, args):
     return review
 
 
-def _create_directory(adapter, args):
+def _create_directory(adapter, args, *, emit=None):
+    emit = emit or _emit
     review = _directory_review(adapter, args)
     if adapter.profile.read_only:
         raise IntegrationError("The connection is configured read-only")
@@ -1052,7 +1055,7 @@ def _create_directory(adapter, args):
     elif args.mode == "agent":
         pass
     elif not args.json and sys.stdin.isatty() and sys.stdout.isatty():
-        _emit(review, False)
+        emit(review, False)
         if not eligible:
             return 1
         try:
@@ -1066,7 +1069,7 @@ def _create_directory(adapter, args):
         if confirmed not in ("y", "yes"):
             return 1
     else:
-        _emit(review, args.json)
+        emit(review, args.json)
         return 1
     if _directory_review(adapter, args)["review_sha256"] != review["review_sha256"]:
         raise IntegrationError("Sources or destination changed; review again")
@@ -1094,7 +1097,7 @@ def _create_directory(adapter, args):
             item["status"] = "failed"
             item["reason"] = str(exc)
             halted = True
-    _emit(review, args.json)
+    emit(review, args.json)
     return (
         0
         if eligible
@@ -1290,8 +1293,5 @@ def handle_ontos(args):
             _emit(output, args.json)
             return 0
     except (IntegrationError, OSError, ValueError) as exc:
-        if args.json:
-            print(json.dumps({"error": str(exc)}))
-        else:
-            print(str(exc), file=sys.stderr)
+        print_error_payload(exc, as_json=args.json)
         return 1

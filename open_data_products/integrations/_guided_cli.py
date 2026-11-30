@@ -10,6 +10,7 @@ from typing import Dict, Optional, Tuple
 
 import yaml
 
+from ..cli_core import print_error_payload
 from ..odpc.catalog import iter_catalog_input_files
 from .adapter import open_integration
 from .config import ConnectionProfile, IntegrationError
@@ -658,8 +659,5 @@ def handle_guided(args):  # type: ignore[no-untyped-def]
             if isinstance(exc, IntegrationError)
             else "Unable to read or write a local file"
         )
-        if getattr(args, "json", False):
-            print(json.dumps({"error": message}))
-        else:
-            print(message, file=sys.stderr)
+        print_error_payload(message, as_json=getattr(args, "json", False))
         return 1

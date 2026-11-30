@@ -2254,7 +2254,10 @@ def test_unified_cli_local_generation_requires_kind(
         )
 
     assert exc_info.value.code == 2
-    assert "the following arguments are required: --kind" in capsys.readouterr().err
+    assert (
+        "the following arguments are required: --kind"
+        in json.loads(capsys.readouterr().out)["error"]
+    )
 
 
 def test_unified_cli_local_generation_rejects_all_kind(

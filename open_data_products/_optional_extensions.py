@@ -6,6 +6,7 @@ import sys
 
 _EXTENSIONS = (
     ("databricks", "Databricks Ontos authentication", "databricks-sdk"),
+    ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),
     ("contracts", "Data Contract CLI validation and export", "datacontract-cli"),
     ("contracts-all", "Data Contract CLI and optional connectors", "datacontract-cli"),
     ("measurements", "Token-count measurement", "tiktoken"),
@@ -45,9 +46,18 @@ def extension_status():
             else False
         )
         detected = bool(version or executable or module)
-        supported = not (
-            extra in ("contracts", "contracts-all") and sys.version_info >= (3, 13)
-        ) and not (extra == "measurements" and sys.version_info < (3, 9))
+        if extra == "mcp" and version:
+            try:
+                detected = int(version.split(".")[0]) >= 2
+            except ValueError:
+                detected = False
+        supported = (
+            not (
+                extra in ("contracts", "contracts-all") and sys.version_info >= (3, 13)
+            )
+            and not (extra == "measurements" and sys.version_info < (3, 9))
+            and not (extra == "mcp" and sys.version_info < (3, 11))
+        )
         if extra in ("contracts-all", "dev"):
             status = "not verifiable"
         elif detected:
@@ -67,8 +77,12 @@ def extension_status():
             note = "An external datacontract command was detected; its version and compatibility were not tested."
         if not supported and extra in ("contracts", "contracts-all"):
             note += " The packaged extra installs datacontract-cli only on Python below 3.13; an existing external command may still be usable."
+        elif not supported and extra == "mcp":
+            note += " Modern MCP requires Python 3.11 or later."
         elif not supported:
             note += " The packaged extra installs tiktoken only on Python 3.9 or later."
+        elif extra == "mcp" and version and not detected:
+            note += " MCP SDK 2 or later is required for the modern transport."
         item = {
             "name": extra,
             "purpose": description,

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Harden MCP JSON-RPC handling, validate tool arguments and add a server-enforced
+  read-only mode. Offer MCP 2026-07-28 support through an optional Python 3.11+
+  MCP SDK extra, while retaining the legacy server on Python 3.8+.
+
+- Expose reviewed OpenMetadata and Ontos product operations and the portfolio
+  workspace lifecycle through MCP; advertise their write classifications and
+  support ODPS 4.1 and 4.2 business drafts.
+- Correct portfolio workflow mappings in the agent manifest.
+- Report pending portfolio sources and generation completeness in MCP build
+  responses using path-free source identifiers.
+- Align CLI execution and argument errors around a common JSON envelope; JSON
+  errors from advanced OpenMetadata commands now appear on stdout. Preserve
+  validation reports and partial-operation outcomes as detailed results.
+- Reject invalid prompt-copy options before overwriting configuration files,
+  and return structured errors for OKF import and export with `--json`.
+- Reject missing RDF sources and report DPROD discovery parse failures instead
+  of returning a successful empty discovery result.
 - Report branch coverage in CI and strengthen Ontos HTTP failure tests; identify
   oversized write responses as uncertain outcomes instead of implying failure.
 - Prevent duplicate portfolio access profiles from hanging normalization, avoid

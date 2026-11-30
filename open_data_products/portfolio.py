@@ -439,6 +439,44 @@ def build_portfolio(
     return result.to_dict()
 
 
+def _preserve_unreadable_sources(
+    previous_state: Dict[str, Any], lanes: Dict[str, List[Dict[str, str]]]
+) -> Tuple[Dict[str, List[Dict[str, str]]], Dict[str, Set[str]]]:
+    """Keep prior source records when extraction temporarily fails."""
+    tracked = {lane: list(files) for lane, files in lanes.items()}
+    prior = previous_state.get("sources", {})
+    if not isinstance(prior, dict):
+        prior = {}
+    pending: Dict[str, Set[str]] = {}
+    for skipped in lanes.get(SOURCE_WARNING_KEY, []):
+        lane = skipped.get("lane")
+        path = skipped.get("path")
+        if skipped.get("skipped") != "true" or lane not in tracked or not path:
+            continue
+        records = prior.get(lane, [])
+        matches = (
+            [
+                item
+                for item in records
+                if isinstance(item, dict)
+                and item.get("path") == path
+                and item.get("sourceId")
+                and item.get("sha256")
+            ]
+            if isinstance(records, list)
+            else []
+        )
+        present = {item.get("sourceId") for item in tracked[lane]}
+        for item in matches:
+            if item["sourceId"] not in present:
+                tracked[lane].append(item)
+                present.add(item["sourceId"])
+            pending.setdefault(lane, set()).add(item["sourceId"])
+        if not matches and skipped.get("sourceId"):
+            pending.setdefault(lane, set()).add(skipped["sourceId"])
+    return tracked, pending
+
+
 def _build_portfolio_mapping(
     workspace: Union[str, Path],
     *,
@@ -475,7 +513,10 @@ def _build_portfolio_mapping(
         signals=Path(lane_paths["signals"]) if "signals" in lane_paths else None,
         products=Path(lane_paths["products"]) if "products" in lane_paths else None,
     )
-    source_changes = _source_changes(previous_state, lanes)
+    state_lanes, extraction_pending = _preserve_unreadable_sources(
+        previous_state, lanes
+    )
+    source_changes = _source_changes(previous_state, state_lanes)
     has_previous_sources = bool(_source_hashes_by_lane(previous_state))
     process_lanes = (
         lanes
@@ -608,8 +649,10 @@ def _build_portfolio_mapping(
         if lane == SOURCE_WARNING_KEY:
             continue
         current_ids = {
-            source.get("sourceId") for source in files if source.get("sourceId")
-        }
+            source.get("sourceId")
+            for source in state_lanes.get(lane, [])
+            if source.get("sourceId")
+        } | extraction_pending.get(lane, set())
         attempted_ids = {
             source.get("sourceId")
             for source in reduced_process_lanes.get(lane, [])
@@ -621,8 +664,10 @@ def _build_portfolio_mapping(
             if isinstance(saved, list)
             else set()
         )
-        pending_ids = ((saved_ids & current_ids) - attempted_ids) | failed_sources.get(
-            lane, set()
+        pending_ids = (
+            ((saved_ids & current_ids) - attempted_ids)
+            | failed_sources.get(lane, set())
+            | extraction_pending.get(lane, set())
         )
         if pending_ids:
             pending_sources[lane] = sorted(pending_ids)
@@ -636,6 +681,7 @@ def _build_portfolio_mapping(
             model=model,
             context_format=context_format,
             pending_sources=pending_sources,
+            state_lanes=state_lanes,
         )
     )
     for path, state in written:
@@ -1739,6 +1785,7 @@ def _write_portfolio_metadata_artifacts(
     model: Optional[str] = None,
     context_format: str = "markdown",
     pending_sources: Optional[Dict[str, List[str]]] = None,
+    state_lanes: Optional[Dict[str, List[Dict[str, str]]]] = None,
 ) -> List[Tuple[Path, str]]:
     written: List[Tuple[Path, str]] = []
     written.append(_write_yaml(root / "portfolio.yaml", _portfolio_map(plan, lanes)))
@@ -1749,7 +1796,12 @@ def _write_portfolio_metadata_artifacts(
         _write_yaml(
             root / "portfolio-state.yaml",
             _portfolio_state(
-                plan, lanes, lane_paths or {}, title, context_format, pending_sources
+                plan,
+                state_lanes if state_lanes is not None else lanes,
+                lane_paths or {},
+                title,
+                context_format,
+                pending_sources,
             ),
         )
     )
@@ -1780,85 +1832,111 @@ def _generate_portfolio_lane_fragments(
             generation_source = _write_reduced_generation_source(
                 root, lane_name, source
             )
-            try:
-                reference_artifacts = _generate_checked_artifacts(
-                    artifact_kind,
-                    generation_source,
-                    fragments_dir,
-                    model=model,
-                    client=client,
-                )
-            except Exception as exc:
-                failed.setdefault(lane_name, set()).add(source["sourceId"])
-                if lane_name == "products":
-                    fallback_id, reused = _write_fallback_product_artifacts(
-                        root, source, generation_error=str(exc)
+            with tempfile.TemporaryDirectory(prefix="odp-portfolio-reference-") as temp:
+                try:
+                    reference_artifacts = _generate_checked_artifacts(
+                        artifact_kind,
+                        generation_source,
+                        Path(temp) if lane_name == "products" else fragments_dir,
+                        model=model,
+                        client=client,
                     )
+                    if lane_name == "products":
+                        _checked_artifact_targets(
+                            reference_artifacts, fragments_dir, "product-reference"
+                        )
+                except Exception as exc:
+                    failed.setdefault(lane_name, set()).add(source["sourceId"])
+                    if lane_name == "products":
+                        fallback_id, reused = _write_fallback_product_artifacts(
+                            root, source, generation_error=str(exc)
+                        )
+                        phases.extend(
+                            [
+                                "productReference",
+                                "odpsProductFacts",
+                                "odpsProductMinimal",
+                                "odpsProductComponents",
+                                "odpsProductAssemble",
+                            ]
+                        )
+                        warnings.append(
+                            (
+                                "Preserved existing fallback product reference for "
+                                if reused
+                                else "Created fallback product reference for "
+                            )
+                            + f"{Path(str(source_path)).name} as {fallback_id} after "
+                            f"generation failed: {_compact_warning(str(exc))}"
+                        )
+                        continue
+                    warnings.append(
+                        "Skipped "
+                        f"{phase} generation for {Path(str(source_path)).name}: "
+                        f"{_compact_warning(str(exc))}"
+                    )
+                    continue
+                phases.append(phase)
+                if lane_name == "products":
+                    odps_artifacts: List[Any] = []
+                    reference_id = _first_product_reference_id(reference_artifacts)
+                    aligned_target = (
+                        root / "odps" / "products" / f"{_path_id(reference_id)}.yaml"
+                        if reference_id
+                        else None
+                    )
+                    target_existed = bool(
+                        aligned_target
+                        and (aligned_target.exists() or aligned_target.is_symlink())
+                    )
+                    try:
+                        odps_artifacts = _generate_checked_artifacts(
+                            "odps-product",
+                            generation_source,
+                            root / "odps" / "products",
+                            model=model,
+                            client=client,
+                            profile="complete-draft",
+                            include_components=("dataAccess", "license"),
+                        )
+                        _normalize_generated_odps_artifacts(odps_artifacts)
+                        _align_generated_odps_products_to_reference(
+                            odps_artifacts, reference_artifacts
+                        )
+                        _publish_checked_artifacts(
+                            reference_artifacts, fragments_dir, "product-reference"
+                        )
+                    except Exception as exc:
+                        for artifact in odps_artifacts:
+                            output_path = getattr(artifact, "output_path", None)
+                            if (
+                                isinstance(output_path, Path)
+                                and output_path.is_file()
+                                and not output_path.is_symlink()
+                            ):
+                                output_path.unlink()
+                        failed.setdefault(lane_name, set()).add(source["sourceId"])
+                        warnings.append(
+                            "Skipped ODPS product generation for "
+                            f"{Path(str(source_path)).name}: {_compact_warning(str(exc))}"
+                        )
+                        if (
+                            aligned_target
+                            and not target_existed
+                            and aligned_target.exists()
+                        ):
+                            warnings.append(
+                                f"ODPS product may remain at {aligned_target}; inspect it before retrying."
+                            )
+                        continue
                     phases.extend(
                         [
-                            "productReference",
                             "odpsProductFacts",
                             "odpsProductMinimal",
                             "odpsProductComponents",
                             "odpsProductAssemble",
                         ]
                     )
-                    warnings.append(
-                        (
-                            "Preserved existing fallback product reference for "
-                            if reused
-                            else "Created fallback product reference for "
-                        )
-                        + f"{Path(str(source_path)).name} as {fallback_id} after "
-                        f"generation failed: {_compact_warning(str(exc))}"
-                    )
-                    continue
-                warnings.append(
-                    "Skipped "
-                    f"{phase} generation for {Path(str(source_path)).name}: "
-                    f"{_compact_warning(str(exc))}"
-                )
-                continue
-            phases.append(phase)
-            if lane_name == "products":
-                odps_artifacts: List[Any] = []
-                try:
-                    odps_artifacts = _generate_checked_artifacts(
-                        "odps-product",
-                        generation_source,
-                        root / "odps" / "products",
-                        model=model,
-                        client=client,
-                        profile="complete-draft",
-                        include_components=("dataAccess", "license"),
-                    )
-                    _normalize_generated_odps_artifacts(odps_artifacts)
-                    _align_generated_odps_products_to_reference(
-                        odps_artifacts, reference_artifacts
-                    )
-                except Exception as exc:
-                    for artifact in odps_artifacts:
-                        output_path = getattr(artifact, "output_path", None)
-                        if (
-                            isinstance(output_path, Path)
-                            and output_path.is_file()
-                            and not output_path.is_symlink()
-                        ):
-                            output_path.unlink()
-                    failed.setdefault(lane_name, set()).add(source["sourceId"])
-                    warnings.append(
-                        "Skipped ODPS product generation for "
-                        f"{Path(str(source_path)).name}: {_compact_warning(str(exc))}"
-                    )
-                    continue
-                phases.extend(
-                    [
-                        "odpsProductFacts",
-                        "odpsProductMinimal",
-                        "odpsProductComponents",
-                        "odpsProductAssemble",
-                    ]
-                )
     return phases, warnings, failed
 
 
@@ -1884,56 +1962,69 @@ def _generate_checked_artifacts(
         if invalid:
             errors = [str(error) for artifact in invalid for error in artifact.errors]
             raise ValueError("Generated artifact is invalid: " + "; ".join(errors))
-        targets = [destination / artifact.output_path.name for artifact in artifacts]
-        if len(set(targets)) != len(targets):
-            raise ValueError("Generated artifacts have conflicting output names")
-        if (
-            destination.is_symlink()
-            or destination.parent.is_symlink()
-            or any(path.is_symlink() for path in targets)
-        ):
-            raise ValueError("Generated artifact destination is linked")
-        if kind == "odps-product" and any(
-            path.exists() or path.is_symlink() for path in targets
-        ):
-            raise FileExistsError("Generated ODPS product output already exists")
-        if kind == "product-reference":
-            for artifact, target in zip(artifacts, targets):
-                if not target.exists():
-                    continue
-                try:
-                    existing = load_mapping(target, root_name="product reference").get(
-                        "productReference"
-                    )
-                    proposed = load_mapping(
-                        artifact.output_path, root_name="product reference"
-                    ).get("productReference")
-                    matches = (
-                        isinstance(existing, dict)
-                        and isinstance(proposed, dict)
-                        and all(
-                            existing.get(key) == value
-                            for key, value in proposed.items()
-                            if key != "productModel"
-                        )
-                    )
-                except (OSError, ValueError, yaml.YAMLError):
-                    matches = False
-                if not matches:
-                    raise FileExistsError(
-                        "Product reference already exists with different content: "
-                        + str(target)
-                    )
-        destination.mkdir(parents=True, exist_ok=True)
-        committed = []
+        return _publish_checked_artifacts(artifacts, destination, kind)
+
+
+def _checked_artifact_targets(
+    artifacts: List[Any], destination: Path, kind: str
+) -> List[Path]:
+    targets = [destination / artifact.output_path.name for artifact in artifacts]
+    if len(set(targets)) != len(targets):
+        raise ValueError("Generated artifacts have conflicting output names")
+    if (
+        destination.is_symlink()
+        or destination.parent.is_symlink()
+        or any(path.is_symlink() for path in targets)
+    ):
+        raise ValueError("Generated artifact destination is linked")
+    if kind == "odps-product" and any(
+        path.exists() or path.is_symlink() for path in targets
+    ):
+        raise FileExistsError("Generated ODPS product output already exists")
+    if kind == "product-reference":
         for artifact, target in zip(artifacts, targets):
-            if kind == "product-reference" and target.exists():
-                committed.append(replace(artifact, output_path=target))
+            if not target.exists():
                 continue
-            with target.open("xb" if kind == "odps-product" else "wb") as output:
-                output.write(artifact.output_path.read_bytes())
+            try:
+                existing = load_mapping(target, root_name="product reference").get(
+                    "productReference"
+                )
+                proposed = load_mapping(
+                    artifact.output_path, root_name="product reference"
+                ).get("productReference")
+                matches = (
+                    isinstance(existing, dict)
+                    and isinstance(proposed, dict)
+                    and all(
+                        existing.get(key) == value
+                        for key, value in proposed.items()
+                        if key != "productModel"
+                    )
+                )
+            except (OSError, ValueError, yaml.YAMLError):
+                matches = False
+            if not matches:
+                raise FileExistsError(
+                    "Product reference already exists with different content: "
+                    + str(target)
+                )
+    return targets
+
+
+def _publish_checked_artifacts(
+    artifacts: List[Any], destination: Path, kind: str
+) -> List[Any]:
+    targets = _checked_artifact_targets(artifacts, destination, kind)
+    destination.mkdir(parents=True, exist_ok=True)
+    committed = []
+    for artifact, target in zip(artifacts, targets):
+        if kind == "product-reference" and target.exists():
             committed.append(replace(artifact, output_path=target))
-        return committed
+            continue
+        with target.open("xb" if kind == "odps-product" else "wb") as output:
+            output.write(artifact.output_path.read_bytes())
+        committed.append(replace(artifact, output_path=target))
+    return committed
 
 
 def _normalize_generated_odps_artifacts(artifacts: List[Any]) -> None:

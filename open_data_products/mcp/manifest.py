@@ -50,7 +50,7 @@ def _interfaces() -> Dict[str, Dict[str, str]]:
         },
         "mcp": {
             "command": "open-data-products serve",
-            "description": "Safe stdio MCP server for agent hosts.",
+            "description": "Stdio MCP server with read-only and reviewed-write tools.",
             "transport": "stdio",
         },
         "manifest": {
@@ -102,6 +102,14 @@ def _standards() -> List[Dict[str, str]]:
 
 def _capabilities() -> List[Dict[str, Any]]:
     return [
+        {
+            "id": "platform-catalogs",
+            "title": "Reviewed platform product workflows",
+            "standards": ["odps", "odpc"],
+            "interfaces": ["python", "cli", "mcp"],
+            "platforms": ["openmetadata", "databricks-ontos"],
+            "summary": "Read, compare, export and perform reviewed product writes; Ontos also supports reviewed version creation.",
+        },
         {
             "id": "document-validation",
             "title": "Document validation and explanation",
@@ -192,9 +200,13 @@ def _capabilities() -> List[Dict[str, Any]]:
                 "render",
                 "explain",
             ],
+            "lifecycle_by_interface": {
+                "cli": ["build", "refresh", "sync", "localize", "render", "explain"],
+                "mcp": ["build", "refresh", "sync", "localize", "render", "explain"],
+            },
             "summary": (
-                "Build, refresh, sync, render, localize, and explain static "
-                "portfolio workspaces from source lanes and generated artifacts."
+                "Build, refresh, sync, render, localize, and explain portfolio "
+                "workspaces through the CLI or MCP."
             ),
         },
         {
@@ -375,6 +387,64 @@ def _capabilities() -> List[Dict[str, Any]]:
 def _workflows() -> List[Dict[str, Any]]:
     return [
         {
+            "id": "read-platform-products",
+            "title": "List, search, inspect and compare platform products",
+            "commands": [
+                "open-data-products openmetadata products list",
+                "open-data-products databricks ontos products list",
+            ],
+            "mcp_tools": [
+                "catalog_list",
+                "catalog_search",
+                "catalog_get",
+                "catalog_compare",
+                "catalog_export",
+            ],
+        },
+        {
+            "id": "review-platform-product",
+            "title": "Review and apply a product create or update",
+            "commands": [
+                "open-data-products openmetadata products create products/ --domain Banking",
+                "open-data-products databricks ontos products create product.yaml",
+            ],
+            "mcp_tools": [
+                "catalog_review",
+                "catalog_apply",
+                "catalog_review_batch",
+                "catalog_apply_batch",
+            ],
+        },
+        {
+            "id": "delete-platform-product",
+            "title": "Review and permanently delete a product",
+            "commands": [
+                "open-data-products databricks ontos products delete --id PRODUCT_UUID"
+            ],
+            "mcp_tools": ["catalog_review", "catalog_delete"],
+        },
+        {
+            "id": "version-ontos-product",
+            "title": "Review and create an Ontos product version",
+            "commands": [
+                "open-data-products databricks ontos products version create --id PRODUCT_UUID --input product.yaml --bump minor"
+            ],
+            "mcp_tools": ["catalog_review_version", "catalog_create_version"],
+        },
+        {
+            "id": "platform-product-contracts",
+            "title": "Inspect and import product contracts",
+            "commands": [
+                "open-data-products openmetadata api products contract-import --help"
+            ],
+            "mcp_tools": [
+                "catalog_get_contracts",
+                "catalog_review_contract",
+                "catalog_import_contract",
+                "catalog_export_contract",
+            ],
+        },
+        {
             "id": "preview-business-handover",
             "title": "Review business source and provider",
             "commands": [],
@@ -554,13 +624,13 @@ def _workflows() -> List[Dict[str, Any]]:
                 "open-data-products portfolio refresh portfolio/",
                 "open-data-products portfolio refresh portfolio/ --all-sources",
             ],
-            "mcp_tools": ["search_objects", "search_graph_objects"],
+            "mcp_tools": ["refresh_portfolio"],
         },
         {
             "id": "sync-portfolio",
             "title": "Sync edited portfolio YAML without calling an LLM",
             "commands": ["open-data-products portfolio sync portfolio/"],
-            "mcp_tools": ["validate_document", "load_summary"],
+            "mcp_tools": ["sync_portfolio"],
         },
         {
             "id": "localize-portfolio",
@@ -568,19 +638,19 @@ def _workflows() -> List[Dict[str, Any]]:
             "commands": [
                 "open-data-products portfolio localize portfolio/ --languages fi,sv"
             ],
-            "mcp_tools": ["wrap_odcs_contract"],
+            "mcp_tools": ["localize_portfolio"],
         },
         {
             "id": "render-portfolio",
             "title": "Render one static browser-viewable portfolio page",
             "commands": ["open-data-products portfolio render portfolio/"],
-            "mcp_tools": ["load_summary"],
+            "mcp_tools": ["render_portfolio"],
         },
         {
             "id": "explain-portfolio",
             "title": "Summarize portfolio artifacts and browser entry point",
             "commands": ["open-data-products portfolio explain portfolio/"],
-            "mcp_tools": ["load_summary"],
+            "mcp_tools": ["explain_portfolio"],
         },
         {
             "id": "build-odpc-catalog",
@@ -713,10 +783,22 @@ def _safety() -> Dict[str, Any]:
             "create_business_odps_draft",
             "create_jira_issue",
             "deliver_jira_handover",
+            "catalog_export",
+            "catalog_apply",
+            "catalog_create_version",
+            "catalog_apply_batch",
+            "catalog_import_contract",
+            "catalog_export_contract",
+            "refresh_portfolio",
+            "sync_portfolio",
+            "render_portfolio",
+            "localize_portfolio",
         ],
+        "mcp_destructive_tools": ["catalog_delete"],
         "mcp_note": (
-            "MCP includes state-changing workspace, provider and Jira tools; "
-            "handover generation and Jira creation require reviewed digests."
+            "MCP includes state-changing workspace, provider, catalog and Jira tools, "
+            "and a destructive product deletion tool. Catalog and Jira writes "
+            "require reviewed digests; catalog deletion also requires explicit confirmation."
         ),
         "cli_note": (
             "Some CLI workflows are state-changing because they write generated "

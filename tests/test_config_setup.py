@@ -1329,3 +1329,23 @@ def test_status_shows_missing_llama_cpp_dependency_for_selected_provider(
         step["scope"] == "LLM" and "open-data-products[llama-cpp]" in step["command"]
         for step in data["next_steps"]
     )
+
+
+def test_modern_mcp_extension_reports_version_and_python_support(monkeypatch):
+    from open_data_products import _optional_extensions as ext
+
+    monkeypatch.setattr(
+        ext, "_distribution_version", lambda name: "1.29.0" if name == "mcp" else None
+    )
+    monkeypatch.setattr(ext.sys, "version_info", (3, 11))
+    result = next(item for item in ext.extension_status() if item["name"] == "mcp")
+    assert result["status"] == "not detected" and "SDK 2" in result["note"]
+    monkeypatch.setattr(
+        ext, "_distribution_version", lambda name: "2.3.0" if name == "mcp" else None
+    )
+    result = next(item for item in ext.extension_status() if item["name"] == "mcp")
+    assert result["status"] == "detected"
+    monkeypatch.setattr(ext, "_distribution_version", lambda name: None)
+    monkeypatch.setattr(ext.sys, "version_info", (3, 8))
+    result = next(item for item in ext.extension_status() if item["name"] == "mcp")
+    assert result["status"] == "not supported by this Python version"

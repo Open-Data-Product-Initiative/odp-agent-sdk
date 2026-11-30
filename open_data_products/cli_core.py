@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 
 def split_csv(value: Optional[str]) -> List[str]:
@@ -20,20 +20,13 @@ def print_error_payload(
     as_json: bool,
     spec: str = "cli",
     kind: str = "Error",
+    details: Optional[Dict[str, object]] = None,
 ) -> None:
     """Print an error in JSON or stderr form."""
     message = str(error)
     if as_json:
-        print(
-            json.dumps(
-                {
-                    "spec": spec,
-                    "kind": kind,
-                    "valid": False,
-                    "error": message,
-                },
-                indent=2,
-            )
-        )
+        payload = dict(details or {})
+        payload.update(spec=spec, kind=kind, valid=False, error=message)
+        print(json.dumps(payload, indent=2))
         return
     print(message, file=sys.stderr)

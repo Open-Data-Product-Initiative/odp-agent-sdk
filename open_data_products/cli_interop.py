@@ -52,6 +52,8 @@ def handle_interop_command(args: argparse.Namespace) -> Optional[int]:
             print(json.dumps(validation_result.to_dict(), indent=2))
         else:
             print("DPROD Beta 2 SHACL conforms: {}".format(validation_result.conforms))
+            for error in validation_result.parse_errors:
+                print("- Parse error: {}".format(error))
             for violation in validation_result.violations:
                 print("- {}: {}".format(violation.property_path, violation.message))
         return 0 if validation_result.conforms else 1
@@ -69,7 +71,9 @@ def handle_interop_command(args: argparse.Namespace) -> Optional[int]:
         else:
             print("DPROD products: {}".format(len(dprod_result.products)))
             print("SHACL conforms: {}".format(dprod_result.validation.conforms))
-        return 0
+            for error in dprod_result.validation.parse_errors:
+                print("- Parse error: {}".format(error))
+        return 1 if dprod_result.validation.parse_errors else 0
 
     if args.portfolio_command == "discover-dcat":
         try:

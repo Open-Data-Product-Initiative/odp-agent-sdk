@@ -260,16 +260,28 @@ When generation fails for a source, `portfolio-state.yaml` records its source
 ID in `pendingSources`; the JSON run result also reports it. A later refresh
 retries pending sources even when their content has not changed. Successfully
 processed sources are not retried unless changed or `--all-sources` is used.
+The MCP `build_portfolio` and `refresh_portfolio` responses report `source_generation_complete` separately from
+structural `valid`, and groups pending sources by lane in `pending_sources`.
+Its source IDs are SHA-256-based opaque identifiers, so they do not expose local
+paths; they can be matched to source IDs in the workspace state by hashing the
+UTF-8 source ID and adding the `source-` prefix.
 Repeated failures stay pending, and a pending source is removed when its file
 is removed. A retry occurs only when a user or automation runs refresh; it may
 call the configured model provider and incur cost. Review fallback drafts and
 any newly generated artifacts after a retry.
+If a file exists but cannot be extracted, its previous source records are
+retained and marked pending instead of being reported as removed. A later
+refresh retries it after extraction succeeds.
 The CLI returns a nonzero exit status while pending sources remain, regardless
 of schema-validation mode; the `valid` field continues to describe structural
 validation rather than generation completeness.
 
 Generated output is staged before publication. Invalid YAML is not installed
-as a workspace fragment. If a generated product would replace a different
+as a workspace fragment, and a product reference is held until ODPS generation
+succeeds. Product and reference publication are separate local writes: if the
+reference write fails after the product write, the report identifies the product
+that may remain and leaves the source pending. Inspect it before retrying.
+If a generated product would replace a different
 existing ODPS product or product reference, the SDK keeps the existing file,
 reports the conflict and leaves the source pending; the rejected draft is not
 saved. Review the existing product and source before resolving the conflict and

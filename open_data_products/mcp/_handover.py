@@ -117,6 +117,9 @@ def _workspace(args):
 
 
 def _business_review(args):
+    odps_version = args.get("odps_version", "4.1")
+    if odps_version not in ("4.1", "4.2"):
+        raise ValueError("odps_version must be 4.1 or 4.2")
     path, data = _business(args["business_document"])
     settings = _settings(args)
     output = _workspace(args)
@@ -125,6 +128,7 @@ def _business_review(args):
 
     organization = load_organization()
     review = {
+        "odps_version": odps_version,
         "organization": organization,
         "source_name": path.name,
         "source_sha256": source_hash,
@@ -171,7 +175,7 @@ def create_business_odps_draft(args):
         model=settings.model,
         client=create_generation_client(settings),
         profile="minimal",
-        odps_version="4.1",
+        odps_version=review["odps_version"],
         organization=review["organization"] or {},
     )
     if len(artifacts) != 1 or not artifacts[0].valid_yaml:
@@ -179,6 +183,17 @@ def create_business_odps_draft(args):
     artifact = Path(artifacts[0].output_path)
     if artifact.parent.resolve() != (output / "odps").resolve():
         raise ValueError("Generated ODPS is outside the workspace")
+    import yaml
+
+    document = yaml.safe_load(artifact.read_text(encoding="utf-8"))
+    if (
+        not isinstance(document, dict)
+        or str(document.get("version", "")).lstrip("vV") != review["odps_version"]
+    ):
+        raise ValueError(
+            "Generated ODPS version does not match the reviewed version; "
+            "the workspace contains an unverified draft and must be inspected before retrying"
+        )
     defaults = _conservative_visibility(artifact, artifacts[0])
     (output / "odps-generation-review.json").write_text(
         json.dumps(
@@ -194,6 +209,7 @@ def create_business_odps_draft(args):
     return json_envelope(
         {
             "status": "draft",
+            "odps_version": review["odps_version"],
             "workspace_id": output.name,
             "business_document": staged.name,
             "odps_draft": "odps/" + artifact.name,
@@ -515,6 +531,14 @@ def _guard(handler):
             for key in (
                 "business_document",
                 "product",
+                "input",
+                "workspace",
+                "config_path",
+                "prompt_dir",
+                "objectives",
+                "use_cases",
+                "signals",
+                "products",
                 "output",
                 "context_file",
                 "config",
@@ -553,6 +577,10 @@ def tool_definitions(object_schema):
     string = {"type": "string"}
     config = {"config": string, "env_file": string, "provider": string, "model": string}
     business = {"business_document": string, "output": string, **config}
+    business_draft = {
+        **business,
+        "odps_version": {"type": "string", "enum": ["4.1", "4.2"], "default": "4.1"},
+    }
     implementation = {
         **business,
         "product": string,
@@ -588,7 +616,7 @@ def tool_definitions(object_schema):
             "preview_business_handover",
             "Review the business source and provider before drafting ODPS.",
             "safe",
-            business,
+            business_draft,
             ["business_document", "output"],
             preview_business_handover,
         ),
@@ -596,7 +624,7 @@ def tool_definitions(object_schema):
             "create_business_odps_draft",
             "Generate a local ODPS draft after business-source review.",
             "state-changing",
-            {**business, **reviewed},
+            {**business_draft, **reviewed},
             ["business_document", "output", "reviewed_sha256"],
             create_business_odps_draft,
         ),
@@ -664,6 +692,7 @@ def tool_definitions(object_schema):
     ]
     descriptions = {
         "business_document": "Business document path. Review it before authorizing provider use.",
+        "odps_version": "ODPS version for the reviewed draft; defaults to 4.1.",
         "output": "New local output directory. The parent must exist and the directory must not.",
         "config": "Optional generation configuration path.",
         "env_file": "Optional environment file path; defaults to .env when present.",
