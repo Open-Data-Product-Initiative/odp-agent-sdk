@@ -138,3 +138,54 @@ The integration's DataHub APIs and ingestion workflow have offline tests but
 have not been verified against a live deployment. DataHub's API version,
 permissions, CLI plugin availability, and concurrency behavior must be checked
 against the target instance.
+
+## Opt-in live test suite
+
+The tests in `tests/test_datahub_live.py` are skipped unless explicitly
+configured. They do not install dependencies or deploy a DataHub service.
+Point them only at a disposable environment and profile. The connection uses
+the credential reference in that profile; do not put tokens into the command
+or commit them to the repository.
+
+```sh
+# Read-only connectivity, domain and product browsing:
+ODPS_DATAHUB_LIVE_CONFIG=/path/to/connections.yaml \
+ODPS_DATAHUB_LIVE_CONNECTION=datahub \
+python -m pytest -q tests/test_datahub_live.py
+```
+
+To enable product write tests, additionally set `ODPS_DATAHUB_LIVE_WRITE=1`,
+`ODPS_DATAHUB_LIVE_DELETE=1`, and `ODPS_DATAHUB_LIVE_DOMAIN` to an existing
+**disposable** DataHub domain URN. A write-enabled profile is required. Tests
+create randomly named products, exercise ODPS 4.1/4.2, inspect stored custom
+properties, test a stale aspect-version write, and delete the products in
+teardown only after confirming their preserved source identifies the fixture.
+They read back deletion; a 404 means not found or not visible to that identity,
+not independently proven absence. A failed or uncertain create is never
+retried or automatically deleted: inspect the printed test URN.
+
+Optional variables enable additional coverage:
+
+- `ODPS_DATAHUB_LIVE_PRODUCT` and `ODPS_DATAHUB_LIVE_DATASET`: inspect known
+  products and direct dataset lineage. Add `ODPS_DATAHUB_LIVE_STRUCTURED_PROPERTY`
+  to read an existing Structured Property; this does not create or publish one.
+- `ODPS_DATAHUB_LIVE_CATALOG=1`: enumerate an ODPC product catalog with a
+  bounded page count.
+- `ODPS_DATAHUB_LIVE_DENIED_CONNECTION`: a deliberately unauthorized DataHub
+  profile in the same config, used only to verify a 401 or 403 read response.
+- `ODPS_DATAHUB_LIVE_OWNER` and `ODPS_DATAHUB_LIVE_TAG`: existing DataHub URNs
+  for additive assignment to a disposable product.
+- `ODPS_DATAHUB_LIVE_SECOND_DOMAIN`: an existing disposable domain URN for
+  domain-replacement testing.
+- `ODPS_DATAHUB_LIVE_DOMAIN_CREATE=1`: create a uniquely named **persistent**
+  domain. The SDK does not implement domain deletion; its URN is printed for
+  manual cleanup.
+- `ODPS_DATAHUB_LIVE_ODCS=1`: permit ODCS ingestion when its CLI and validator
+  are already available. Logical datasets and assertions can remain after the
+  disposable product is deleted; their URNs are printed for manual inspection
+  and cleanup. No dependency is installed by the tests.
+
+Run with `-s` if the printed URNs are needed immediately. Write and delete
+requests can have uncertain or partial outcomes, so inspect the recorded URNs
+before retrying or performing cleanup. A live pass establishes behavior only for
+that deployment and identity.
