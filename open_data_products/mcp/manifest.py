@@ -108,7 +108,7 @@ def _capabilities() -> List[Dict[str, Any]]:
             "standards": ["odps", "odpc"],
             "interfaces": ["python", "cli", "mcp"],
             "platforms": ["openmetadata", "databricks-ontos"],
-            "summary": "Read, compare, export and perform reviewed product writes; Ontos also supports reviewed version creation.",
+            "summary": "Read, compare and export Ontos and OpenMetadata products; reviewed writes are available for OpenMetadata.",
         },
         {
             "id": "document-validation",
@@ -406,7 +406,6 @@ def _workflows() -> List[Dict[str, Any]]:
             "title": "Review and apply a product create or update",
             "commands": [
                 "open-data-products openmetadata products create products/ --domain Banking",
-                "open-data-products databricks ontos products create product.yaml",
             ],
             "mcp_tools": [
                 "catalog_review",
@@ -418,18 +417,8 @@ def _workflows() -> List[Dict[str, Any]]:
         {
             "id": "delete-platform-product",
             "title": "Review and permanently delete a product",
-            "commands": [
-                "open-data-products databricks ontos products delete --id PRODUCT_UUID"
-            ],
+            "commands": ["open-data-products openmetadata api products delete --help"],
             "mcp_tools": ["catalog_review", "catalog_delete"],
-        },
-        {
-            "id": "version-ontos-product",
-            "title": "Review and create an Ontos product version",
-            "commands": [
-                "open-data-products databricks ontos products version create --id PRODUCT_UUID --input product.yaml --bump minor"
-            ],
-            "mcp_tools": ["catalog_review_version", "catalog_create_version"],
         },
         {
             "id": "platform-product-contracts",
@@ -785,7 +774,6 @@ def _safety() -> Dict[str, Any]:
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",

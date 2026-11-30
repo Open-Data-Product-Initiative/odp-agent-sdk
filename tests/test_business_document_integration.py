@@ -154,13 +154,14 @@ product:
 
     class OntosOpener:
         def open(self, req, timeout):
-            assert req.method == "POST"
-            assert req.full_url == "https://ontos.example.test/api/data-products"
-            sent = json.loads(req.data)
-            assert sent == mapping.payload
+            assert req.method == "GET"
+            assert (
+                req.full_url
+                == "https://ontos.example.test/api/data-products/034d89aa-4291-47fd-945c-f1b485b381ca"
+            )
             return _Response(
                 json.dumps(
-                    dict(sent, id="034d89aa-4291-47fd-945c-f1b485b381ca")
+                    dict(mapping.payload, id="034d89aa-4291-47fd-945c-f1b485b381ca")
                 ).encode()
             )
 
@@ -168,8 +169,7 @@ product:
 
     adapter._auth = Auth()
     adapter._opener = OntosOpener()
-    created = adapter.create_product(mapping.payload)
-    assert created["id"] == "034d89aa-4291-47fd-945c-f1b485b381ca"
+    assert adapter.export_odps("034d89aa-4291-47fd-945c-f1b485b381ca") == document
 
 
 def test_ontos_mapping_rejects_invalid_or_other_version():

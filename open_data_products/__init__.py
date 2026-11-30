@@ -31,6 +31,8 @@ from .integrations.jira import (
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
+    DatabricksMarketplaceAdapter,
+    UnityCatalogAdapter,
     CreateResult,
     CreateReview,
     DeleteResult,
@@ -289,6 +291,8 @@ from .summary import load_summary
 __all__ = [
     "ConfigurationError",
     "ConnectionProfile",
+    "DatabricksMarketplaceAdapter",
+    "UnityCatalogAdapter",
     "CreateResult",
     "CreateReview",
     "DeleteResult",

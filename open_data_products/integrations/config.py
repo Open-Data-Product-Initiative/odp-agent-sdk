@@ -66,6 +66,7 @@ class ConnectionProfile:
     keychain_account: Optional[str] = None
     workspace_url: Optional[str] = None
     databricks_auth: Optional[str] = None
+    databricks_service: Optional[str] = None
 
     def token(self) -> str:
         """Resolve the bearer token only when making a request."""
@@ -170,7 +171,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 },
                 "connection",
             )
-            if raw.get("service") != "ontos":
+            service = raw.get("service")
+            if service not in ("ontos", "unity-catalog", "marketplace"):
                 raise ConfigurationError("Unsupported Databricks service")
             auth = _object(raw.get("auth"), {"type"}, "authentication")
             auth_type = auth.get("type")
@@ -179,6 +181,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             urls = []
             for key in ("base_url", "workspace_url"):
                 url = raw.get(key)
+                if key == "base_url" and service != "ontos" and url is None:
+                    url = raw.get("workspace_url")
                 if not isinstance(url, str) or any(
                     c.isspace() or ord(c) < 32 for c in url
                 ):
@@ -199,6 +203,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 ):
                     raise ConfigurationError("Databricks URLs must be HTTPS origins")
                 urls.append(urlunsplit((parts.scheme, parts.netloc, "", "", "")))
+            if service != "ontos" and urls[0] != urls[1]:
+                raise ConfigurationError("Databricks workspace service URLs must match")
             profiles[name] = ConnectionProfile(
                 name,
                 "databricks",
@@ -207,6 +213,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 read_only=_boolean(raw.get("read_only", True), "read_only"),
                 workspace_url=urls[1],
                 databricks_auth=auth_type,
+                databricks_service=service,
             )
             continue
         raw = _object(

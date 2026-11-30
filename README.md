@@ -73,7 +73,7 @@ management, and contract attachment. It was tested against one OpenMetadata
 2.1.0 deployment. Other versions and their export behavior require verification.
 
 The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
-supports reviewed native product operations using the optional
+supports read-only native product discovery and inspection using the optional
 `open-data-products[databricks]` dependency.
 
 The proposed stable core, experimental surfaces, and release-candidate gates are
@@ -95,6 +95,9 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 | Data Contracts | Wrap ODCS 3.0/3.1/3.2 contracts into conservative ODPS 4.2 drafts, resolve ODPS contract references, validate external contracts through optional `datacontract-cli`, extract schemas, check alignment, and generate reports |
 | DCAT Catalog Intelligence | Inspect supplied DCAT RDF with evidence-bounded findings, render an offline report, and convert explicitly selected resources to private ODPS 4.2 drafts |
 | DPROD interoperability | Validate explicit OMG DPROD 1.0 Beta 2 products offline, create ODPS 4.2 drafts, and export deterministic DPROD RDF with loss reports |
+
+For read-only Databricks Unity Catalog discovery and Marketplace listing reads, see
+[Databricks workspace integrations](docs/integrations/databricks-workspace.md).
 
 ## Offline diagnostics
 

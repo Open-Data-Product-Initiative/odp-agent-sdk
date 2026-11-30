@@ -127,7 +127,7 @@ def test_execution_errors_follow_contract_before_writes_or_provider_setup(
 
 def test_invalid_agent_arguments_emit_structured_error_without_json_flag(capsys):
     with pytest.raises(SystemExit) as exc:
-        main(["databricks", "ontos", "products", "delete", "--mode", "agent"])
+        main(["databricks", "ontos", "products", "get", "--mode", "agent"])
     assert exc.value.code == 2
     result = capsys.readouterr()
     assert_error(result, "--id")

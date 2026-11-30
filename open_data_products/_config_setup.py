@@ -390,13 +390,18 @@ def _print_setup_overview(title="Current settings (local checks only):"):
             print("    Optional dependency: " + generation["dependency"])
     else:
         print("  LLM: " + generation.get("status", "unknown"))
-    for platform, label in (
-        ("openmetadata", "OpenMetadata"),
-        ("jira_cloud", "Jira"),
-        ("databricks", "Databricks Ontos"),
+    for platform, label, service in (
+        ("openmetadata", "OpenMetadata", None),
+        ("jira_cloud", "Jira", None),
+        ("databricks", "Databricks Ontos", "ontos"),
+        ("databricks", "Databricks Unity Catalog", "unity-catalog"),
+        ("databricks", "Databricks Marketplace", "marketplace"),
     ):
         connections = [
-            item for item in status["connections"] if item.get("platform") == platform
+            item
+            for item in status["connections"]
+            if item.get("platform") == platform
+            and (service is None or item.get("service") == service)
         ]
         if not connections:
             print("  " + label + ": not configured (optional)")
@@ -503,12 +508,18 @@ def run_setup(
     if llm_only or llm_edit_name:
         choice = "1"
     elif connection_action == "add":
-        print("Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos")
+        print(
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) Unity Catalog  5) Databricks Marketplace"
+        )
         selected = _prompt("Selection")
         if selected == "3":
             return _setup_ontos_connection()
+        if selected in ("4", "5"):
+            return _setup_databricks_workspace(
+                "unity-catalog" if selected == "4" else "marketplace"
+            )
         if selected not in ("1", "2"):
-            raise ValueError("Choose 1, 2 or 3")
+            raise ValueError("Choose 1, 2, 3, 4 or 5")
         choice = "2" if selected == "1" else "3"
     elif connection_action == "edit":
         root = _mapping(_read(Path("connections.yaml")), "connection configuration")
@@ -517,6 +528,11 @@ def run_setup(
         platform = entry.get("platform") if isinstance(entry, dict) else None
         if platform == "databricks" and entry.get("service") == "ontos":
             return _setup_ontos_connection(connection_name)
+        if platform == "databricks" and entry.get("service") in (
+            "unity-catalog",
+            "marketplace",
+        ):
+            return _setup_databricks_workspace(entry["service"], connection_name)
         if platform not in ("openmetadata", "jira_cloud"):
             raise ValueError(
                 "Connection is missing or its platform is not supported for editing"
@@ -1021,11 +1037,11 @@ def config_status(*, test=False, llm_test=False):
     if test and not llm_test:
         result["notes"][
             0
-        ] = "Read-only OpenMetadata, Jira and Databricks Ontos connection checks requested; LLM connectivity was not tested."
+        ] = "Read-only OpenMetadata, Jira and configured Databricks connection checks requested; LLM connectivity was not tested."
     elif llm_test:
         result["notes"][
             0
-        ] = "OpenMetadata, Jira and Databricks Ontos checks are read-only; the LLM test sends a short prompt and may incur cost."
+        ] = "OpenMetadata, Jira and configured Databricks checks are read-only; the LLM test sends a short prompt and may incur cost."
     saved = dict(os.environ)
     try:
         if Path(".env").exists() or Path(".env").is_symlink():
@@ -1165,8 +1181,23 @@ def config_status(*, test=False, llm_test=False):
                                 )
                         if test:
                             try:
-                                with open_integration(profile) as adapter:
-                                    adapter.check_connection()
+                                if profile.databricks_service in (None, "ontos"):
+                                    with open_integration(profile) as adapter:
+                                        adapter.check_connection()
+                                else:
+                                    from .integrations._databricks_workspace import (
+                                        DatabricksWorkspace,
+                                        marketplace_list,
+                                        unity_catalogs,
+                                    )
+
+                                    client = DatabricksWorkspace(profile)
+                                    if profile.databricks_service == "marketplace":
+                                        marketplace_list(
+                                            client, scope="consumer", size=1
+                                        )
+                                    else:
+                                        unity_catalogs(client, size=1)
                                 item["connectivity"] = "passed"
                             except Exception as exc:
                                 item["connectivity"] = _test_failure(exc)
@@ -1182,10 +1213,11 @@ def config_status(*, test=False, llm_test=False):
                                 )
                     elif platform == "databricks":
                         profile = _resolve_discovery_profile(str(path), name)
+                        item["service"] = profile.databricks_service
                         item["endpoint_origin"] = _origin(profile.base_url)
-                        item["mode"] = (
-                            "read-only" if profile.read_only else "read-write"
-                        )
+                        item["mode"] = "read-only"
+                        if not profile.read_only:
+                            item["configured_mode"] = "read-write"
                         item["credential"] = "Databricks OAuth (not checked)"
                         extension = next(
                             e for e in result["extensions"] if e["name"] == "databricks"
@@ -1384,6 +1416,7 @@ def run_status(*, as_json=False, test=False, llm_test=False):
                 + ("; default" if connection.get("default") else "")
             )
             for key, label in (
+                ("service", "Service"),
                 ("endpoint_origin", "Endpoint origin"),
                 ("mode", "Access mode"),
                 ("credential", "Credential"),
@@ -1546,16 +1579,7 @@ def _setup_ontos_connection(connection_name=None):
         "Databricks workspace URL", existing.get("workspace_url") if existing else None
     )
     app_url = _prompt("Ontos app URL", existing.get("base_url") if existing else None)
-    mode = _prompt(
-        "Access mode (read-only or read-write)",
-        (
-            "read-only"
-            if not existing or existing.get("read_only", True)
-            else "read-write"
-        ),
-    )
-    if mode not in ("read-only", "read-write"):
-        raise ValueError("Choose read-only or read-write")
+    mode = "read-only"
     profile = {
         "platform": "databricks",
         "service": "ontos",
@@ -1593,6 +1617,56 @@ def _setup_ontos_connection(connection_name=None):
     return 0
 
 
+def _setup_databricks_workspace(service, connection_name=None):
+    """Review a workspace-only Databricks connection before saving."""
+    from .integrations.config import load_integration_config
+
+    path = Path("connections.yaml")
+    previous = _read(path)
+    root = _mapping(previous, "connection configuration") or {
+        "version": 1,
+        "connections": {},
+    }
+    if root.get("version") != 1 or not isinstance(root.get("connections"), dict):
+        raise ValueError("Invalid connection configuration")
+    name = connection_name or _prompt("Connection name", service)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or (
+        not connection_name and name in root["connections"]
+    ):
+        raise ValueError("Invalid or already configured connection name")
+    existing = root["connections"].get(name) if connection_name else None
+    workspace = _prompt(
+        "Databricks workspace URL", existing.get("workspace_url") if existing else None
+    )
+    mode = "read-only"
+    profile = {
+        "platform": "databricks",
+        "service": service,
+        "workspace_url": workspace,
+        "read_only": mode == "read-only",
+        "auth": {"type": "oauth_browser"},
+    }
+    root["connections"][name] = profile
+    root.setdefault("default_connection", name)
+    payload = yaml.safe_dump(root, sort_keys=False).encode()
+    with tempfile.TemporaryDirectory(prefix="odp-workspace-config-") as directory:
+        candidate = Path(directory) / "connections.yaml"
+        candidate.write_bytes(
+            yaml.safe_dump({"version": 1, "connections": {name: profile}}).encode()
+        )
+        load_integration_config(candidate)
+    print("Databricks " + service + " connection: " + name + "; mode: " + mode)
+    print(
+        "YAML comments and formatting may change; no credential is stored in this file."
+    )
+    if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("No files changed.")
+        return 0
+    _write(path, payload, previous)
+    print("Saved. Run open-data-products connect " + name + " to check access.")
+    return 0
+
+
 def run_connections_edit(name):
     """Review changes to an existing named connection."""
     return run_setup(connection_action="edit", connection_name=name)
@@ -1620,9 +1694,13 @@ def run_connections_list(*, as_json=False):
                 "name": name,
                 "platform": platform,
                 "supported": platform in ("openmetadata", "jira_cloud")
-                or (platform == "databricks" and entry.get("service") == "ontos"),
+                or (
+                    platform == "databricks"
+                    and entry.get("service")
+                    in ("ontos", "unity-catalog", "marketplace")
+                ),
                 "mode": (
-                    ("read-only" if mode else "read-write")
+                    ("read-only" if mode or platform == "databricks" else "read-write")
                     if isinstance(mode, bool)
                     else "invalid"
                 ),

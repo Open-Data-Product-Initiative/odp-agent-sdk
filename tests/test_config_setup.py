@@ -1197,7 +1197,6 @@ def test_setup_main_menu_adds_ontos_without_changing_other_connections(
             "ontos",
             "https://workspace.example.test",
             "https://ontos.example.test",
-            "read-write",
             "y",
         ],
         [],
@@ -1211,7 +1210,7 @@ def test_setup_main_menu_adds_ontos_without_changing_other_connections(
     assert result["connections"]["existing"] == original["connections"]["existing"]
     assert result["default_connection"] == "existing"
     assert result["connections"]["ontos"]["auth"] == {"type": "oauth_browser"}
-    assert result["connections"]["ontos"]["read_only"] is False
+    assert result["connections"]["ontos"]["read_only"] is True
     assert not (tmp_path / ".env").exists()
 
 

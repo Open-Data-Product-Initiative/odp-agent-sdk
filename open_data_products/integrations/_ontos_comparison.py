@@ -195,12 +195,12 @@ def compare_product_source(adapter, source_yaml, *, product_id):
         )
     warnings = [
         "Comparison reports metadata only; it does not verify business approval, actual data, access, or controls.",
-        "A comparison is not an update review or an atomic conflict check; retrieve a fresh baseline and review the update before writing.",
+        "A comparison is not an atomic conflict check; platform metadata may change after inspection.",
         "Native Ontos status and permissions are not the preserved ODPS source status or visibility.",
     ]
     if len(source_ids) != 1 or source_ids[0] != details.get("productID"):
         warnings.append(
-            "The source product ID does not match a unique Ontos source ID; the current ODPS update workflow will reject it."
+            "The source product ID does not match a unique Ontos source ID."
         )
     status = "missing"
     saved = None
@@ -211,7 +211,7 @@ def compare_product_source(adapter, source_yaml, *, product_id):
         except IntegrationError:
             status = "invalid"
             warnings.append(
-                "Preserved ODPS source is ambiguous, invalid, or conflicts with native source metadata; inspect before updating."
+                "Preserved ODPS source is ambiguous, invalid, or conflicts with native source metadata."
             )
     else:
         warnings.append(
@@ -246,7 +246,7 @@ def compare_product_source(adapter, source_yaml, *, product_id):
         and target_version.lstrip("vV") != source_version.lstrip("vV")
     ):
         warnings.append(
-            "ODPS versions differ; Ontos updates do not convert preserved versions."
+            "ODPS versions differ between the source and preserved document."
         )
     if saved is not None and any(
         isinstance(p, dict) and p.get("property") == "odpSourceOdcs31"
@@ -256,7 +256,7 @@ def compare_product_source(adapter, source_yaml, *, product_id):
             "product", {}
         ).get("contract"):
             warnings.append(
-                "The linked contract reference differs; the current ODPS update workflow will reject that change."
+                "The linked contract reference differs from the preserved source."
             )
     return {
         "product_id": product_id,

@@ -145,13 +145,11 @@ class TestMCPToolDefinitions:
             "catalog_get": "safe",
             "catalog_compare": "safe",
             "catalog_review": "safe",
-            "catalog_review_version": "safe",
             "catalog_review_batch": "safe",
             "catalog_get_contracts": "safe",
             "catalog_review_contract": "safe",
             "catalog_export": "state-changing",
             "catalog_apply": "state-changing",
-            "catalog_create_version": "state-changing",
             "catalog_apply_batch": "state-changing",
             "catalog_import_contract": "state-changing",
             "catalog_export_contract": "state-changing",
@@ -161,7 +159,6 @@ class TestMCPToolDefinitions:
             assert tools[name]["class"] == classification
         for name in (
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_delete",
@@ -208,9 +205,38 @@ class TestMCPToolDefinitions:
         workflows = {item["id"]: item for item in manifest["workflows"]}
         assert "catalog_review" in workflows["review-platform-product"]["mcp_tools"]
         assert "catalog_delete" in workflows["delete-platform-product"]["mcp_tools"]
-        assert (
-            "catalog_create_version" in workflows["version-ontos-product"]["mcp_tools"]
-        )
+        assert "version-ontos-product" not in workflows
+
+    def test_ontos_write_tools_are_not_advertised_and_shared_writes_reject_ontos(
+        self, monkeypatch
+    ):
+        from contextlib import contextmanager
+        from types import SimpleNamespace
+        from open_data_products.integrations.config import IntegrationError
+        from open_data_products.mcp import _catalog
+        from open_data_products.mcp.tools import TOOLS
+
+        names = {tool["name"] for tool in TOOLS}
+        assert "catalog_create_version" not in names
+        assert "catalog_review_version" not in names
+
+        @contextmanager
+        def connection(args):
+            yield SimpleNamespace(platform="databricks", read_only=False), object()
+
+        monkeypatch.setattr(_catalog, "_connection", connection)
+        for invoke in (
+            lambda: _catalog._review({"action": "create"}),
+            lambda: _catalog._apply(
+                {"action": "create", "approved": True, "reviewed_sha256": "x"}
+            ),
+            lambda: _catalog._review_batch({"input": "."}),
+            lambda: _catalog._apply_batch(
+                {"input": ".", "approved": True, "reviewed_sha256": "x"}
+            ),
+        ):
+            with pytest.raises(IntegrationError, match="Ontos.*read-only"):
+                invoke()
 
     def test_portfolio_summary_distinguishes_pending_generation_from_validation(
         self, tmp_path
@@ -803,7 +829,6 @@ class TestAgentManifest:
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",
@@ -1031,3 +1056,31 @@ class TestMcpServerSecurityBoundary:
             "mcp>=2" in entry
             for entry in config["project"]["optional-dependencies"]["mcp"]
         )
+
+
+@pytest.mark.parametrize("service", ["unity-catalog", "marketplace"])
+def test_catalog_mcp_rejects_non_ontos_databricks_connections(monkeypatch, service):
+    """Existing product-catalog tools must not treat workspace APIs as Ontos."""
+    from types import SimpleNamespace
+    from open_data_products import _guided_handoff
+    from open_data_products.integrations.config import IntegrationError
+    from open_data_products.mcp import _catalog
+
+    monkeypatch.setattr(_guided_handoff, "_default_env_file", lambda value: None)
+    monkeypatch.setattr(_guided_handoff, "_load_env_file", lambda path: None)
+    monkeypatch.setattr(
+        _catalog,
+        "_select",
+        lambda *args: (
+            "unused",
+            SimpleNamespace(platform="databricks", databricks_service=service),
+        ),
+    )
+    monkeypatch.setattr(
+        _catalog,
+        "open_integration",
+        lambda profile: pytest.fail("Must reject before opening a workspace adapter"),
+    )
+    with pytest.raises(IntegrationError, match="Ontos"):
+        with _catalog._connection({}):
+            pass

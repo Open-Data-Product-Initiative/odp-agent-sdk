@@ -6,7 +6,7 @@
   read-only mode. Offer MCP 2026-07-28 support through an optional Python 3.11+
   MCP SDK extra, while retaining the legacy server on Python 3.8+.
 
-- Expose reviewed OpenMetadata and Ontos product operations and the portfolio
+- Expose reviewed OpenMetadata product operations and the portfolio
   workspace lifecycle through MCP; advertise their write classifications and
   support ODPS 4.1 and 4.2 business drafts.
 - Correct portfolio workflow mappings in the agent manifest.
@@ -19,8 +19,7 @@
   and return structured errors for OKF import and export with `--json`.
 - Reject missing RDF sources and report DPROD discovery parse failures instead
   of returning a successful empty discovery result.
-- Report branch coverage in CI and strengthen Ontos HTTP failure tests; identify
-  oversized write responses as uncertain outcomes instead of implying failure.
+- Report branch coverage in CI and strengthen Ontos read-only transport tests.
 - Prevent duplicate portfolio access profiles from hanging normalization, avoid
   merging identities with ambiguous names, preserve refresh links to unchanged
   artifacts, and reject malformed executive-summary position mappings.
@@ -40,16 +39,18 @@
 - Track failed portfolio source generation as pending and retry it on a later
   refresh even when the source has not changed; report pending source IDs.
 
-- Add experimental Databricks Ontos integration with optional SDK authentication,
-  ODPS 4.1 and 4.2 source preservation, product and directory operations, ODCS
-  import and association, ODPC export, comparison, and new product versions.
-- Add human and agent modes to Ontos commands, including explicit confirmation
-  for automated permanent deletion; preserve digest-based reviewed execution.
+- Add experimental read-only Databricks Ontos integration with optional SDK
+  authentication, ODPC export, ODPS source retrieval and comparison. Ontos,
+  Unity Catalog and Marketplace writes are planned for a future commercial
+  extension; that extension is not yet available. Previously public Ontos code
+  remains available under Apache 2.0. The PyPI 0.9.0 package did not include Ontos.
+  The extension is intended to add complete reviewed workflows, maintenance,
+  and support beyond the previously published routines.
 - Extend configuration setup and CLI help for Ontos and optional dependencies.
 - Prepare a proposed 1.0 compatibility contract and release-candidate gates;
   extend Python and packaged Ontos checks in CI.
 - Emit SPDX license metadata with current setuptools while preserving Python
-  3.8 build compatibility, and add opt-in live Ontos linked-contract tests.
+  3.8 build compatibility, and add opt-in live read-only Databricks tests.
 - Load OpenMetadata and Ontos profiles from shared connection files containing
   Jira profiles; Jira remains available through its separate connection loader.
 
