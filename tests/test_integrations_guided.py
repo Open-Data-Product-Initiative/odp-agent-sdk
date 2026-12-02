@@ -856,7 +856,7 @@ def test_saved_connection_not_created_when_connection_check_fails(
     "content,expected",
     [
         ("version: [", "Cannot read connection configuration"),
-        ("version: 1\nconnections: {}\n", "Select an OpenMetadata connection by name"),
+        ("version: 1\nconnections: {}\n", "Select a platform connection by name"),
     ],
 )
 def test_explicit_connection_invalid_config_fails_before_adapter(
@@ -1157,3 +1157,99 @@ def test_guided_interactive_readonly_update_is_not_executed(setup, monkeypatch, 
         == 1
     )
     assert "read-only" in capsys.readouterr().err
+
+
+def test_connection_status_uses_saved_selection_without_connecting(
+    setup, monkeypatch, capsys
+):
+    config, adapters = setup
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    assert main(["connect", "beta", "--config", str(config), "--json"]) == 0
+    capsys.readouterr()
+    before = guided.SETTINGS.read_bytes()
+    from pathlib import Path
+
+    Path(".env").write_text("ODPS_STATUS_TEST_SECRET=must-not-load\n")
+    monkeypatch.delenv("ODPS_STATUS_TEST_SECRET", raising=False)
+    monkeypatch.setattr(
+        guided,
+        "open_integration",
+        lambda profile: pytest.fail("status must not open an adapter"),
+    )
+    assert main(["connect", "status", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["selection"] == "workspace" and data["connection"] == "beta"
+    assert data["platform"] == "openmetadata" and data["connectivity"] == "not_checked"
+    assert data["endpoint"] == "https://example.test"
+    assert guided.SETTINGS.read_bytes() == before
+    import os
+
+    assert "ODPS_STATUS_TEST_SECRET" not in os.environ
+    assert main(["connect", "status"]) == 0
+    text = capsys.readouterr().out
+    assert "Connection: beta" in text and "Connectivity: not checked" in text
+
+
+def test_connection_status_distinguishes_default_and_no_configuration(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    assert main(["connect", "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "selection": "none",
+        "connectivity": "not_checked",
+    }
+    (tmp_path / "connections.yaml").write_text("""version: 1
+default_connection: aws
+connections:
+  aws:
+    platform: aws
+    region: us-east-1
+    domain: dzd-test
+""")
+    monkeypatch.setattr(
+        guided,
+        "open_integration",
+        lambda profile: pytest.fail("status must not open an adapter"),
+    )
+    assert main(["connect", "status", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["selection"] == "default" and data["connection"] == "aws"
+    assert data["region"] == "us-east-1" and data["domain"] == "dzd-test"
+    assert data["connectivity"] == "not_checked"
+    assert not guided.SETTINGS.exists()
+    (tmp_path / "connections.yaml").write_text("version: 1\nconnections: {}\n")
+    assert main(["connect", "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["selection"] == "none"
+    (tmp_path / "connections.yaml").write_text("version: 9\nconnections: {}\n")
+    assert main(["connect", "status", "--json"]) == 1
+    assert (
+        "Invalid connection configuration"
+        in json.loads(capsys.readouterr().out)["error"]
+    )
+
+
+def test_connection_status_does_not_silently_fall_back_when_saved_config_missing(
+    setup, monkeypatch, capsys
+):
+    config, _ = setup
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    assert main(["connect", "beta", "--config", str(config), "--json"]) == 0
+    capsys.readouterr()
+    config.unlink()
+    assert main(["connect", "status", "--json"]) == 1
+    assert "configuration" in json.loads(capsys.readouterr().out)["error"].lower()
+
+
+def test_connection_named_status_can_be_selected_with_explicit_config(
+    setup, monkeypatch, capsys
+):
+    config, adapters = setup
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    root = yaml.safe_load(config.read_text())
+    root["connections"]["status"] = root["connections"]["alpha"].copy()
+    config.write_text(yaml.safe_dump(root))
+    assert main(["connect", "status", "--config", str(config), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["connection"] == "status"
+    assert adapters[-1].profile.name == "status"

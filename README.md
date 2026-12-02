@@ -82,6 +82,13 @@ The experimental [DataHub integration](docs/integrations/datahub.md) supports
 catalog discovery, reviewed product and domain changes, and optional ODCS
 ingestion. Its DataHub-specific behavior has not yet been verified live.
 
+The preview [AWS integration](docs/integrations/aws.md) offers read-only
+DataZone discovery through named connections. Live verification covers specific
+domain configurations and synthetic resources; see the linked evidence.
+
+The [common catalog interface](docs/integrations/catalog.md) provides consistent
+read-only discovery commands across supported catalog connections.
+
 The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
 supports read-only native product discovery and inspection using the optional
 `open-data-products[databricks]` dependency.

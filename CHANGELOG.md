@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add optional read-only AWS DataZone discovery through shared connection and
+  catalog commands, Python and MCP. Support IAM Identity Center sign-in,
+  inventory and listing search, product revisions, assets and Glue schemas.
+  AWS writes and ODPS mapping are not included.
+
 - Harden MCP JSON-RPC handling, validate tool arguments and add a server-enforced
   read-only mode. Offer MCP 2026-07-28 support through an optional Python 3.11+
   MCP SDK extra, while retaining the legacy server on Python 3.8+.

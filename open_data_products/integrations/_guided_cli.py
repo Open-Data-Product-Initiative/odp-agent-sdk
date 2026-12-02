@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from uuid import UUID
 from typing import Dict, Optional, Tuple
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 
@@ -25,9 +26,9 @@ def add_guided_parsers(subparsers: argparse._SubParsersAction) -> None:
     connect = subparsers.add_parser(
         "connect",
         help="Select a platform connection for this workspace",
-        description="Check and select a named OpenMetadata or Databricks Ontos connection for this workspace.",
+        description="Check and select a named platform connection for this workspace.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Examples:\n  open-data-products connect openmetadata --config connections.yaml\n  open-data-products connect ontos --config connections.yaml",
+        epilog="Examples:\n  open-data-products connect status\n  open-data-products connect openmetadata --config connections.yaml\n  open-data-products connect aws --config connections.yaml",
     )
     connect.add_argument("connection", nargs="?", help="Connection profile name")
     connect.add_argument("--config", help="Connection configuration YAML")
@@ -242,8 +243,73 @@ def _select(
         connection or (None if config_path else settings.get("connection")) or default
     )
     if not name:
-        raise IntegrationError("Select an OpenMetadata connection by name")
+        raise IntegrationError("Select a platform connection by name")
     return str(target.resolve()), _resolve_discovery_profile(str(target), name)
+
+
+def _connection_status(as_json: bool) -> int:
+    """Show the effective local selection without checking connectivity."""
+    settings = _settings()
+    unselected = False
+    if not settings:
+        config = Path("connections.yaml")
+        if not config.exists():
+            unselected = True
+        else:
+            from .config import _UniqueLoader
+
+            try:
+                root = yaml.load(
+                    config.read_text(encoding="utf-8"), Loader=_UniqueLoader
+                )
+            except (OSError, UnicodeError, yaml.YAMLError):
+                raise IntegrationError("Cannot read connection configuration") from None
+            if (
+                not isinstance(root, dict)
+                or root.get("version") != 1
+                or not isinstance(root.get("connections"), dict)
+            ):
+                raise IntegrationError("Invalid connection configuration")
+            unselected = root.get("default_connection") is None
+    if unselected:
+        result = {"selection": "none", "connectivity": "not_checked"}
+    else:
+        path, profile = _select()
+        result = {
+            "selection": "workspace" if settings else "default",
+            "connection": profile.name,
+            "platform": profile.platform,
+            "config": path,
+            "connectivity": "not_checked",
+        }
+        if profile.platform == "aws":
+            result["region"] = profile.aws_region
+            result["domain"] = profile.aws_domain
+            if profile.aws_project:
+                result["project"] = profile.aws_project
+        elif profile.base_url:
+            parts = urlsplit(profile.base_url)
+            result["endpoint"] = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
+        if profile.databricks_service:
+            result["service"] = profile.databricks_service
+    if as_json:
+        print(json.dumps(result, indent=2))
+    elif result["selection"] == "none":
+        print("No connection selected. Run open-data-products connect CONNECTION.")
+    else:
+        print("Connection: " + result["connection"])
+        print("Platform: " + result["platform"])
+        if result.get("endpoint"):
+            print("Endpoint: " + result["endpoint"])
+        if result.get("service"):
+            print("Service: " + result["service"])
+        if result.get("region"):
+            print("Region: " + result["region"])
+        if result.get("domain"):
+            print("Domain: " + result["domain"])
+        print("Selection: " + ("workspace" if settings else "configuration default"))
+        print("Connectivity: not checked")
+    return 0
 
 
 def _emit(value, structured=False):  # type: ignore[no-untyped-def]
@@ -516,6 +582,12 @@ def _mutate(adapter, args):  # type: ignore[no-untyped-def]
 def handle_guided(args):  # type: ignore[no-untyped-def]
     """Execute a short integration command using existing adapter services."""
     try:
+        if (
+            args.command == "connect"
+            and args.connection == "status"
+            and not args.config
+        ):
+            return _connection_status(args.json)
         path, profile = _select(args.config, args.connection)
         if args.command == "openmetadata" and profile.platform != "openmetadata":
             raise IntegrationError(
@@ -523,7 +595,19 @@ def handle_guided(args):  # type: ignore[no-untyped-def]
             )
         with open_integration(profile) as adapter:
             if args.command == "connect":
-                result = adapter.check_connection()
+                try:
+                    result = adapter.check_connection()
+                except IntegrationError as exc:
+                    if (
+                        profile.platform == "aws"
+                        and getattr(exc, "category", None) == "credentials"
+                        and not args.json
+                        and sys.stdin.isatty()
+                    ):
+                        adapter.login()
+                        result = adapter.check_connection()
+                    else:
+                        raise
                 if result.get("status") != "connected":
                     raise IntegrationError("Connection check did not succeed")
                 SETTINGS.parent.mkdir(parents=True, exist_ok=True)
@@ -533,15 +617,23 @@ def handle_guided(args):  # type: ignore[no-untyped-def]
                     ),
                     encoding="utf-8",
                 )
-                _emit(
-                    {
-                        "connection": profile.name,
-                        "platform": profile.platform,
-                        "config": path,
-                        "status": result.get("status"),
-                    },
-                    args.json,
-                )
+                payload = {
+                    "connection": profile.name,
+                    "platform": profile.platform,
+                    "config": path,
+                    "status": result.get("status"),
+                }
+                if profile.platform == "aws":
+                    for key in (
+                        "region",
+                        "domain",
+                        "caller_account",
+                        "caller_arn",
+                        "domain_status",
+                    ):
+                        if result.get(key) is not None:
+                            payload[key] = result[key]
+                _emit(payload, args.json)
                 return 0
             required = {
                 "discover": ("discover_context",),

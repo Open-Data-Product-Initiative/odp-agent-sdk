@@ -92,6 +92,7 @@ from ._response import redact_local_paths as _redact_local_paths
 from ._handover import tool_definitions as _handover_tool_definitions
 from ._catalog import tool_definitions as _catalog_tool_definitions
 from ._portfolio import tool_definitions as _portfolio_tool_definitions
+from ._aws import tool_definitions as _aws_tool_definitions
 from .interop import (
     discover_dcat_catalog_handler as _discover_dcat_catalog_handler,
     discover_dprod_catalog_handler as _discover_dprod_catalog_handler,
@@ -1424,6 +1425,7 @@ TOOLS: List[Dict[str, Any]] = [
 TOOLS.extend(_handover_tool_definitions(_object_schema))
 TOOLS.extend(_catalog_tool_definitions(_object_schema))
 TOOLS.extend(_portfolio_tool_definitions(_object_schema))
+TOOLS.extend(_aws_tool_definitions(_object_schema))
 
 
 def get_tool(name: str) -> Optional[Dict[str, Any]]:

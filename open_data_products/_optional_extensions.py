@@ -7,6 +7,7 @@ import sys
 from .cli_core import color_status
 
 _EXTENSIONS = (
+    ("aws", "AWS DataZone discovery", "boto3"),
     ("jira", "Jira Cloud integration", "open-data-products-jira"),
     ("databricks", "Databricks integrations", "open-data-products-databricks"),
     ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),

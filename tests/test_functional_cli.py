@@ -3481,7 +3481,7 @@ def test_removed_cli_command_groups_are_not_registered(capsys):
 @pytest.mark.parametrize(
     "command,expected",
     [
-        (["connect"], ["OpenMetadata or Databricks Ontos", "connect ontos"]),
+        (["connect"], ["named platform connection", "connect aws"]),
         (
             ["config", "setup"],
             ["Databricks Ontos", "optional extensions", "without installing"],
