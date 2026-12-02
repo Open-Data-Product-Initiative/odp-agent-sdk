@@ -41,6 +41,9 @@ install packages; use the same Python environment as the SDK.
 Optional extras:
 
 ```bash
+# Jira Cloud integration
+pip install "open-data-products[jira]"
+
 # Outlook .msg intake support
 pip install "open-data-products[email]"
 
@@ -50,7 +53,7 @@ pip install "open-data-products[contracts]"
 # Data Contract CLI with optional connectors
 pip install "open-data-products[contracts-all]"
 
-# Databricks Ontos authentication
+# Databricks integrations
 pip install "open-data-products[databricks]"
 
 # Token-count measurement
@@ -64,6 +67,9 @@ pip install "open-data-products[dev]"
 ```
 
 Python 3.8.1 or newer is required.
+The Jira and Databricks extras install their separately distributed adapters.
+OpenMetadata and DataHub adapters are included in the base SDK; DataHub ODCS
+ingestion requires additional dependencies described in its integration guide.
 The packaged contract extras install `datacontract-cli` only on Python below
 3.13; the measurements extra installs `tiktoken` on Python 3.9 or later.
 

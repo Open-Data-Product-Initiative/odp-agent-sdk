@@ -6,7 +6,7 @@ SDK. Where an Ontos product contains a preserved OpenDataProducts.org ODPS 4.1
 or 4.2 source document, the SDK can retrieve and validate that document. Source
 preservation does not mean that Ontos natively interprets every ODPS field.
 
-Install the optional dependency and add a connection:
+Install the optional Databricks integration and add a connection:
 
 ```sh
 pip install 'open-data-products[databricks]'

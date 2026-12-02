@@ -21,6 +21,35 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+def test_agent_surfaces_without_databricks_distribution():
+    """The base CLI and MCP surface do not require the Databricks extra."""
+    import subprocess
+    import sys
+
+    code = """
+import importlib.abc
+import sys
+class BlockDatabricks(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "open_data_products_databricks" or fullname.startswith("open_data_products_databricks."):
+            raise ModuleNotFoundError("Databricks extra blocked", name="open_data_products_databricks")
+sys.meta_path.insert(0, BlockDatabricks())
+import open_data_products
+import open_data_products.mcp.tools
+import open_data_products.integrations._datahub_write
+from open_data_products.cli import main
+exec("from open_data_products import *")
+exec("from open_data_products.integrations import *")
+assert "open_data_products.integrations.ontos" not in sys.modules
+assert main(["manifest", "--json"]) == 0
+assert main(["databricks", "ontos", "products", "list"]) == 1
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # --- Instruction Files ------------------------------------------------------
 # https://agenticpatterns.veso.ai/instruction-files
 

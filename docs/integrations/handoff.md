@@ -546,6 +546,8 @@ not verification of other deployments or every supported resource type.
 
 ## Jira Cloud
 
+Install the Jira integration with `pip install "open-data-products[jira]"`.
+
 Create a separate named Jira connection configuration (credentials are only
 resolved from environment variables):
 

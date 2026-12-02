@@ -19,7 +19,9 @@ jobs:
       - name: Install and test on Python 3.8
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,databricks]' 'databricks-sdk==0.60.0'
+          python -m pip install -e '.[dev]' 'databricks-sdk==0.60.0'
+          python -m pip install --no-deps -e packages/databricks
+          python -m pip install --no-deps -e packages/jira
           python -m pytest -q
           python -m pip install 'setuptools==75.3.0' wheel
           python -m build --no-isolation --wheel --outdir /tmp/odps-python38-wheel
@@ -45,7 +47,9 @@ jobs:
       - name: Install and test the SDK with the Databricks extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,databricks]'
+          python -m pip install -e '.[dev]' 'databricks-sdk>=0.60'
+          python -m pip install --no-deps -e packages/databricks
+          python -m pip install --no-deps -e packages/jira
           python -m pytest -q
 
   test-and-package:
@@ -58,7 +62,10 @@ jobs:
           python-version: "3.14"
 
       - name: Install test and packaging dependencies
-        run: python -m pip install --upgrade pip ".[dev]"
+        run: |
+          python -m pip install --upgrade pip ".[dev]"
+          python -m pip install --no-deps -e packages/jira
+          python -m pip install -e packages/databricks
 
       - name: Set up Node for OpenSpec CLI
         uses: actions/setup-node@v4
@@ -82,7 +89,9 @@ jobs:
           cp .env.example .env
           printf '{}\n' > examples/integrations/release-check.local.json
           python -m build --quiet
-          python -m twine check dist/*
+          python -m build --quiet packages/jira --outdir dist-jira
+          python -m build --quiet packages/databricks --outdir dist-databricks
+          python -m twine check dist/* dist-jira/* dist-databricks/*
           python - <<'PY'
           from pathlib import Path
           import tarfile
@@ -101,11 +110,18 @@ jobs:
               assert "open_data_products/integrations/ontos.py" in archive.namelist()
               assert "open_data_products/integrations/_ontos_cli.py" in archive.namelist()
               assert "open_data_products/integrations/_ontos_mapping.py" in archive.namelist()
+              for bridge in ("ontos.py", "databricks.py", "_ontos_cli.py", "_databricks_workspace.py"):
+                  assert len(archive.read("open_data_products/integrations/" + bridge)) < 1000
+              assert not any(name.startswith("open_data_products_databricks/") for name in archive.namelist())
               assert "open_data_products/integrations/connections.yaml" in archive.namelist()
               assert "open_data_products/_interop/odps_draft.py" in archive.namelist()
               metadata_name = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
               assert "Requires-Python: >=3.8.1" in archive.read(metadata_name).decode("utf-8")
               assert "License-Expression: Apache-2.0" in archive.read(metadata_name).decode("utf-8")
+          db_wheel = next(Path("dist-databricks").glob("*.whl"))
+          with zipfile.ZipFile(db_wheel) as archive:
+              assert "open_data_products_databricks/ontos.py" in archive.namelist()
+              assert "open_data_products_databricks/_databricks_workspace.py" in archive.namelist()
           sdist = next(Path("dist").glob("*.tar.gz"))
           with tarfile.open(sdist) as archive:
               names = archive.getnames()
@@ -149,10 +165,10 @@ jobs:
           assert callable(load_integration_config)
           assert OpenMetadataAdapter.__module__ == "open_data_products.integrations.openmetadata"
           from open_data_products import JiraCloudAdapter, preview_implementation_handoff
-          from open_data_products import OntosAdapter
           assert callable(preview_implementation_handoff)
-          assert JiraCloudAdapter.__module__ == "open_data_products.integrations.jira"
-          assert OntosAdapter.__module__ == "open_data_products.integrations.ontos"
+          assert JiraCloudAdapter.__name__ == "_missing"
+          assert importlib.util.find_spec("open_data_products_jira") is None
+          assert importlib.util.find_spec("open_data_products_databricks") is None
           assert importlib.util.find_spec("databricks") is None
 
           fixture = Path(os.environ["WORKSPACE"]) / "tests/fixtures/odps_v42_profiles.yaml"
@@ -192,10 +208,17 @@ jobs:
           )
           PY
 
+      - name: Smoke test the Jira extra from the built wheels
+        run: |
+          WHEEL_PATH="$(find dist -name '*.whl' -print -quit)"
+          /tmp/open-data-products-wheel/bin/pip install --find-links dist-jira "${WHEEL_PATH}[jira]"
+          cd /tmp
+          /tmp/open-data-products-wheel/bin/python -c "from open_data_products import JiraCloudAdapter; assert JiraCloudAdapter.__module__ == 'open_data_products_jira'"
+
       - name: Smoke test the Databricks extra from the built wheel
         run: |
           WHEEL_PATH="$(find dist -name '*.whl' -print -quit)"
-          /tmp/open-data-products-wheel/bin/pip install "${WHEEL_PATH}[databricks]"
+          /tmp/open-data-products-wheel/bin/pip install --find-links dist-databricks "${WHEEL_PATH}[databricks]"
           cd /tmp
           /tmp/open-data-products-wheel/bin/python -c "from databricks.sdk.core import Config; from open_data_products import OntosAdapter; assert Config and OntosAdapter"
           /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products create --help | grep -- '--mode {human,agent}'

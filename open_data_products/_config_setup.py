@@ -1243,7 +1243,7 @@ def config_status(*, test=False, llm_test=False):
                             result["next_steps"].append(
                                 {
                                     "scope": name,
-                                    "reason": "Databricks SDK dependency not detected",
+                                    "reason": "Databricks integration or SDK dependency not detected",
                                     "command": extension["install"],
                                 }
                             )
@@ -1571,9 +1571,7 @@ def _setup_ontos_connection(connection_name=None):
     from ._optional_extensions import extension_status
 
     dependency = next(e for e in extension_status() if e["name"] == "databricks")
-    print(
-        "Databricks SDK dependency: " + dependency["status"] + " (local detection only)"
-    )
+    print("Databricks integration: " + dependency["status"] + " (local detection only)")
     if dependency["status"] == "not detected":
         print("Install when needed: " + dependency["install"])
 

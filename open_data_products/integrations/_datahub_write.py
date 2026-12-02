@@ -6,7 +6,7 @@ import re
 from urllib.parse import quote
 
 from ..agent import validate_document
-from ._ontos_mapping import _json_value, _check_json_keys
+from ._serialization import _json_value, _check_json_keys
 from .config import IntegrationError
 from .create import _load_unambiguous_yaml
 

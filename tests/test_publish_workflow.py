@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -45,12 +46,34 @@ def test_pypi_workflow_uses_release_trusted_publishing_with_version_guard() -> N
         "actions/upload-artifact@v4",
         "pypa/gh-action-pypi-publish@release/v1",
         "Verify package version matches release",
-        "EXPECTED_VERSION",
-        "open_data_products.__version__",
+        "DISPATCH_VERSION",
+        "open_data_products/__init__.py",
+        'for package in ("jira", "databricks")',
     ):
         assert expected in content
 
     assert "repository-url: https://test.pypi.org/legacy/" not in content
+
+
+def test_release_version_guard_accepts_only_matching_version() -> None:
+    import os
+    import subprocess
+    import sys
+    import yaml
+
+    workflow = yaml.safe_load(PYPI_WORKFLOW.read_text(encoding="utf-8"))
+    step = next(
+        step
+        for step in workflow["jobs"]["publish"]["steps"]
+        if step.get("name") == "Verify package version matches release or manual input"
+    )
+    script = step["run"].replace("python - <<", '"' + sys.executable + '" - <<')
+    from open_data_products import __version__
+
+    for version, expected_success in ((__version__, True), ("999.0.0", False)):
+        env = dict(os.environ, DISPATCH_VERSION=version, RELEASE_TAG="")
+        result = subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env)
+        assert (result.returncode == 0) == expected_success
 
 
 def test_manual_pypi_dispatch_keeps_attestations_enabled_by_default() -> None:

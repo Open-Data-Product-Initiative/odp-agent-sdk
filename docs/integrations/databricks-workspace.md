@@ -4,7 +4,7 @@ The SDK provides read-only access to Databricks Unity Catalog metadata and
 Marketplace listings. It does not create, update, delete, or publish objects.
 A potential commercial write extension is a future plan, not an available product.
 
-Install the optional dependency with `pip install 'open-data-products[databricks]'`.
+Install the optional integration with `pip install 'open-data-products[databricks]'`.
 The integrations use the existing browser-based Databricks OAuth login. An Ontos
 connection can be used for reads, or add workspace-only profiles:
 

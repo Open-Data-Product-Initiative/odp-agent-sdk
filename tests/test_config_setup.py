@@ -1208,7 +1208,7 @@ def test_setup_main_menu_adds_ontos_without_changing_other_connections(
     text = capsys.readouterr().out
     assert "Databricks Ontos: not configured" in text
     assert "8) Databricks Ontos" in text
-    assert "Databricks SDK dependency:" in text
+    assert "Databricks integration:" in text
     result = yaml.safe_load((tmp_path / "connections.yaml").read_text())
     assert result["connections"]["existing"] == original["connections"]["existing"]
     assert result["default_connection"] == "existing"
@@ -1230,7 +1230,11 @@ def test_extensions_list_covers_declared_extras_and_reports_detection(
     monkeypatch.setattr(
         ext,
         "_distribution_version",
-        lambda name: "1.2.3" if name == "databricks-sdk" else None,
+        lambda name: (
+            "1.2.3"
+            if name in ("databricks-sdk", "open-data-products-databricks")
+            else None
+        ),
     )
     monkeypatch.setattr(ext, "_contract_module_present", lambda: False)
     monkeypatch.setattr(ext.shutil, "which", lambda _: None)

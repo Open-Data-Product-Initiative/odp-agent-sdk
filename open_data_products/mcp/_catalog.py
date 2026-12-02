@@ -200,7 +200,7 @@ def _export(args):
     if args.get("odps_version", "4.1") not in ("4.1", "4.2"):
         raise ValueError("odps_version must be 4.1 or 4.2")
     from ..integrations.cli import _save_output_set
-    from ..integrations._ontos_cli import _fingerprint
+    from ..integrations._serialization import _fingerprint
 
     target = Path(args["output"]).expanduser()
     with _connection(args) as (profile, adapter):
@@ -377,7 +377,7 @@ def _apply(args, delete=False):
 
 
 def _batch_review(adapter, profile, args):
-    from ..integrations._ontos_cli import _fingerprint
+    from ..integrations._serialization import _fingerprint
     from ..odpc.catalog import iter_catalog_input_files
 
     _check_platform_options(profile, args)
