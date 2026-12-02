@@ -38,6 +38,10 @@ class PlatformAdapter(ABC):
 
 def open_integration(profile: ConnectionProfile) -> PlatformAdapter:
     """Create a registered first-party adapter for a profile."""
+    if profile.platform == "aws":
+        from .aws import AWSDiscovery
+
+        return AWSDiscovery.from_profile(profile)
     if profile.platform == "datahub":
         from .datahub import DataHubAdapter
 

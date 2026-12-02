@@ -21,6 +21,8 @@ from . import odpr
 from . import odps
 from . import odpv
 from . import profiles
+from .integrations.aws import AWSDiscovery, AWSDiscoveryError
+from .integrations.catalog import CatalogFacade
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
@@ -277,6 +279,9 @@ from .results import Reference, Resource, ValidationResult
 from .summary import load_summary
 
 __all__ = [
+    "AWSDiscovery",
+    "AWSDiscoveryError",
+    "CatalogFacade",
     "ConfigurationError",
     "ConnectionProfile",
     "CreateResult",

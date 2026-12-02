@@ -22,6 +22,8 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
         }
         for choice in action._get_subactions():
             name = choice.dest
+            if name == "aws":
+                continue
             if name in ("config", "connect"):
                 group = "Start and configure"
             elif name in (
@@ -30,6 +32,7 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
                 "openmetadata",
                 "databricks",
                 "datahub",
+                "catalog",
                 "generate",
                 "product",
             ):
@@ -156,7 +159,7 @@ def show_focused_help(argv):
         (
             "connections",
             "add",
-        ): "Interactively add a named OpenMetadata, Jira Cloud or Databricks Ontos connection.",
+        ): "Interactively add a named platform connection, including AWS, DataHub and Databricks.",
         (
             "connections",
             "list",

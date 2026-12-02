@@ -164,6 +164,16 @@ EXPECTED_TOOLS = {
 
 
 class TestMCPToolDefinitions:
+    def test_aws_discovery_tools_are_read_only(self):
+        from open_data_products.mcp.tools import TOOLS
+
+        tools = {tool["name"]: tool for tool in TOOLS}
+        for name in ("aws_search_products", "aws_get_product"):
+            assert tools[name]["class"] == "safe"
+            assert "connection" in tools[name]["inputSchema"]["properties"]
+        assert "product_id" in tools["aws_get_product"]["inputSchema"]["required"]
+        assert "cursor" in tools["aws_search_products"]["inputSchema"]["properties"]
+
     def test_catalog_tools_expose_separate_read_review_and_write_classes(self):
         from open_data_products.mcp.tools import TOOLS
 
@@ -1036,6 +1046,40 @@ class TestPricing402:
 
 
 class TestCLIManifest:
+    def test_connection_help_shows_local_status_command(self, capsys):
+        from open_data_products.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["connect", "--help"])
+        assert exc.value.code == 0
+        assert "connect status" in capsys.readouterr().out
+
+    def test_top_level_help_guides_users_to_shared_catalog(self, capsys):
+        from open_data_products.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["--help"])
+        assert exc.value.code == 0
+        output = capsys.readouterr().out
+        assert "    catalog " in output
+        assert "    aws " not in output
+        with pytest.raises(SystemExit) as invalid:
+            main(["aws", "--help"])
+        assert invalid.value.code != 0
+
+    def test_common_catalog_discovery_help_is_available(self, capsys):
+        from open_data_products.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["catalog", "--help"])
+        assert exc.value.code == 0
+        output = capsys.readouterr().out
+        assert all(
+            command in output
+            for command in ("list", "search", "get", "revisions", "asset", "schema")
+        )
+        assert "capabilities" not in output
+
     def test_manifest_subcommand(self, capsys):
         from open_data_products.cli import main
 
