@@ -1433,6 +1433,45 @@ def test_openai_chat_generate_reads_chat_completion(monkeypatch):
     )
 
 
+def test_openai_chat_https_uses_verified_certifi_context(monkeypatch):
+    """Test HTTPS chat providers use the SDK's bundled CA certificates."""
+    import ssl
+    import certifi
+    import open_data_products.generation as generation
+
+    create_context = ssl.create_default_context
+    observed = {}
+
+    def capture_context(*args, **kwargs):
+        observed["cafile"] = kwargs.get("cafile")
+        return create_context(*args, **kwargs)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+        def read(self, size=-1):
+            return b'{"choices":[{"message":{"content":"ok"}}]}'
+
+    def fake_urlopen(req, timeout, context=None):
+        assert context is not None
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname
+        assert context.cert_store_stats()["x509_ca"] > 0
+        return FakeResponse()
+
+    monkeypatch.setattr(generation.ssl, "create_default_context", capture_context)
+    monkeypatch.setattr(generation, "_provider_urlopen", fake_urlopen)
+    assert (
+        openai_chat_generate("prompt", "model", base_url="https://example.test/v1")
+        == "ok"
+    )
+    assert observed["cafile"] == certifi.where()
+
+
 def test_openai_generate_reports_transport_reason(monkeypatch):
     """Test OpenAI transport failures include a non-secret diagnostic reason."""
 
