@@ -413,6 +413,7 @@ def test_aws_extra_reads_use_shared_cli(tmp_path, monkeypatch, capsys):
 def test_catalog_aws_commands_obey_activity_log_settings(tmp_path, monkeypatch, capsys):
     from open_data_products.integrations import _catalog_cli
 
+    (tmp_path / "recipes.config.yaml").write_text("recipes: {}\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", raising=False)
     _, adapter = facade("aws")
