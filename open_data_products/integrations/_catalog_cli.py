@@ -43,7 +43,7 @@ def add_catalog_parser(subparsers):
             command.add_argument(
                 "--scope",
                 choices=("inventory", "listings"),
-                help="Required for AWS; distinguishes inventory and published listings",
+                help="AWS: inventory is project products; listings are published products",
             )
             command.add_argument(
                 "--limit", type=int, default=20, help="Maximum results per page (1–50)"

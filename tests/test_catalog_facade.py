@@ -44,6 +44,28 @@ def test_aws_scopes_and_native_identifiers():
     }
 
 
+@pytest.mark.parametrize("as_json", [False, True])
+def test_catalog_surfaces_safe_aws_access_guidance(monkeypatch, capsys, as_json):
+    from open_data_products.integrations import _catalog_cli
+    from open_data_products.integrations.aws import AWSDiscoveryError
+
+    _, adapter = facade("aws")
+    adapter.__enter__ = Mock(return_value=adapter)
+    adapter.__exit__ = Mock(return_value=None)
+    adapter.get_product.side_effect = AWSDiscoveryError(
+        "permission", "Check project membership with your administrator"
+    )
+    monkeypatch.setattr(
+        _catalog_cli, "_select", lambda config, connection: (None, adapter.profile)
+    )
+    monkeypatch.setattr(_catalog_cli, "open_integration", lambda profile: adapter)
+    args = ["catalog", "get", "--id", "product"]
+    assert main(args + (["--json"] if as_json else [])) == 1
+    output = capsys.readouterr()
+    text = json.loads(output.out)["error"] if as_json else output.err
+    assert "project membership" in text and "administrator" in text
+
+
 def test_datahub_pagination_and_get():
     api, adapter = facade("datahub")
     adapter.list_products_page.return_value = {

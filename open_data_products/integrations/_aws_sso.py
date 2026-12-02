@@ -192,7 +192,10 @@ def login(
                     continue
                 raise
         if token is None:
-            raise IntegrationError("AWS sign-in expired before authorization completed")
+            raise IntegrationError(
+                "AWS sign-in expired before authorization completed; "
+                "run 'open-data-products connect CONNECTION' again"
+            )
         now = datetime.now(timezone.utc)
         saved = {
             "startUrl": profile.aws_sso_start_url,
@@ -212,7 +215,23 @@ def login(
         )
     except IntegrationError:
         raise
-    except Exception:
+    except Exception as exc:
+        response = getattr(exc, "response", {})
+        code = (
+            response.get("Error", {}).get("Code", "")
+            if isinstance(response, dict)
+            else ""
+        )
+        if code in ("AccessDeniedException", "access_denied"):
+            raise IntegrationError(
+                "AWS sign-in was denied; check the Identity Center user and "
+                "assignment with your administrator, then try connecting again"
+            ) from None
+        if code in ("ExpiredTokenException", "expired_token"):
+            raise IntegrationError(
+                "AWS sign-in expired; run 'open-data-products connect CONNECTION' again"
+            ) from None
         raise IntegrationError(
-            "AWS sign-in failed; check Identity Center settings and try again"
+            "AWS sign-in failed; check the Identity Center start URL, region, "
+            "account and role in your connection, then try again"
         ) from None

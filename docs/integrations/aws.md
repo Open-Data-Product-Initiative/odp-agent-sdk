@@ -45,6 +45,35 @@ open-data-products catalog schema --database DATABASE --table TABLE --json
 
 `connect` checks the AWS identity and domain, reports the caller account and region when available, and selects the connection for the workspace. `--config` selects another connection file and `--connection` selects a different named connection. Inventory and published listings are distinct; `--scope` is required for AWS list and search. Configure the owning `project` on the connection to list or search its inventory; the result is limited to that project and the caller's access. Product retrieval and published-listing search do not require this setting. A listing's `id` is its product ID when available; its `listing_id` identifies the published entry. The product summary reports linked asset references, glossary terms and metadata forms when AWS supplies them. Product and asset `--revision` are optional. `catalog schema` accepts `--catalog-id` when a Glue catalog must be selected. Revision, asset and schema inspection currently support AWS only and report unsupported connections explicitly.
 
+## Resolve connection and discovery problems
+
+Use `open-data-products connect status` to see the selected workspace connection.
+To inspect or change a named connection, use `open-data-products config connections
+list` or `open-data-products config connections edit --name CONNECTION`. These
+configuration commands use the workspace's `connections.yaml`. For another file,
+edit that file and pass `--config` to `connect` or the catalog command.
+
+| What you see | What to check |
+| --- | --- |
+| Sign-in expired or credentials need renewal | For IAM Identity Center, run `open-data-products connect CONNECTION` in an interactive terminal and complete the browser authorization. For a workload identity, renew its credential provider instead. |
+| Identity Center sign-in is denied or the password reset does not work | Check the Identity Center start URL, region, account and role in the connection, and ask your administrator to check the user and assignment. The Identity Center user may differ from the AWS account root user. Use the account's own recovery process; the SDK does not set your password. |
+| AWS permissions error on a product, revision, inventory or asset | Ask the administrator to check both IAM permissions and project membership for the identity used by the SDK. A successful `connect` checks identity and domain access; it does not prove access to every project or product. Project membership can grant access to project data or compute, so review its effects before changing it. |
+| AWS permissions error on published listings | Ask the administrator to check the caller's domain catalog access and AWS permissions. Listing visibility and project inventory are different. |
+| AWS permissions error on a schema | Ask the administrator to check the caller's Glue permissions and access to the table in the specified account, region and catalog. |
+| Inventory needs a project ID | Edit the named connection and set its owning DataZone project ID. Use `--scope inventory` for that project's products or `--scope listings` for published products. |
+| No products, or a resource is not found | Check the selected account, region, domain, project, ID and access. A published listing ID differs from the product ID used by `catalog get`. Empty or missing results are not proof that the resource does not exist. |
+| Throttling or a network error | Retry after a pause; if it persists, check connectivity or ask the administrator to review service quotas. |
+| Unsupported AWS operation or model | Check that the SDK and its `aws` extra are installed and up to date. Some AWS environments and dependency versions may expose different API capabilities. |
+
+During environment setup, an administrator may need to connect a domain to the
+appropriate Identity Center instance and assign users before portal sign-in works.
+Our tests found that project membership options vary by domain type: a V2 domain
+rejected catalog viewer and accepted contributor, while the standalone V1 domain
+accepted viewer through an IAM user profile. Do not grant contributor solely to
+clear an error without reviewing its wider effects. AWS also rejected publication
+of an empty test product until it linked an asset. Publication and access changes
+are administrator decisions; the read-only SDK does not perform them.
+
 List and search return one bounded page; use `--limit` and the returned `--cursor` to continue. Revision listing also returns a cursor. Even a complete traversal is limited by caller visibility, search semantics and concurrent changes; absence is not evidence of nonexistence. Asset inspection may return metadata forms; Glue schema inspection returns column and partition metadata, not data rows. A failed separate asset lookup does not discard the product already retrieved.
 
 Python users can use the same configuration surface:

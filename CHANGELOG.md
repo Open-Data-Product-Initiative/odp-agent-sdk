@@ -6,6 +6,9 @@
   catalog commands, Python and MCP. Support IAM Identity Center sign-in,
   inventory and listing search, product revisions, assets and Glue schemas.
   AWS writes and ODPS mapping are not included.
+- Explain recovery for AWS sign-in, project and catalog access, missing
+  resources, Glue permissions and temporary service failures without exposing
+  AWS error details.
 
 - Harden MCP JSON-RPC handling, validate tool arguments and add a server-enforced
   read-only mode. Offer MCP 2026-07-28 support through an optional Python 3.11+

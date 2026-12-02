@@ -28,7 +28,14 @@ def add_guided_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Select a platform connection for this workspace",
         description="Check and select a named platform connection for this workspace.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Examples:\n  open-data-products connect status\n  open-data-products connect openmetadata --config connections.yaml\n  open-data-products connect aws --config connections.yaml",
+        epilog=(
+            "Examples:\n  open-data-products connect status\n"
+            "  open-data-products connect openmetadata --config connections.yaml\n"
+            "  open-data-products connect aws --config connections.yaml\n\n"
+            "AWS Identity Center sign-in may open a browser. A successful connection "
+            "checks the caller and domain; project or catalog reads can still require "
+            "additional access."
+        ),
     )
     connect.add_argument("connection", nargs="?", help="Connection profile name")
     connect.add_argument("--config", help="Connection configuration YAML")

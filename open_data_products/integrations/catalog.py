@@ -24,7 +24,10 @@ class CatalogFacade:
     def _scope(self, scope: Optional[str]) -> None:
         if self.platform == "aws":
             if scope not in ("inventory", "listings"):
-                raise IntegrationError("AWS requires scope inventory or listings")
+                raise IntegrationError(
+                    "AWS requires scope inventory or listings; use --scope inventory "
+                    "for project products or --scope listings for published products"
+                )
         elif scope is not None:
             raise IntegrationError("Scope is not supported for this connection")
 

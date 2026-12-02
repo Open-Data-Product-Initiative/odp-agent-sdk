@@ -205,6 +205,105 @@ def test_errors_are_classified_without_remote_details(code, category):
     assert e.value.category == category and "sensitive" not in str(e.value)
 
 
+@pytest.mark.parametrize(
+    "operation,expected",
+    [
+        ("get_data_product", "project membership"),
+        ("search", "project membership"),
+        ("get_asset", "project membership"),
+        ("search_listings", "catalog access"),
+        ("get_domain", "domain access"),
+        ("get_table", "Glue table access"),
+    ],
+)
+def test_denied_reads_offer_operation_specific_guidance(operation, expected):
+    class Denied(Exception):
+        response = {"Error": {"Code": "AccessDeniedException", "Message": "SECRET"}}
+
+    client = Mock()
+    getattr(client, operation).side_effect = Denied("SECRET")
+    service = AWSDiscovery(session=Session({"datazone": client}))
+    with pytest.raises(AWSDiscoveryError) as error:
+        service._call(client, operation)
+    message = str(error.value)
+    assert error.value.category == "permission"
+    assert expected in message and "administrator" in message
+    assert "SECRET" not in message
+
+
+def test_missing_product_guidance_does_not_claim_absence():
+    class Missing(Exception):
+        response = {"Error": {"Code": "ResourceNotFoundException"}}
+
+    client = Mock()
+    client.get_data_product.side_effect = Missing("PRIVATE-ID")
+    service = AWSDiscovery(session=Session({"datazone": client}))
+    with pytest.raises(AWSDiscoveryError) as error:
+        service.get_product(domain="d", product_id="PRIVATE-ID")
+    assert "region" in str(error.value) and "access" in str(error.value)
+    assert "PRIVATE-ID" not in str(error.value)
+
+
+def test_expired_credentials_mention_sso_and_workload_credentials():
+    class Expired(Exception):
+        response = {"Error": {"Code": "ExpiredTokenException"}}
+
+    client = Mock()
+    client.get_data_product.side_effect = Expired("SECRET")
+    service = AWSDiscovery(session=Session({"datazone": client}))
+    with pytest.raises(AWSDiscoveryError) as error:
+        service.get_product(domain="d", product_id="p")
+    message = str(error.value)
+    assert "connect" in message and "credential provider" in message
+    assert "SECRET" not in message
+
+
+def test_mcp_permission_failure_keeps_safe_recovery_guidance(monkeypatch):
+    class Denied(Exception):
+        response = {"Error": {"Code": "AccessDeniedException", "Message": "SECRET"}}
+
+    client = Mock()
+    client.get_data_product.side_effect = Denied("SECRET")
+    service = AWSDiscovery(session=Session({"datazone": client}))
+    service.domain = "dzd-test"
+    monkeypatch.setattr(AWSDiscovery, "from_connection", Mock(return_value=service))
+    result = handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "aws_get_product",
+                "arguments": {"config": "connections.yaml", "product_id": "p"},
+            },
+        },
+        read_only=True,
+    )["result"]
+    message = json.loads(result["content"][0]["text"])["message"]
+    assert result["isError"]
+    assert "project membership" in message and "administrator" in message
+    assert "SECRET" not in message
+
+
+@pytest.mark.parametrize(
+    "name,category,hint",
+    [
+        ("NoCredentialsError", "configuration", "configure AWS credentials"),
+        ("ProfileNotFound", "configuration", "profile"),
+        ("NoRegionError", "configuration", "region"),
+        ("EndpointConnectionError", "network", "network"),
+        ("UnknownOperationError", "unsupported", "dependency"),
+    ],
+)
+def test_local_aws_failures_offer_safe_recovery(name, category, hint):
+    from open_data_products.integrations.aws import _error
+
+    exc = type(name, (Exception,), {})("SECRET")
+    error = _error(exc)
+    assert error.category == category
+    assert hint in str(error) and "SECRET" not in str(error)
+
+
 def test_diagnose(connection):
     dz = Mock()
     dz.get_domain.return_value = {"status": "AVAILABLE"}

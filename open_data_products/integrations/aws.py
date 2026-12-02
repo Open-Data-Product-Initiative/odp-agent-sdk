@@ -19,7 +19,7 @@ class AWSDiscoveryError(IntegrationError):
         self.category = category
 
 
-def _error(exc: Exception) -> AWSDiscoveryError:
+def _error(exc: Exception, operation: Optional[str] = None) -> AWSDiscoveryError:
     name = type(exc).__name__
     response = getattr(exc, "response", {})
     code = (
@@ -82,8 +82,54 @@ def _error(exc: Exception) -> AWSDiscoveryError:
     else:
         category = "aws_error"
     message = "AWS discovery failed ({})".format(category)
-    if category == "credentials":
-        message += "; run 'open-data-products connect CONNECTION' interactively"
+    if category == "permission":
+        if operation in (
+            "get_data_product",
+            "list_data_product_revisions",
+            "search",
+            "get_asset",
+        ):
+            advice = (
+                "check project membership and AWS permissions with your administrator"
+            )
+        elif operation == "search_listings":
+            advice = "check catalog access and AWS permissions with your administrator"
+        elif operation == "get_domain":
+            advice = "check domain access and AWS permissions with your administrator"
+        elif operation == "get_table":
+            advice = (
+                "check Glue table access and AWS permissions with your administrator"
+            )
+        else:
+            advice = "check the selected identity and AWS permissions with your administrator"
+        message += "; " + advice
+    elif category == "credentials":
+        message += (
+            "; for Identity Center, run 'open-data-products connect CONNECTION' "
+            "interactively; otherwise renew the credential provider"
+        )
+    elif category == "configuration":
+        if name in ("NoCredentialsError", "PartialCredentialsError"):
+            message += "; configure AWS credentials or an Identity Center connection"
+        elif name == "ProfileNotFound":
+            message += "; check the profile in the selected connection"
+        elif name == "NoRegionError":
+            message += "; set the AWS region in the connection"
+        else:
+            message += "; check the connection settings and request parameters"
+    elif category == "not_found":
+        message += (
+            "; check the ID, account, region and domain or catalog; "
+            "also check access with your administrator"
+        )
+    elif category == "throttling":
+        message += (
+            "; wait and retry, or ask your administrator to review service quotas"
+        )
+    elif category == "network":
+        message += "; check network access to AWS and retry"
+    elif category == "unsupported":
+        message += "; check the installed AWS dependency and SDK versions"
     return AWSDiscoveryError(category, message)
 
 
@@ -227,7 +273,7 @@ class AWSDiscovery(PlatformAdapter):
         try:
             response = getattr(client, operation)(**kwargs)
         except Exception as exc:
-            raise _error(exc) from None
+            raise _error(exc, operation) from None
         if not isinstance(response, dict):
             raise AWSDiscoveryError(
                 "unsupported", "AWS returned an unexpected response"
@@ -286,7 +332,9 @@ class AWSDiscovery(PlatformAdapter):
             if not project:
                 raise AWSDiscoveryError(
                     "configuration",
-                    "AWS inventory search requires a project ID in the connection",
+                    "AWS inventory search requires a project ID in the connection; "
+                    "edit the selected connection configuration (for connections.yaml, "
+                    "use 'open-data-products config connections edit --name CONNECTION')",
                 )
             params["owningProjectIdentifier"] = project
         if query is not None:

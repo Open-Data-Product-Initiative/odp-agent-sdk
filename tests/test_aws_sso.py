@@ -139,6 +139,28 @@ def test_login_pending_and_expired_never_exposes_secrets(profile):
     assert "private-token" not in str(error.value) and cache == {}
 
 
+@pytest.mark.parametrize(
+    "code,hint",
+    [
+        ("AccessDeniedException", "assignment"),
+        ("ExpiredTokenException", "connect CONNECTION"),
+        ("OtherError", "start URL"),
+    ],
+)
+def test_login_failures_suggest_recovery_without_secret(profile, code, hint):
+    pytest.importorskip("boto3")
+
+    class Denied(Exception):
+        response = {"Error": {"Code": code, "Message": "SECRET"}}
+
+    client = Mock()
+    client.register_client.side_effect = Denied("SECRET")
+    with pytest.raises(IntegrationError) as error:
+        login(profile, client=client, cache={})
+    assert hint in str(error.value)
+    assert "SECRET" not in str(error.value)
+
+
 def test_invalid_sso_configuration_rejected(tmp_path):
     path = tmp_path / "connections.yaml"
     for sso in (
