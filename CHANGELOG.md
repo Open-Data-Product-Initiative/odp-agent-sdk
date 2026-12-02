@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add read-only AWS product-to-ODPS draft and comparison with explicit language,
+  mapping provenance, validation findings and unmapped-field reporting.
 - Add optional read-only AWS DataZone discovery through shared connection and
   catalog commands, Python and MCP. Support IAM Identity Center sign-in,
   inventory and listing search, product revisions, assets and Glue schemas.

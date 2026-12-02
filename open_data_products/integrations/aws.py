@@ -206,6 +206,8 @@ class AWSDiscovery(PlatformAdapter):
                 "list_revisions",
                 "get_asset",
                 "get_glue_table",
+                "draft_product",
+                "compare_product",
             ],
             "writes": False,
         }
@@ -409,6 +411,22 @@ class AWSDiscovery(PlatformAdapter):
         product = self._call(self._client("datazone"), "get_data_product", **params)
         product.pop("ResponseMetadata", None)
         return {"region": self.region, "domain": domain, "product": product}
+
+    def draft_product(self, *, product_id: str, language: str, revision=None):
+        """Create an evidence-based partial ODPS draft without writing to AWS."""
+        from ._aws_mapping import draft_product
+
+        return draft_product(
+            self, product_id=product_id, language=language, revision=revision
+        )
+
+    def compare_product(self, source, *, product_id: str, language: str, revision=None):
+        """Compare an ODPS source with AWS product metadata without writing."""
+        from ._aws_mapping import compare_product
+
+        return compare_product(
+            self, source, product_id=product_id, language=language, revision=revision
+        )
 
     def list_revisions(
         self,
