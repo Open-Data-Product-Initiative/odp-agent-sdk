@@ -9,6 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  test-modern-mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Verify modern MCP transport
+        run: |
+          python -m pip install -e '.[dev,aws,mcp]'
+          python -c 'from importlib.metadata import version; assert int(version("mcp").split(".")[0]) == 2'
+          python -m pytest -q tests/test_mcp_protocol_security.py
+
   test-python38:
     runs-on: ubuntu-22.04
     steps:
@@ -19,8 +32,10 @@ jobs:
       - name: Install and test on Python 3.8
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,databricks]' 'databricks-sdk==0.60.0'
+          python -m pip install -e '.[dev,databricks,aws]' 'databricks-sdk==0.60.0'
           python -m pytest -q
+          python -m pip install 'boto3==1.35.99'
+          python -m pytest -q tests/test_aws.py tests/test_aws_sso.py tests/test_catalog_facade.py
           python -m pip install 'setuptools==75.3.0' wheel
           python -m build --no-isolation --wheel --outdir /tmp/odps-python38-wheel
           python - <<'PY'
@@ -45,7 +60,7 @@ jobs:
       - name: Install and test the SDK with the Databricks extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,databricks]'
+          python -m pip install -e '.[dev,databricks,aws]'
           python -m pytest -q
 
   test-and-package:
@@ -58,7 +73,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install test and packaging dependencies
-        run: python -m pip install --upgrade pip ".[dev]"
+        run: python -m pip install --upgrade pip ".[dev,aws]"
 
       - name: Set up Node for OpenSpec CLI
         uses: actions/setup-node@v4
@@ -239,10 +254,47 @@ jobs:
             --data "${DPROD_EXPORT}"
 
       - name: Run the test suite
-        run: pytest -q --cov=open_data_products --cov-branch --cov-report=term --cov-report=xml:coverage.xml
+        run: pytest -q --cov=open_data_products --cov-branch --cov-report=term --cov-report=xml:coverage.xml --cov-report=json:coverage.json
+
+      - name: Enforce AWS and catalog coverage
+        run: |
+          python - <<'PY'
+          import json
+
+          report = json.load(open("coverage.json", encoding="utf-8"))
+          groups = {
+              "AWS": (
+                  "open_data_products/integrations/aws.py",
+                  "open_data_products/integrations/_aws_sso.py",
+                  "open_data_products/mcp/_aws.py",
+              ),
+              "Catalog": (
+                  "open_data_products/integrations/catalog.py",
+                  "open_data_products/integrations/_catalog_cli.py",
+              ),
+          }
+          for label, paths in groups.items():
+              entries = [report["files"][path]["summary"] for path in paths]
+              covered = sum(entry["covered_lines"] for entry in entries)
+              total = sum(entry["num_statements"] for entry in entries)
+              if not total:
+                  raise SystemExit(f"{label} coverage contains no statements")
+              print(f"{label} lines covered: {covered}/{total} ({covered / total * 100:.4f}%)")
+              if covered * 100 <= total * 80:
+                  raise SystemExit(f"{label} line coverage must be greater than 80%")
+              branches = sum(entry["num_branches"] for entry in entries)
+              covered_branches = sum(entry["covered_branches"] for entry in entries)
+              if not branches:
+                  raise SystemExit(f"{label} coverage contains no branches")
+              print(f"{label} branches covered: {covered_branches}/{branches} ({covered_branches / branches * 100:.4f}%)")
+              if covered_branches * 100 <= branches * 80:
+                  raise SystemExit(f"{label} branch coverage must be greater than 80%")
+          PY
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:
           name: python-coverage
-          path: coverage.xml
+          path: |
+            coverage.xml
+            coverage.json

@@ -28,6 +28,8 @@ from .integrations.jira import (
     JiraUnknownOutcome,
     load_jira_connection,
 )
+from .integrations.aws import AWSDiscovery, AWSDiscoveryError
+from .integrations.catalog import CatalogFacade
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
@@ -287,6 +289,9 @@ from .results import Reference, Resource, ValidationResult
 from .summary import load_summary
 
 __all__ = [
+    "AWSDiscovery",
+    "AWSDiscoveryError",
+    "CatalogFacade",
     "ConfigurationError",
     "ConnectionProfile",
     "CreateResult",

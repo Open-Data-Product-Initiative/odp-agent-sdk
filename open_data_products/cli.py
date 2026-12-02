@@ -1935,6 +1935,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._ontos_cli import add_ontos_parser
 
     add_ontos_parser(subparsers)
+    from .integrations._catalog_cli import add_catalog_parser
+
+    add_catalog_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -2003,6 +2006,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             "openmetadata",
             "databricks",
             "jira",
+        ) and not (
+            args.command == "connect"
+            and args.connection == "status"
+            and not args.config
         ):
             from ._guided_handoff import _load_env_file
 
@@ -2170,6 +2177,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_integrations(args)
+            )
+        if args.command == "catalog":
+            from .integrations._catalog_cli import handle_catalog
+
+            return _finalize_activity(
+                args, activity_context, activity_start_time, handle_catalog(args)
             )
         if args.command == "databricks":
             from .integrations._ontos_cli import handle_ontos

@@ -5,6 +5,7 @@ import shutil
 import sys
 
 _EXTENSIONS = (
+    ("aws", "AWS DataZone discovery", "boto3"),
     ("databricks", "Databricks Ontos authentication", "databricks-sdk"),
     ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),
     ("contracts", "Data Contract CLI validation and export", "datacontract-cli"),

@@ -393,6 +393,7 @@ def _print_setup_overview(title="Current settings (local checks only):"):
         ("openmetadata", "OpenMetadata"),
         ("jira_cloud", "Jira"),
         ("databricks", "Databricks Ontos"),
+        ("aws", "AWS"),
     ):
         connections = [
             item for item in status["connections"] if item.get("platform") == platform
@@ -502,18 +503,24 @@ def run_setup(
     if llm_only or llm_edit_name:
         choice = "1"
     elif connection_action == "add":
-        print("Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos")
+        print(
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS"
+        )
         selected = _prompt("Selection")
+        if selected == "4":
+            return _setup_aws_connection()
         if selected == "3":
             return _setup_ontos_connection()
         if selected not in ("1", "2"):
-            raise ValueError("Choose 1, 2 or 3")
+            raise ValueError("Choose 1, 2, 3 or 4")
         choice = "2" if selected == "1" else "3"
     elif connection_action == "edit":
         root = _mapping(_read(Path("connections.yaml")), "connection configuration")
         entries = root.get("connections")
         entry = entries.get(connection_name) if isinstance(entries, dict) else None
         platform = entry.get("platform") if isinstance(entry, dict) else None
+        if platform == "aws":
+            return _setup_aws_connection(connection_name)
         if platform == "databricks" and entry.get("service") == "ontos":
             return _setup_ontos_connection(connection_name)
         if platform not in ("openmetadata", "jira_cloud"):
@@ -1172,6 +1179,34 @@ def config_status(*, test=False, llm_test=False):
                                         else None
                                     ),
                                 )
+                    elif platform == "aws":
+                        profile = _resolve_discovery_profile(str(path), name)
+                        item["mode"] = "read-only"
+                        item["credential"] = "AWS credential chain (not checked)"
+                        item["region"] = profile.aws_region
+                        item["domain"] = profile.aws_domain
+                        if profile.aws_project:
+                            item["project"] = profile.aws_project
+                        extension = next(
+                            e for e in result["extensions"] if e["name"] == "aws"
+                        )
+                        item["dependency"] = extension["status"]
+                        if extension["status"] == "not detected":
+                            result["next_steps"].append(
+                                {
+                                    "scope": name,
+                                    "reason": "AWS SDK dependency not detected",
+                                    "command": extension["install"],
+                                }
+                            )
+                        if test:
+                            try:
+                                with open_integration(profile) as adapter:
+                                    adapter.check_connection()
+                                item["connectivity"] = "passed"
+                            except Exception as exc:
+                                item["connectivity"] = _test_failure(exc)
+                                _record_test_failure(result, name, item["connectivity"])
                     elif platform == "databricks":
                         profile = _resolve_discovery_profile(str(path), name)
                         item["endpoint_origin"] = _origin(profile.base_url)
@@ -1459,6 +1494,81 @@ def run_connections_add():
     return run_setup(connection_action="add")
 
 
+def _setup_aws_connection(connection_name=None):
+    """Review and save an AWS credential-chain connection."""
+    from .integrations.config import load_integration_config
+
+    path = Path("connections.yaml")
+    previous = _read(path)
+    root = _mapping(previous, "connection configuration") or {
+        "version": 1,
+        "connections": {},
+    }
+    if root.get("version") != 1 or not isinstance(root.get("connections"), dict):
+        raise ValueError("Invalid connection configuration")
+    name = connection_name or _prompt("Connection name", "aws")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or (
+        not connection_name and name in root["connections"]
+    ):
+        raise ValueError("Invalid or already configured connection name")
+    existing = root["connections"].get(name, {})
+    region = _prompt("AWS region", existing.get("region"))
+    domain = _prompt("DataZone domain ID", existing.get("domain"))
+    profile = {"platform": "aws", "region": region, "domain": domain, "read_only": True}
+    project = input(
+        "DataZone project ID for inventory (optional) [{}]: ".format(
+            existing.get("project", "")
+        )
+    ).strip() or existing.get("project")
+    if project:
+        profile["project"] = project
+    method = _prompt(
+        "AWS sign-in: 1) existing credentials or profile  2) IAM Identity Center",
+        "2" if existing.get("sso") else "1",
+    )
+    if method == "1":
+        aws_profile = input(
+            "AWS profile (blank to keep, '-' for default credential chain) [{}]: ".format(
+                existing.get("profile", "")
+            )
+        ).strip() or existing.get("profile")
+        if aws_profile and aws_profile != "-":
+            profile["profile"] = aws_profile
+    elif method == "2":
+        sso = existing.get("sso", {})
+        profile["sso"] = {
+            "start_url": _prompt("IAM Identity Center start URL", sso.get("start_url")),
+            "region": _prompt(
+                "IAM Identity Center region", sso.get("region") or region
+            ),
+            "account_id": _prompt("AWS account ID", sso.get("account_id")),
+            "role_name": _prompt("IAM Identity Center role name", sso.get("role_name")),
+        }
+    else:
+        raise ValueError("Choose 1 or 2")
+    with tempfile.TemporaryDirectory(prefix="odp-aws-config-") as directory:
+        candidate = Path(directory) / "connections.yaml"
+        candidate.write_text(
+            yaml.safe_dump({"version": 1, "connections": {name: profile}}),
+            encoding="utf-8",
+        )
+        load_integration_config(candidate)
+    root["connections"][name] = profile
+    root.setdefault("default_connection", name)
+    print(
+        "AWS connection: " + name + "; mode: read-only; credentials use the AWS chain."
+    )
+    print(
+        "YAML comments and formatting may change; no credential is stored in this file."
+    )
+    if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("No files changed.")
+        return 0
+    _write(path, yaml.safe_dump(root, sort_keys=False).encode(), previous)
+    print("Saved. Run open-data-products connect " + name)
+    return 0
+
+
 def _setup_ontos_connection(connection_name=None):
     """Add an Ontos connection with browser-based Databricks login."""
     from .integrations.config import load_integration_config
@@ -1562,7 +1672,7 @@ def run_connections_list(*, as_json=False):
             {
                 "name": name,
                 "platform": platform,
-                "supported": platform in ("openmetadata", "jira_cloud")
+                "supported": platform in ("openmetadata", "jira_cloud", "aws")
                 or (platform == "databricks" and entry.get("service") == "ontos"),
                 "mode": (
                     ("read-only" if mode else "read-write")
