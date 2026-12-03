@@ -72,6 +72,13 @@ supports product discovery, ODPS export, reviewed creation and updates, domain
 management, and contract attachment. It was tested against one OpenMetadata
 2.1.0 deployment. Other versions and their export behavior require verification.
 
+The preview [AWS integration](docs/integrations/aws.md) offers read-only
+DataZone discovery through named connections. Live verification covers specific
+domain configurations and synthetic resources; see the linked evidence.
+
+The [common catalog interface](docs/integrations/catalog.md) provides consistent
+read-only discovery commands across supported catalog connections.
+
 The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
 supports reviewed native product operations using the optional
 `open-data-products[databricks]` dependency.

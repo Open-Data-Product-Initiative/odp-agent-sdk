@@ -25,6 +25,7 @@ def test_cli_writes_workspace_activity_log_by_default(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", raising=False)
+    (tmp_path / "recipes.config.yaml").write_text("recipes: {}\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     assert main(["validate", str(ODPS_PRODUCT), "--json"]) == 0
@@ -94,6 +95,7 @@ def test_cli_parse_failure_is_logged(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", raising=False)
+    (tmp_path / "recipes.config.yaml").write_text("recipes: {}\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit) as exc_info:

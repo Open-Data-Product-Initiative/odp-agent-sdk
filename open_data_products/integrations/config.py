@@ -66,6 +66,15 @@ class ConnectionProfile:
     keychain_account: Optional[str] = None
     workspace_url: Optional[str] = None
     databricks_auth: Optional[str] = None
+    databricks_service: Optional[str] = None
+    aws_region: Optional[str] = None
+    aws_profile: Optional[str] = None
+    aws_domain: Optional[str] = None
+    aws_project: Optional[str] = None
+    aws_sso_start_url: Optional[str] = None
+    aws_sso_region: Optional[str] = None
+    aws_sso_account_id: Optional[str] = None
+    aws_sso_role_name: Optional[str] = None
 
     def token(self) -> str:
         """Resolve the bearer token only when making a request."""
@@ -157,6 +166,90 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         if isinstance(raw, dict) and raw.get("platform") == "jira_cloud":
             # Jira has its own connection type and loader.
             continue
+        if isinstance(raw, dict) and raw.get("platform") == "aws":
+            raw = _object(
+                raw,
+                {
+                    "platform",
+                    "region",
+                    "profile",
+                    "domain",
+                    "project",
+                    "read_only",
+                    "sso",
+                },
+                "connection",
+            )
+            if not _boolean(raw.get("read_only", True), "read_only"):
+                raise ConfigurationError("AWS discovery connections must be read-only")
+            for key in ("region", "domain"):
+                if not isinstance(raw.get(key), str) or not re.fullmatch(
+                    r"[A-Za-z0-9_-]{1,128}", raw[key]
+                ):
+                    raise ConfigurationError("AWS connection requires a valid " + key)
+            aws_profile = raw.get("profile")
+            project = raw.get("project")
+            if project is not None and (
+                not isinstance(project, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project)
+            ):
+                raise ConfigurationError("Invalid AWS project ID")
+            if aws_profile is not None and (
+                not isinstance(aws_profile, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,128}", aws_profile)
+            ):
+                raise ConfigurationError("Invalid AWS profile name")
+            sso = raw.get("sso")
+            if sso is not None:
+                if aws_profile:
+                    raise ConfigurationError(
+                        "Choose an AWS profile or SSO settings, not both"
+                    )
+                sso = _object(
+                    sso,
+                    {"start_url", "region", "account_id", "role_name"},
+                    "AWS SSO settings",
+                )
+                url = sso.get("start_url")
+                try:
+                    parts = urlsplit(url) if isinstance(url, str) else None
+                except ValueError:
+                    parts = None
+                if (
+                    not parts
+                    or parts.scheme != "https"
+                    or not parts.hostname
+                    or parts.username
+                    or parts.password
+                    or parts.query
+                    or parts.fragment
+                    or any(c.isspace() or ord(c) < 32 for c in url)
+                ):
+                    raise ConfigurationError("Invalid IAM Identity Center start URL")
+                for key, pattern in (
+                    ("region", r"[A-Za-z0-9_-]{1,128}"),
+                    ("account_id", r"[0-9]{12}"),
+                    ("role_name", r"[A-Za-z0-9_+=,.@-]{1,128}"),
+                ):
+                    if not isinstance(sso.get(key), str) or not re.fullmatch(
+                        pattern, sso[key]
+                    ):
+                        raise ConfigurationError("Invalid AWS SSO " + key)
+            profiles[name] = ConnectionProfile(
+                name,
+                "aws",
+                "",
+                "",
+                aws_region=raw["region"],
+                aws_profile=aws_profile,
+                aws_domain=raw["domain"],
+                aws_project=project,
+                aws_sso_start_url=sso.get("start_url") if sso else None,
+                aws_sso_region=sso.get("region") if sso else None,
+                aws_sso_account_id=sso.get("account_id") if sso else None,
+                aws_sso_role_name=sso.get("role_name") if sso else None,
+            )
+            continue
         if isinstance(raw, dict) and raw.get("platform") == "databricks":
             raw = _object(
                 raw,
@@ -207,6 +300,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 read_only=_boolean(raw.get("read_only", True), "read_only"),
                 workspace_url=urls[1],
                 databricks_auth=auth_type,
+                databricks_service="ontos",
             )
             continue
         raw = _object(
