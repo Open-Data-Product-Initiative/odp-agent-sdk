@@ -19,7 +19,7 @@ class CatalogFacade:
             raise IntegrationError(
                 "This Databricks service does not support product catalog reads"
             )
-        if self.platform not in ("aws", "openmetadata", "databricks"):
+        if self.platform not in ("aws", "openmetadata", "databricks", "datahub"):
             raise IntegrationError(
                 "This connection does not support product catalog reads"
             )
@@ -64,6 +64,16 @@ class CatalogFacade:
             source = result["items"]
             next_cursor = result["next_cursor"]
             complete = result["complete"]
+        elif self.platform == "datahub":
+            if query is None:
+                result = self.adapter.list_products_page(limit=limit, cursor=cursor)
+            else:
+                result = self.adapter.search_products_page(
+                    query, limit=limit, cursor=cursor
+                )
+            source = result["products"]
+            next_cursor = result["next_cursor"]
+            complete = next_cursor is None
         elif self.platform == "openmetadata":
             if query is not None:
                 if cursor is not None and (
@@ -161,6 +171,20 @@ class CatalogFacade:
             data = self.adapter.get_product(product_id)
             if self.platform == "openmetadata":
                 data = data.data
+            elif self.platform == "datahub":
+                data = data.data
+                if not isinstance(data, dict) or not isinstance(
+                    data.get("aspects"), dict
+                ):
+                    raise IntegrationError("Platform returned an invalid product")
+                properties = data["aspects"].get("dataProductProperties")
+                if not isinstance(properties, dict) or not isinstance(
+                    properties.get("value"), dict
+                ):
+                    raise IntegrationError(
+                        "Platform returned invalid product properties"
+                    )
+                data = properties["value"]
         if not isinstance(data, dict):
             raise IntegrationError("Platform returned an invalid product")
         details = data
@@ -266,6 +290,12 @@ class CatalogFacade:
             if domain is not None or language not in (None, "en"):
                 raise IntegrationError(
                     "Ontos comparison supports English and no domain option"
+                )
+            return self.adapter.compare_product(source, product_id=product_id)
+        if self.platform == "datahub":
+            if domain is not None or language is not None:
+                raise IntegrationError(
+                    "DataHub comparison does not use domain or language"
                 )
             return self.adapter.compare_product(source, product_id=product_id)
         if not domain:

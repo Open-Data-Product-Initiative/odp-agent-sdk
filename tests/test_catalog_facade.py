@@ -21,6 +21,59 @@ def facade(platform, service=None):
     return CatalogFacade(adapter), adapter
 
 
+def test_datahub_shared_catalog_paging_and_product():
+    api, adapter = facade("datahub")
+    adapter.list_products_page.return_value = {
+        "products": [{"id": "urn:li:dataProduct:x", "name": "Example"}],
+        "next_cursor": "next",
+    }
+    page = api.products(limit=10)
+    assert page["items"] == [{"id": "urn:li:dataProduct:x", "name": "Example"}]
+    assert page["next_cursor"] == "next" and page["complete"] is False
+    adapter.search_products_page.return_value = {"products": [], "next_cursor": None}
+    assert api.products(query="abc", cursor="next")["complete"] is True
+    adapter.search_products_page.assert_called_once_with("abc", limit=20, cursor="next")
+    adapter.get_product.return_value = SimpleNamespace(
+        data={
+            "aspects": {
+                "dataProductProperties": {
+                    "value": {"name": "Example", "description": "Details"}
+                }
+            }
+        }
+    )
+    assert api.get("urn:li:dataProduct:x")["product"]["description"] == "Details"
+    adapter.get_product.return_value = SimpleNamespace(data={"aspects": []})
+    with pytest.raises(IntegrationError, match="invalid product"):
+        api.get("urn:li:dataProduct:x")
+
+
+def test_datahub_shared_comparison_rejects_platform_specific_options():
+    api, adapter = facade("datahub")
+    adapter.compare_product.return_value = {"status": "matches"}
+    assert api.compare("urn:li:dataProduct:x", "document")["status"] == "matches"
+    with pytest.raises(IntegrationError, match="DataHub"):
+        api.compare("urn:li:dataProduct:x", "document", domain="other")
+
+
+def test_datahub_shared_catalog_cli_uses_selected_connection(monkeypatch, capsys):
+    from open_data_products.integrations import _catalog_cli
+
+    api, adapter = facade("datahub")
+    adapter.__enter__ = Mock(return_value=adapter)
+    adapter.__exit__ = Mock(return_value=None)
+    adapter.list_products_page.return_value = {
+        "products": [{"id": "urn:li:dataProduct:x", "name": "Example"}],
+        "next_cursor": None,
+    }
+    monkeypatch.setattr(
+        _catalog_cli, "_select", lambda config, connection: (None, api.profile)
+    )
+    monkeypatch.setattr(_catalog_cli, "open_integration", lambda profile: adapter)
+    assert main(["catalog", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["items"][0]["name"] == "Example"
+
+
 def test_aws_scopes_and_native_identifiers():
     api, adapter = facade("aws")
     with pytest.raises(IntegrationError, match="requires scope"):

@@ -30,6 +30,7 @@ This folder is organized by audience and purpose.
 - [OpenMetadata integration](integrations/openmetadata.md): connection setup, guided product workflows, source comparison, and contract limitations.
 - [AWS integration](integrations/aws.md): preview read-only DataZone discovery and its live verification limits.
 - [Common catalog discovery](integrations/catalog.md): consistent read-only CLI and Python operations across supported adapters.
+- [DataHub integration](integrations/datahub.md): catalog discovery, reviewed product changes, and ODCS ingestion.
 - [DCAT Catalog Intelligence](user/dcat-catalog-intelligence.md): RDF catalog inspection and selected DCAT-to-ODPS drafts.
 - [DPROD interoperability](user/dprod-interoperability.md): pinned OMG Beta 2 RDF validation and ODPS conversion boundaries.
 - [Agent surface](user/agent-surface.md): MCP server, ARWS manifest, and bundled skills.

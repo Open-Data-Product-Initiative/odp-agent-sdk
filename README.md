@@ -78,6 +78,9 @@ domain configurations and synthetic resources; see the linked evidence.
 
 The [common catalog interface](docs/integrations/catalog.md) provides consistent
 read-only discovery commands across supported catalog connections.
+The experimental [DataHub integration](docs/integrations/datahub.md) supports
+catalog discovery, reviewed product and domain changes, and optional ODCS
+ingestion. Its DataHub-specific behavior has not yet been verified live.
 
 The experimental [Databricks Ontos integration](docs/integrations/databricks-ontos.md)
 supports reviewed native product operations using the optional

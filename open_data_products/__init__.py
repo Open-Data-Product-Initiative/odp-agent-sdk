@@ -33,6 +33,7 @@ from .integrations.catalog import CatalogFacade
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
+    DataHubAdapter,
     CreateResult,
     CreateReview,
     DeleteResult,
@@ -306,6 +307,7 @@ __all__ = [
     "IntegrationError",
     "NormalizedOdpsExport",
     "OpenMetadataAdapter",
+    "DataHubAdapter",
     "OntosAdapter",
     "OntosProductMapping",
     "map_odps_41_to_ontos",

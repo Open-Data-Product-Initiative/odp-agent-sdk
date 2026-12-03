@@ -32,6 +32,7 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
                 "openmetadata",
                 "databricks",
                 "catalog",
+                "datahub",
                 "generate",
                 "product",
             ):
