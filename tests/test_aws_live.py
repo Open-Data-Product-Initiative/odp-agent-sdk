@@ -471,3 +471,97 @@ def test_live_glue_schema(live):
     cli_schema = json.loads(run.stdout)
     assert cli_schema["columns"] == schema["columns"]
     assert cli_schema["partition_keys"] == schema["partition_keys"]
+
+
+def test_live_aws_odps_draft_and_comparison(live, tmp_path):
+    service, config, connection, product_id = live
+    draft = service.draft_product(product_id=product_id, language="en")
+    assert draft["provenance"]["product_id"] == product_id
+    assert draft["draft"]["product"]["details"]["en"].get("name")
+    assert not draft["validation"]["valid"]
+    assert any(item["source"] == "/name" for item in draft["mapping"])
+    comparison = service.compare_product(
+        draft["draft"], product_id=product_id, language="en"
+    )
+    assert comparison["fields"][0]["status"] == "match"
+    assert not comparison["source_validation"]["valid"]
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps(draft["draft"]), encoding="utf-8")
+    common = ["--id", product_id, "--language", "en", "--config", config, "--json"]
+    if connection:
+        common += ["--connection", connection]
+    env = dict(os.environ, OPEN_DATA_PRODUCTS_ACTIVITY_LOG="0")
+    run = subprocess.run(
+        [sys.executable, "-m", "open_data_products.cli", "catalog", "draft"] + common,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
+    assert (
+        json.loads(run.stdout)["draft"]["product"]["details"]["en"]["name"]
+        == draft["draft"]["product"]["details"]["en"]["name"]
+    )
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "open_data_products.cli",
+            "catalog",
+            "compare",
+            "--source",
+            str(source),
+        ]
+        + common,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert run.returncode == 1
+    assert json.loads(run.stdout)["fields"][0]["status"] == "match"
+    arguments = {
+        "config": config,
+        "input": str(source),
+        "product_id": product_id,
+        "language": "en",
+    }
+    if connection:
+        arguments["connection"] = connection
+    result = handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "catalog_compare", "arguments": arguments},
+        },
+        read_only=True,
+    )["result"]
+    # An incomplete draft is reported as invalid while retaining its comparison.
+    assert result.get("isError")
+    payload = json.loads(result["content"][0]["text"])
+    assert payload["fields"][0]["status"] == "match"
+    assert "source_value" not in payload["fields"][0]
+    if os.environ.get("ODPS_AWS_LIVE_MODERN_MCP") == "1":
+        import asyncio
+        from mcp import Client, StdioServerParameters
+
+        async def compare_over_stdio():
+            params = StdioServerParameters(
+                command=sys.executable,
+                args=[
+                    "-m",
+                    "open_data_products.cli",
+                    "serve",
+                    "--modern",
+                    "--read-only",
+                ],
+                env=env,
+            )
+            async with Client(params, mode="auto") as client:
+                return await client.call_tool("catalog_compare", arguments)
+
+        modern = asyncio.run(compare_over_stdio())
+        assert modern.is_error
+        report = json.loads(modern.content[0].text)
+        assert report["fields"][0]["status"] == "match"
+        assert "source_value" not in report["fields"][0]

@@ -2,6 +2,7 @@
 
 import json
 from datetime import date, datetime
+from pathlib import Path
 
 from ..cli_core import print_error_payload
 from ._guided_cli import _select
@@ -22,7 +23,16 @@ def add_catalog_parser(subparsers):
         "catalog", help="Browse products in the selected platform"
     )
     actions = parser.add_subparsers(dest="catalog_action", required=True)
-    for action in ("list", "search", "get", "revisions", "asset", "schema"):
+    for action in (
+        "list",
+        "search",
+        "get",
+        "revisions",
+        "asset",
+        "schema",
+        "draft",
+        "compare",
+    ):
         command = actions.add_parser(
             action,
             help={
@@ -32,6 +42,8 @@ def add_catalog_parser(subparsers):
                 "revisions": "List product revisions when supported",
                 "asset": "Inspect an asset when supported",
                 "schema": "Inspect a table schema when supported",
+                "draft": "Create an evidence-based ODPS draft when supported",
+                "compare": "Compare an ODPS source to a product when supported",
             }[action],
         )
         command.add_argument("--config", help="Connection configuration YAML")
@@ -53,13 +65,13 @@ def add_catalog_parser(subparsers):
             )
         if action == "search":
             command.add_argument("query", help="Text to search")
-        if action in ("get", "revisions", "asset"):
+        if action in ("get", "revisions", "asset", "draft", "compare"):
             command.add_argument(
                 "--id",
                 required=True,
                 help="Asset identifier" if action == "asset" else "Product identifier",
             )
-        if action in ("get", "asset"):
+        if action in ("get", "asset", "draft", "compare"):
             command.add_argument(
                 "--revision", help="Revision to retrieve, where supported"
             )
@@ -75,6 +87,16 @@ def add_catalog_parser(subparsers):
             command.add_argument(
                 "--catalog-id", help="AWS Glue catalog ID, when needed"
             )
+        if action in ("draft", "compare"):
+            command.add_argument(
+                "--language",
+                help="Explicit ISO 639-1 language; required for AWS",
+            )
+        if action == "compare":
+            command.add_argument(
+                "--source", required=True, help="Local ODPS YAML or JSON source"
+            )
+            command.add_argument("--domain", help="OpenMetadata domain when required")
 
 
 def handle_catalog(args):
@@ -96,11 +118,48 @@ def handle_catalog(args):
                 result = facade.revisions(args.id, cursor=args.cursor)
             elif args.catalog_action == "asset":
                 result = facade.asset(args.id, revision=args.revision)
+            elif args.catalog_action == "draft":
+                result = facade.draft(
+                    args.id, language=args.language, revision=args.revision
+                )
+            elif args.catalog_action == "compare":
+                path = Path(args.source).expanduser()
+                if (
+                    path.is_symlink()
+                    or not path.is_file()
+                    or path.stat().st_size > 5 * 1024 * 1024
+                ):
+                    raise IntegrationError(
+                        "Source must be a regular file no larger than 5 MiB"
+                    )
+                with path.open("rb") as handle:
+                    content = handle.read(5 * 1024 * 1024 + 1)
+                if len(content) > 5 * 1024 * 1024:
+                    raise IntegrationError(
+                        "Source must be a regular file no larger than 5 MiB"
+                    )
+                try:
+                    source = content.decode("utf-8")
+                except UnicodeError:
+                    raise IntegrationError("Source must use UTF-8") from None
+                result = facade.compare(
+                    args.id,
+                    source,
+                    language=args.language,
+                    revision=args.revision,
+                    domain=args.domain,
+                )
             else:
                 result = facade.schema(
                     args.database, args.table, catalog_id=args.catalog_id
                 )
-        if args.json or args.catalog_action in ("get", "asset", "schema"):
+        if args.json or args.catalog_action in (
+            "get",
+            "asset",
+            "schema",
+            "draft",
+            "compare",
+        ):
             print(
                 json.dumps(result, indent=2, ensure_ascii=False, default=_json_default)
             )
@@ -128,7 +187,17 @@ def handle_catalog(args):
                 )
             elif result["complete"] is False:
                 print("Results are incomplete; continuation is unavailable.")
+        if (
+            args.catalog_action == "compare"
+            and not result["source_validation"]["valid"]
+        ):
+            return 1
         return 0
-    except IntegrationError as exc:
-        print_error_payload(str(exc), as_json=args.json, spec="catalog")
+    except (IntegrationError, OSError) as exc:
+        message = (
+            str(exc)
+            if isinstance(exc, IntegrationError)
+            else "Unable to read source file"
+        )
+        print_error_payload(message, as_json=args.json, spec="catalog")
         return 1

@@ -19,7 +19,7 @@ from ._response import json_envelope
 
 
 @contextmanager
-def _connection(args):
+def _connection(args, *, allow_aws=False):
     from .._guided_handoff import _default_env_file, _load_env_file
 
     previous_keys = set(os.environ)
@@ -30,7 +30,12 @@ def _connection(args):
             key: os.environ[key] for key in set(os.environ) - previous_keys
         }
         _, profile = _select(args.get("config"), args.get("connection"))
-        if profile.platform not in ("openmetadata", "databricks"):
+        platforms = (
+            ("openmetadata", "databricks", "aws")
+            if allow_aws
+            else ("openmetadata", "databricks")
+        )
+        if profile.platform not in platforms:
             raise IntegrationError(
                 "The connection must use OpenMetadata or Databricks Ontos"
             )
@@ -182,18 +187,50 @@ def _get(args):
 
 
 def _compare(args):
-    product_id = _product_id(args)
     _, source = _read_source(args)
-    with _connection(args) as (profile, adapter):
+    with _connection(args, allow_aws=True) as (profile, adapter):
         _check_platform_options(profile, args)
-        if profile.platform == "databricks":
+        if profile.platform == "aws":
+            if not args.get("language") or args.get("domain"):
+                raise ValueError(
+                    "AWS comparison requires language and uses the configured domain"
+                )
+            result = adapter.compare_product(
+                source,
+                product_id=args["product_id"],
+                language=args["language"],
+                revision=args.get("revision"),
+            )
+            validation = result["source_validation"]
+            result["source_validation"] = {
+                "valid": validation["valid"],
+                "spec": validation["spec"],
+                "version": validation["version"],
+                "error_count": len(validation["errors"]),
+            }
+            for field in result["fields"]:
+                field.pop("aws_value", None)
+        elif profile.platform == "databricks":
+            if args.get("language") not in (None, "en") or args.get("revision"):
+                raise ValueError(
+                    "Ontos comparison supports English and no revision option"
+                )
+            product_id = _product_id(args)
             result = adapter.compare_product(source, product_id=product_id)
         else:
+            if args.get("revision"):
+                raise ValueError(
+                    "Revision selection is not supported for this connection"
+                )
+            product_id = _product_id(args)
             domain = args.get("domain")
             if not domain:
                 raise ValueError("domain is required for OpenMetadata comparison")
             result = adapter.compare_product(
-                source, product_id=product_id, domain=domain
+                source,
+                product_id=product_id,
+                domain=domain,
+                language=args.get("language", "en"),
             )
             result = result.to_dict()
         for field in result.get("fields", []):
@@ -217,7 +254,56 @@ def _export(args):
     from ..integrations._ontos_cli import _fingerprint
 
     target = Path(args["output"]).expanduser()
-    with _connection(args) as (profile, adapter):
+    with _connection(args, allow_aws=True) as (profile, adapter):
+        if profile.platform == "aws":
+            if (
+                args.get("format") != "odps-draft"
+                or not args.get("language")
+                or not args.get("product_id")
+            ):
+                raise ValueError(
+                    "AWS draft export requires product_id, language and format odps-draft"
+                )
+            if args.get("odps_version", "4.2") != "4.2":
+                raise ValueError("AWS draft export supports ODPS 4.2")
+            if target.suffix.lower() not in (".yaml", ".yml", ".json"):
+                raise ValueError(
+                    "ODPS output must use a .yaml, .yml or .json extension"
+                )
+            result = adapter.draft_product(
+                product_id=args["product_id"],
+                language=args["language"],
+                revision=args.get("revision"),
+            )
+            document = result.pop("draft")
+            content = (
+                json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+                if target.suffix.lower() == ".json"
+                else yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+            )
+            _save_output_set(
+                [
+                    (target, content),
+                    (
+                        Path(str(target) + ".evidence.json"),
+                        json.dumps(result, indent=2, ensure_ascii=False) + "\n",
+                    ),
+                ]
+            )
+            return json_envelope(
+                {
+                    "status": "draft",
+                    "platform": "aws",
+                    "output_id": target.name,
+                    "evidence_id": target.name + ".evidence.json",
+                    "valid": result["validation"]["valid"],
+                    "warning": "Incomplete draft; review and complete it before use.",
+                }
+            )
+        if args.get("language") is not None or args.get("revision") is not None:
+            raise ValueError(
+                "Language and revision options for export are supported only for AWS"
+            )
         if args.get("format", "odps") == "odpc":
             if target.suffix.lower() not in (".yaml", ".yml", ".json"):
                 raise ValueError(
@@ -949,7 +1035,14 @@ def tool_definitions(object_schema):
             "catalog_compare",
             "Compare an ODPS file with an existing product.",
             "safe",
-            {**common, **product, **source, "domain": string},
+            {
+                **common,
+                **product,
+                **source,
+                "domain": string,
+                "language": string,
+                "revision": string,
+            },
             ["product_id", "input"],
             _compare,
         ),
@@ -971,6 +1064,8 @@ def tool_definitions(object_schema):
                 "output": string,
                 "format": {"type": "string", "enum": ["odps", "odpc", "odps-draft"]},
                 "odps_version": {"type": "string", "enum": ["4.1", "4.2"]},
+                "language": string,
+                "revision": string,
                 "approved": review["approved"],
             },
             ["output", "approved"],

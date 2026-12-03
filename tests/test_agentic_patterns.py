@@ -135,6 +135,15 @@ EXPECTED_TOOLS = {
 
 
 class TestMCPToolDefinitions:
+    def test_shared_catalog_mapping_tools_support_explicit_language(self):
+        from open_data_products.mcp.tools import TOOLS
+
+        tools = {tool["name"]: tool for tool in TOOLS}
+        assert tools["catalog_compare"]["class"] == "safe"
+        assert tools["catalog_export"]["class"] == "state-changing"
+        for name in ("catalog_compare", "catalog_export"):
+            assert "language" in tools[name]["inputSchema"]["properties"]
+
     def test_aws_discovery_tools_are_read_only(self):
         from open_data_products.mcp.tools import TOOLS
 

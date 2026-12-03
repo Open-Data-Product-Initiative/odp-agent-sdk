@@ -439,3 +439,68 @@ def test_catalog_aws_commands_obey_activity_log_settings(tmp_path, monkeypatch, 
     (tmp_path / ".open-data-products" / "activity.log").unlink()
     assert main(["catalog", "list", "--scope", "inventory", "--json"]) == 0
     assert not (tmp_path / ".open-data-products" / "activity.log").exists()
+
+
+def test_shared_compare_dispatches_existing_platform_operations():
+    source = "schema: test\n"
+    api, adapter = facade("databricks", "ontos")
+    adapter.compare_product.return_value = {
+        "source_validation": {"valid": True},
+        "fields": [],
+    }
+    assert api.compare("p", source)["fields"] == []
+    adapter.compare_product.assert_called_once_with(source, product_id="p")
+    with pytest.raises(IntegrationError, match="English"):
+        api.compare("p", source, language="fi")
+    api, adapter = facade("openmetadata")
+    adapter.compare_product.return_value = SimpleNamespace(
+        to_dict=lambda: {"source_validation": {"valid": True}}
+    )
+    assert api.compare("p", source, domain="Finance", language="fi")[
+        "source_validation"
+    ]["valid"]
+    adapter.compare_product.assert_called_once_with(
+        source, product_id="p", domain="Finance", language="fi"
+    )
+    with pytest.raises(IntegrationError, match="domain"):
+        api.compare("p", source)
+
+
+def test_shared_draft_reuses_ontos_native_mapping():
+    api, adapter = facade("databricks", "ontos")
+    adapter.get_product.return_value = {"id": "p", "name": "Orders"}
+    result = api.draft("p")
+    assert result["draft"]["product"]["details"]["en"]["name"] == "Orders"
+    assert not result["validation"]["valid"] and not result["complete"]
+
+
+def test_mcp_export_rejects_aws_only_options_for_other_platforms(monkeypatch, tmp_path):
+    from open_data_products.mcp import _catalog
+    from open_data_products.mcp.server import handle
+
+    _, adapter = facade("databricks", "ontos")
+    adapter.__enter__ = Mock(return_value=adapter)
+    adapter.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr(_catalog, "_select", lambda *args: ("config", adapter.profile))
+    monkeypatch.setattr(_catalog, "open_integration", lambda profile: adapter)
+    target = tmp_path / "draft.yaml"
+    result = handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "catalog_export",
+                "arguments": {
+                    "product_id": "any",
+                    "output": str(target),
+                    "format": "odps-draft",
+                    "language": "fi",
+                    "approved": True,
+                },
+            },
+        }
+    )["result"]
+    assert result["isError"]
+    assert not target.exists()
+    adapter.get_product.assert_not_called()

@@ -221,6 +221,59 @@ class CatalogFacade:
             "complete": result["complete"],
         }
 
+    def draft(self, product_id: str, *, language=None, revision=None):
+        """Generate a partial draft where supported."""
+        if self.platform == "aws":
+            return self.adapter.draft_product(
+                product_id=product_id, language=language, revision=revision
+            )
+        if self.platform == "databricks":
+            if revision is not None or language not in (None, "en"):
+                raise IntegrationError(
+                    "Ontos draft supports English and no revision option"
+                )
+            from ..agent import validate_document
+            from ._ontos_cli import _native_odps_draft
+
+            document = _native_odps_draft(self.adapter.get_product(product_id), "4.2")
+            return {
+                "draft": document,
+                "validation": validate_document(document).to_dict(),
+                "complete": False,
+                "warnings": [
+                    "The Ontos draft is incomplete and its English language is a mapping assumption."
+                ],
+            }
+        raise IntegrationError("Draft generation is not supported for this connection")
+
+    def compare(
+        self, product_id: str, source, *, language=None, revision=None, domain=None
+    ):
+        """Compare a source document where supported."""
+        if self.platform == "aws":
+            if domain is not None:
+                raise IntegrationError("AWS comparison uses the configured domain")
+            return self.adapter.compare_product(
+                source, product_id=product_id, language=language, revision=revision
+            )
+        if revision is not None:
+            raise IntegrationError(
+                "Revision selection is not supported for this connection"
+            )
+        if not isinstance(source, str):
+            raise IntegrationError("Comparison source must be YAML or JSON text")
+        if self.platform == "databricks":
+            if domain is not None or language not in (None, "en"):
+                raise IntegrationError(
+                    "Ontos comparison supports English and no domain option"
+                )
+            return self.adapter.compare_product(source, product_id=product_id)
+        if not domain:
+            raise IntegrationError("OpenMetadata comparison requires a domain")
+        return self.adapter.compare_product(
+            source, product_id=product_id, domain=domain, language=language or "en"
+        ).to_dict()
+
     def asset(
         self, asset_id: str, *, revision: Optional[str] = None
     ) -> Dict[str, object]:

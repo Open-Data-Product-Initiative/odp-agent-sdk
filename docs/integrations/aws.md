@@ -76,6 +76,23 @@ are administrator decisions; the read-only SDK does not perform them.
 
 List and search return one bounded page; use `--limit` and the returned `--cursor` to continue. Revision listing also returns a cursor. Even a complete traversal is limited by caller visibility, search semantics and concurrent changes; absence is not evidence of nonexistence. Asset inspection may return metadata forms; Glue schema inspection returns column and partition metadata, not data rows. A failed separate asset lookup does not discard the product already retrieved.
 
+## Draft and compare
+
+Generate a partial ODPS 4.2 draft or compare an existing source with an AWS inventory product:
+
+```sh
+open-data-products catalog draft --id PRODUCT_ID --language en --json
+open-data-products catalog compare --id PRODUCT_ID --source product.yaml --language en --json
+```
+
+Both commands only read AWS metadata. Choose the language explicitly: AWS does not verify the language of product text. The draft maps the product name and description when present, records source IDs, revision and up to 100 asset references as provenance, and reports unmapped AWS fields. Missing or truncated asset references are marked incomplete; assets and Glue schemas are not fetched. AWS product ID, revision, lifecycle status, forms and glossary terms are not equated with ODPS business fields. No owner, product ID, visibility, lifecycle status or product type is invented. The draft remains incomplete and its schema-validation findings are returned for review.
+
+Comparison accepts an ODPS 4.2 source and compares only the selected-language name and description. It lists other source fields as unverified and reports unmapped AWS fields; a match is not evidence of a complete or lossless round trip. Invalid ODPS sources are reported in the comparison and return a nonzero CLI exit code. `--revision` selects an AWS product revision. Both commands use the selected connection or accept `--config` and `--connection`.
+
+In Python, use `aws.draft_product(product_id="PRODUCT_ID", language="en")` and `aws.compare_product(source, product_id="PRODUCT_ID", language="en")` on an `AWSDiscovery` connection. `source` is ODPS YAML/JSON text or a mapping. Neither method writes to AWS.
+
+MCP's existing `catalog_compare` accepts an AWS connection, product ID, local input and language, and returns a summary without compared field values or validation messages. `catalog_export` with `format="odps-draft"`, product ID, language, output path and `approved=true` writes a new local draft and an `.evidence.json` sidecar; it does not write to AWS. The existing approval flag authorizes that local file operation only and is not a verifiable business approval. `catalog_export` is classified as state-changing and is unavailable in read-only MCP mode. Neither operation publishes a product or grants access.
+
 Python users can use the same configuration surface:
 
 ```python
@@ -87,7 +104,7 @@ with open_integration(profile) as aws:
     product = aws.get_product(product_id="PRODUCT_ID")
 ```
 
-MCP offers `aws_search_products` and `aws_get_product` through the same named connection (or direct parameters). It returns bounded summaries rather than full metadata bodies. Search is limited to two pages of twenty results and marks truncation. No AWS write, publication, access grant, ODPS generation or comparison is implemented. All cloud operations require the caller's own AWS and domain permissions. The error category is intentionally sanitized; a denied read or 404 must not be interpreted as proof of absence.
+MCP offers `aws_search_products` and `aws_get_product` through the same named connection (or direct parameters). It returns bounded summaries rather than full metadata bodies. Search is limited to two pages of twenty results and marks truncation. No AWS write, publication or access grant is implemented. All cloud operations require the caller's own AWS and domain permissions. The error category is intentionally sanitized; a denied read or 404 must not be interpreted as proof of absence.
 
 For an explicitly designated environment and existing product, the read-only smoke test is opt-in:
 
