@@ -22,8 +22,6 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
         }
         for choice in action._get_subactions():
             name = choice.dest
-            if name == "aws":
-                continue
             if name in ("config", "connect"):
                 group = "Start and configure"
             elif name in (
@@ -31,6 +29,7 @@ class TaskHelpFormatter(argparse.RawDescriptionHelpFormatter):
                 "jira",
                 "openmetadata",
                 "databricks",
+                "aws",
                 "catalog",
                 "datahub",
                 "generate",
