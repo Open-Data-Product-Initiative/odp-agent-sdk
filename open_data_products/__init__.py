@@ -21,21 +21,12 @@ from . import odpr
 from . import odps
 from . import odpv
 from . import profiles
-from .integrations.jira import (
-    JiraCloudAdapter,
-    JiraConnection,
-    JiraIssueRequest,
-    JiraUnknownOutcome,
-    load_jira_connection,
-)
 from .integrations.aws import AWSDiscovery, AWSDiscoveryError
 from .integrations.catalog import CatalogFacade
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
     DataHubAdapter,
-    DatabricksMarketplaceAdapter,
-    UnityCatalogAdapter,
     CreateResult,
     CreateReview,
     DeleteResult,
@@ -48,10 +39,6 @@ from .integrations import (
     IntegrationError,
     NormalizedOdpsExport,
     OpenMetadataAdapter,
-    OntosAdapter,
-    OntosProductMapping,
-    map_odps_41_to_ontos,
-    map_odps_to_ontos,
     PlatformAdapter,
     PlatformError,
     ProductPage,
@@ -310,12 +297,6 @@ __all__ = [
     "NormalizedOdpsExport",
     "OpenMetadataAdapter",
     "DataHubAdapter",
-    "DatabricksMarketplaceAdapter",
-    "UnityCatalogAdapter",
-    "OntosAdapter",
-    "OntosProductMapping",
-    "map_odps_41_to_ontos",
-    "map_odps_to_ontos",
     "PlatformAdapter",
     "PlatformError",
     "ProductPage",
@@ -539,3 +520,29 @@ __all__ = [
     "write_graph_gcf",
     "write_graph_toon",
 ]
+
+
+def __getattr__(name):
+    """Load optional integration exports when requested."""
+    if name in {
+        "JiraCloudAdapter",
+        "JiraConnection",
+        "JiraIssueRequest",
+        "JiraUnknownOutcome",
+        "load_jira_connection",
+    }:
+        from .integrations import jira
+
+        return getattr(jira, name)
+    if name in {
+        "DatabricksMarketplaceAdapter",
+        "UnityCatalogAdapter",
+        "OntosAdapter",
+        "OntosProductMapping",
+        "map_odps_41_to_ontos",
+        "map_odps_to_ontos",
+    }:
+        from . import integrations
+
+        return getattr(integrations, name)
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))

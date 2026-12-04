@@ -8,7 +8,8 @@ from .cli_core import color_status
 
 _EXTENSIONS = (
     ("aws", "AWS DataZone discovery", "boto3"),
-    ("databricks", "Databricks Ontos authentication", "databricks-sdk"),
+    ("jira", "Jira Cloud integration", "open-data-products-jira"),
+    ("databricks", "Databricks integrations", "open-data-products-databricks"),
     ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),
     ("contracts", "Data Contract CLI validation and export", "datacontract-cli"),
     ("contracts-all", "Data Contract CLI and optional connectors", "datacontract-cli"),
@@ -49,6 +50,8 @@ def extension_status():
             else False
         )
         detected = bool(version or executable or module)
+        if extra == "databricks":
+            detected = bool(version and _distribution_version("databricks-sdk"))
         if extra == "mcp" and version:
             try:
                 detected = int(version.split(".")[0]) >= 2
@@ -70,6 +73,10 @@ def extension_status():
         else:
             status = "not detected"
         note = "Dependency detection does not verify import, compatibility or connectivity."
+        if extra == "databricks":
+            note += (
+                " Both the Databricks integration and SDK distributions are required."
+            )
         if extra == "contracts-all":
             note = "Extra installation and connector coverage cannot be determined from package metadata."
         elif extra == "dev":

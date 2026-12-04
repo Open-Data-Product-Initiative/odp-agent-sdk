@@ -2,9 +2,6 @@
 
 from .adapter import PlatformAdapter, open_integration
 from .datahub import DataHubAdapter
-from .databricks import DatabricksMarketplaceAdapter, UnityCatalogAdapter
-from .ontos import OntosAdapter
-from ._ontos_mapping import OntosProductMapping, map_odps_41_to_ontos, map_odps_to_ontos
 from .create import CreateResult, CreateReview, UnknownCreateOutcome
 from .delete import DeleteResult, DeleteReview, UnknownDeleteOutcome
 from .domains import DomainCreateResult, DomainCreateReview, UnknownDomainCreateOutcome
@@ -50,12 +47,6 @@ __all__ = [
     "IntegrationError",
     "OpenMetadataAdapter",
     "DataHubAdapter",
-    "DatabricksMarketplaceAdapter",
-    "UnityCatalogAdapter",
-    "OntosAdapter",
-    "OntosProductMapping",
-    "map_odps_41_to_ontos",
-    "map_odps_to_ontos",
     "NormalizedOdpsExport",
     "PlatformAdapter",
     "PlatformError",
@@ -78,3 +69,20 @@ __all__ = [
     "open_integration",
     "normalize_openmetadata_updated_dates",
 ]
+
+
+def __getattr__(name):
+    """Load optional Databricks exports when requested."""
+    if name == "OntosAdapter":
+        from .ontos import OntosAdapter
+
+        return OntosAdapter
+    if name in {"DatabricksMarketplaceAdapter", "UnityCatalogAdapter"}:
+        from . import databricks
+
+        return getattr(databricks, name)
+    if name in {"OntosProductMapping", "map_odps_41_to_ontos", "map_odps_to_ontos"}:
+        from . import _ontos_mapping
+
+        return getattr(_ontos_mapping, name)
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
