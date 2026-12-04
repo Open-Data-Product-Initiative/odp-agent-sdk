@@ -512,15 +512,19 @@ def run_setup(
         choice = "1"
     elif connection_action == "add":
         print(
-            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub"
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace"
         )
         selected = _prompt("Selection")
+        if selected in ("6", "7"):
+            return _setup_databricks_workspace(
+                "unity-catalog" if selected == "6" else "marketplace"
+            )
         if selected == "4":
             return _setup_aws_connection()
         if selected == "3":
             return _setup_ontos_connection()
         if selected not in ("1", "2", "5"):
-            raise ValueError("Choose 1, 2, 3, 4 or 5")
+            raise ValueError("Choose a listed connection type")
         metadata_platform = "datahub" if selected == "5" else "openmetadata"
         choice = "3" if selected == "2" else "2"
     elif connection_action == "edit":
@@ -532,6 +536,11 @@ def run_setup(
             return _setup_aws_connection(connection_name)
         if platform == "databricks" and entry.get("service") == "ontos":
             return _setup_ontos_connection(connection_name)
+        if platform == "databricks" and entry.get("service") in (
+            "unity-catalog",
+            "marketplace",
+        ):
+            return _setup_databricks_workspace(entry["service"], connection_name)
         if platform not in ("openmetadata", "datahub", "jira_cloud"):
             raise ValueError(
                 "Connection is missing or its platform is not supported for editing"
@@ -1719,6 +1728,56 @@ def _setup_ontos_connection(connection_name=None):
     return 0
 
 
+def _setup_databricks_workspace(service, connection_name=None):
+    """Review a workspace-only Databricks connection before saving."""
+    from .integrations.config import load_integration_config
+
+    path = Path("connections.yaml")
+    previous = _read(path)
+    root = _mapping(previous, "connection configuration") or {
+        "version": 1,
+        "connections": {},
+    }
+    if root.get("version") != 1 or not isinstance(root.get("connections"), dict):
+        raise ValueError("Invalid connection configuration")
+    name = connection_name or _prompt("Connection name", service)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or (
+        not connection_name and name in root["connections"]
+    ):
+        raise ValueError("Invalid or already configured connection name")
+    existing = root["connections"].get(name) if connection_name else None
+    workspace = _prompt(
+        "Databricks workspace URL", existing.get("workspace_url") if existing else None
+    )
+    mode = "read-only"
+    profile = {
+        "platform": "databricks",
+        "service": service,
+        "workspace_url": workspace,
+        "read_only": mode == "read-only",
+        "auth": {"type": "oauth_browser"},
+    }
+    root["connections"][name] = profile
+    root.setdefault("default_connection", name)
+    payload = yaml.safe_dump(root, sort_keys=False).encode()
+    with tempfile.TemporaryDirectory(prefix="odp-workspace-config-") as directory:
+        candidate = Path(directory) / "connections.yaml"
+        candidate.write_bytes(
+            yaml.safe_dump({"version": 1, "connections": {name: profile}}).encode()
+        )
+        load_integration_config(candidate)
+    print("Databricks " + service + " connection: " + name + "; mode: " + mode)
+    print(
+        "YAML comments and formatting may change; no credential is stored in this file."
+    )
+    if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("No files changed.")
+        return 0
+    _write(path, payload, previous)
+    print("Saved. Run open-data-products connect " + name + " to check access.")
+    return 0
+
+
 def run_connections_edit(name):
     """Review changes to an existing named connection."""
     return run_setup(connection_action="edit", connection_name=name)
@@ -1747,7 +1806,11 @@ def run_connections_list(*, as_json=False):
                 "platform": platform,
                 "supported": platform
                 in ("openmetadata", "datahub", "jira_cloud", "aws")
-                or (platform == "databricks" and entry.get("service") == "ontos"),
+                or (
+                    platform == "databricks"
+                    and entry.get("service")
+                    in ("ontos", "unity-catalog", "marketplace")
+                ),
                 "mode": (
                     ("read-only" if mode else "read-write")
                     if isinstance(mode, bool)

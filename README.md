@@ -106,6 +106,10 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 | DCAT Catalog Intelligence | Inspect supplied DCAT RDF with evidence-bounded findings, render an offline report, and convert explicitly selected resources to private ODPS 4.2 drafts |
 | DPROD interoperability | Validate explicit OMG DPROD 1.0 Beta 2 products offline, create ODPS 4.2 drafts, and export deterministic DPROD RDF with loss reports |
 
+For read-only Unity Catalog and Databricks Marketplace metadata, see the
+[Databricks workspace guide](docs/integrations/databricks-workspace.md).
+
+
 ## Offline diagnostics
 
 ```bash

@@ -2276,10 +2276,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 args, activity_context, activity_start_time, handle_datahub(args)
             )
         if args.command == "databricks":
-            from .integrations._ontos_cli import handle_ontos
+            if args.databricks_service == "ontos":
+                from .integrations._ontos_cli import handle_ontos
 
+                result = handle_ontos(args)
+            else:
+                from .integrations._databricks_cli import handle_workspace
+
+                result = handle_workspace(args)
             return _finalize_activity(
-                args, activity_context, activity_start_time, handle_ontos(args)
+                args, activity_context, activity_start_time, result
             )
         if args.command in ("connect", "products", "openmetadata"):
             from .integrations._guided_cli import handle_guided

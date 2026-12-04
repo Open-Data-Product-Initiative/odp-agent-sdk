@@ -51,6 +51,14 @@ def open_integration(profile: ConnectionProfile) -> PlatformAdapter:
 
         return OpenMetadataAdapter(profile)
     if profile.platform == "databricks":
+        if profile.databricks_service == "unity-catalog":
+            from .databricks import UnityCatalogAdapter
+
+            return UnityCatalogAdapter(profile)
+        if profile.databricks_service == "marketplace":
+            from .databricks import DatabricksMarketplaceAdapter
+
+            return DatabricksMarketplaceAdapter(profile)
         from .ontos import OntosAdapter
 
         return OntosAdapter(profile)

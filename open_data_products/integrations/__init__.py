@@ -2,6 +2,7 @@
 
 from .adapter import PlatformAdapter, open_integration
 from .datahub import DataHubAdapter
+from .databricks import DatabricksMarketplaceAdapter, UnityCatalogAdapter
 from .ontos import OntosAdapter
 from ._ontos_mapping import OntosProductMapping, map_odps_41_to_ontos, map_odps_to_ontos
 from .create import CreateResult, CreateReview, UnknownCreateOutcome
@@ -49,6 +50,8 @@ __all__ = [
     "IntegrationError",
     "OpenMetadataAdapter",
     "DataHubAdapter",
+    "DatabricksMarketplaceAdapter",
+    "UnityCatalogAdapter",
     "OntosAdapter",
     "OntosProductMapping",
     "map_odps_41_to_ontos",
