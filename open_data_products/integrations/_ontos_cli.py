@@ -37,6 +37,9 @@ def add_ontos_parser(subparsers):
         epilog="Example: open-data-products databricks ontos products list\n\nNext: open-data-products databricks ontos products --help",
     )
     services = root.add_subparsers(dest="databricks_service", required=True)
+    from ._databricks_cli import add_workspace_parsers
+
+    add_workspace_parsers(services)
     ontos = services.add_parser("ontos", help="Work with Ontos")
     objects = ontos.add_subparsers(dest="ontos_object", required=True)
     products = objects.add_parser(
@@ -1121,7 +1124,10 @@ def handle_ontos(args):
         ):
             raise IntegrationError("--reviewed-sha256 requires --execute")
         _, profile = _select(args.config, args.connection)
-        if profile.platform != "databricks":
+        if profile.platform != "databricks" or getattr(profile, "databricks_service", None) not in (
+            None,
+            "ontos",
+        ):
             raise IntegrationError("The selected connection is not an Ontos connection")
         with open_integration(profile) as adapter:
             action = args.ontos_action
