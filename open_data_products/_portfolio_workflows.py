@@ -7,12 +7,11 @@ import json
 import re
 import shutil
 import tempfile
-from collections import Counter
-from collections.abc import Mapping as MappingABC
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import yaml
 
@@ -1531,6 +1530,8 @@ def _synced_portfolio_state(
     state.setdefault("sources", {})
     state["identityRegistry"] = _identity_registry(_plan_from_catalog(catalog))
     return state
+
+
 def _checked_artifact_targets(
     artifacts: List[Any], destination: Path, kind: str
 ) -> List[Path]:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+DEFAULT_PORTFOLIO_HTML = "index.html"
+
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -1938,3 +1940,11 @@ def _display_label(value: str) -> str:
     if current:
         words.append("".join(current))
     return " ".join(word[:1].upper() + word[1:] for word in words)
+
+
+def _has_valid_evidence_refs(item: Dict[str, Any]) -> bool:
+    return any(
+        _text(ref.get("type")) and _text(ref.get("id"))
+        for key in ("evidence", "evidenceRefs")
+        for ref in _list(item, key)
+    )

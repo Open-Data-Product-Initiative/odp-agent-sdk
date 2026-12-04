@@ -688,3 +688,14 @@ def _identifier_like_text(text: str) -> bool:
     return bool(
         re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+", text.strip())
     )
+
+
+def _validate_evidence_refs(item: Dict[str, Any], path: str, errors: List[str]) -> None:
+    if "evidenceRefs" not in item:
+        return
+    refs = item["evidenceRefs"]
+    if not isinstance(refs, list):
+        errors.append(f"{path}.evidenceRefs must be a list")
+        return
+    for index, reference in enumerate(refs):
+        _validate_evidence_ref(reference, f"{path}.evidenceRefs[{index}]", errors)
