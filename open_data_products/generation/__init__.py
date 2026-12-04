@@ -487,8 +487,13 @@ def openai_chat_generate(
         method="POST",
     )
     try:
+        context = (
+            ssl.create_default_context(cafile=certifi.where())
+            if req.type == "https"
+            else None
+        )
         with _provider_urlopen(
-            req, timeout=DEFAULT_OPENAI_GENERATE_TIMEOUT
+            req, timeout=DEFAULT_OPENAI_GENERATE_TIMEOUT, context=context
         ) as response:
             data = _read_provider_json(response)
     except error.HTTPError as exc:
