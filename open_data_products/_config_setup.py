@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 
+from .cli_core import color_status
 from ._guided_handoff import _load_env_file, _resolve_discovery_profile
 from .generation import BUILT_IN_PROVIDERS, resolve_generation_settings
 from .integrations.adapter import open_integration
@@ -778,7 +779,12 @@ def run_setup(
         if urlsplit(url).scheme == "http" and not profile.get("http", {}).get(
             "allow_insecure_http", False
         ):
-            print("Warning: HTTP sends the " + platform_label + " token without TLS.")
+            print(
+                color_status(
+                    "Warning: HTTP sends the " + platform_label + " token without TLS.",
+                    "warning",
+                )
+            )
             if input("Allow HTTP for this connection? [y/N]: ").strip().lower() not in (
                 "y",
                 "yes",
@@ -1005,7 +1011,10 @@ def config_status(*, test=False, llm_test=False):
     """Inspect local settings and optionally test read-only connections."""
     from ._optional_extensions import extension_status
 
+    from ._cli_settings import pretty_enabled
+
     result = {
+        "pretty": pretty_enabled(),
         "generation": {"status": "not configured"},
         "connections": [],
         "extensions": extension_status(),
@@ -1346,6 +1355,7 @@ def run_status(*, as_json=False, test=False, llm_test=False):
     if as_json:
         print(json.dumps(result, indent=2))
     else:
+        print("CLI pretty: " + ("true" if result["pretty"] else "false"))
         generation = result["generation"]
         print("LLM generation:")
         if generation.get("status") == "configured":
@@ -1353,19 +1363,56 @@ def run_status(*, as_json=False, test=False, llm_test=False):
             print("  Model: " + generation["model"])
             if generation.get("endpoint_origin"):
                 print("  Endpoint origin: " + generation["endpoint_origin"])
-            print("  Credential: " + generation["credential"])
+            print(
+                "  Credential: "
+                + color_status(
+                    generation["credential"],
+                    "warning" if generation["credential"] == "missing" else "passed",
+                )
+            )
             if generation.get("dependency"):
                 print("  Optional dependency: " + generation["dependency"])
             if generation.get("credential_variable"):
                 print("  Credential variable: " + generation["credential_variable"])
             if generation.get("connectivity"):
-                print("  Model test: " + generation["connectivity"])
+                print(
+                    "  Model test: "
+                    + color_status(
+                        generation["connectivity"],
+                        (
+                            "failed"
+                            if generation["connectivity"].startswith("failed")
+                            else "passed"
+                        ),
+                    )
+                )
         else:
-            print("  " + generation["status"])
+            print(
+                "  "
+                + color_status(
+                    generation["status"],
+                    (
+                        "failed"
+                        if generation["status"] == "invalid configuration"
+                        else "warning"
+                    ),
+                )
+            )
         organization = result["organization"]
         print(
             "Organization: "
-            + organization["status"]
+            + color_status(
+                organization["status"],
+                (
+                    "passed"
+                    if organization["status"] == "configured"
+                    else (
+                        "failed"
+                        if organization["status"] == "invalid configuration"
+                        else "warning"
+                    )
+                ),
+            )
             + (
                 "; " + organization["legalName"]
                 if organization.get("legalName")
@@ -1381,7 +1428,10 @@ def run_status(*, as_json=False, test=False, llm_test=False):
                 + " ("
                 + str(connection.get("platform", "unknown"))
                 + "): "
-                + connection["status"]
+                + color_status(
+                    connection["status"],
+                    "passed" if connection["status"] == "configured" else "failed",
+                )
                 + ("; default" if connection.get("default") else "")
             )
             for key, label in (
@@ -1413,7 +1463,15 @@ def run_status(*, as_json=False, test=False, llm_test=False):
             print("  none configured")
         print("Optional extensions:")
         for extension in result["extensions"]:
-            print("  " + extension["name"] + ": " + extension["status"])
+            print(
+                "  "
+                + extension["name"]
+                + ": "
+                + color_status(
+                    extension["status"],
+                    "passed" if extension["status"] == "detected" else "warning",
+                )
+            )
         print("  Details: open-data-products config extensions list")
         if result["next_steps"]:
             print("Next steps:")

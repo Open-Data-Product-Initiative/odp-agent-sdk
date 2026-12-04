@@ -106,6 +106,54 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 | DCAT Catalog Intelligence | Inspect supplied DCAT RDF with evidence-bounded findings, render an offline report, and convert explicitly selected resources to private ODPS 4.2 drafts |
 | DPROD interoperability | Validate explicit OMG DPROD 1.0 Beta 2 products offline, create ODPS 4.2 drafts, and export deterministic DPROD RDF with loss reports |
 
+## Offline diagnostics
+
+```bash
+open-data-products diagnostics
+open-data-products diagnostics --json
+```
+
+Diagnostics checks local SDK, Python and dependency metadata, optional
+extensions, and local generation and integration configuration. It does not
+contact services, execute workflows, resolve Keychain credentials, or write an
+activity log. A configured connection does not establish connectivity, credentials
+or permissions. Missing optional configuration and extensions do not fail the
+command. Each optional extension is listed separately; JSON includes individual
+statuses and aggregate counts. Metadata and extension detection cannot prove
+imports or compatibility. If a required import prevents the CLI from starting,
+diagnostics cannot run; Python may show its own startup error.
+
+Python itself may create bytecode caches while importing modules. Use
+`python -B -m open_data_products.cli diagnostics` or `PYTHONDONTWRITEBYTECODE=1`
+when the whole process must avoid those writes.
+
+Human-readable CLI statuses use green for success, yellow for warnings and skipped
+checks, and red for errors on interactive terminals. Control color per workspace:
+
+```bash
+open-data-products config pretty         # Show the current setting
+open-data-products config pretty false   # Disable color
+open-data-products config pretty true    # Enable color
+```
+
+The setting defaults to `true` and is saved in `.open-data-products/settings.yaml`.
+`config show` and `config status --json` include it. `NO_COLOR=1`, a dumb terminal,
+or non-interactive output suppresses color even when `pretty` is true. JSON and
+redirected output stay plain.
+
+JSON results have `schema_version: 1`, an ordered `checks` array and a `summary`
+containing counts by status. Each check has `id`, `category`, `status`, `summary`,
+`details`, and `suggested_action` (null or an object with `reason` and `command`;
+the command can be null). The stable IDs are `sdk.version`, `runtime.python`,
+`dependencies.required`, `dependencies.optional`, `config.generation`,
+`config.integrations`, and `network.connectivity`. Status is `passed`, `warning`,
+`failed`, or `skipped`. The command exits 0 when no checks fail, 1 for a failed
+check or execution error, and 2 for invalid arguments. Structured command errors
+use the normal CLI error envelope. Suggested commands are advice and are not run.
+Diagnostics excludes credentials, environment variable names, connection names,
+endpoint origins, configuration contents and raw exception messages from results.
+
+
 Catalog interoperability stays deliberately conservative: DCAT inspection and
 conversion use only caller-selected resources and produce private drafts;
 DPROD validation is pinned to the normative Beta 2 namespace and exports

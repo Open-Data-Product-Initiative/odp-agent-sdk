@@ -18,3 +18,5 @@ dist/
 .open-data-products/integrations.yaml
 
 .open-data-products/organization.yaml
+
+.open-data-products/settings.yaml
