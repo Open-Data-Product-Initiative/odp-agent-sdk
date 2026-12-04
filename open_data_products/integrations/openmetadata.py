@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from .contracts import ContractImportResult, ContractImportReview
     from ._comparison import ProductComparison
     from .update import UpdateResult, UpdateReview
+    from ._openmetadata_extensions import ExtensionReview
 
 
 class PlatformError(IntegrationError):
@@ -1274,6 +1275,35 @@ class OpenMetadataAdapter(PlatformAdapter):
             product_id,
             reviewed_sha256=reviewed_sha256,
             confirm_permanent=confirm_permanent,
+        )
+
+    def review_odps_fields(
+        self, source_yaml: str, *, product_id: str, fields: List[str]
+    ) -> "ExtensionReview":
+        """Review selected ODPS fields and their custom-property definitions."""
+        from ._openmetadata_extensions import review_extensions
+
+        return review_extensions(
+            self, source_yaml, product_id=product_id, fields=fields
+        )
+
+    def publish_odps_fields(
+        self,
+        source_yaml: str,
+        *,
+        product_id: str,
+        fields: List[str],
+        reviewed_sha256: str,
+    ) -> Dict[str, object]:
+        """Publish selected reviewed ODPS fields as custom properties."""
+        from ._openmetadata_extensions import execute_extensions
+
+        return execute_extensions(
+            self,
+            source_yaml,
+            product_id=product_id,
+            fields=fields,
+            reviewed_sha256=reviewed_sha256,
         )
 
     def review_update(

@@ -519,6 +519,52 @@ replaces all current product domains with the selected one. The Python methods
 The [OpenMetadata 2.1.0 implementation](https://github.com/open-metadata/OpenMetadata/blob/2.1.0/openmetadata-service/src/main/java/org/openmetadata/service/jdbi3/DataProductRepository.java)
 contains the domain-change handling.
 
+## Publish selected ODPS fields as custom properties
+
+For an existing OpenMetadata 2.1.0 data product, select ODPS 4.1 or 4.2 fields
+explicitly by JSON pointer. Review first; the result contains the selected
+values, generated custom-property names, definitions to create, current values,
+and a digest. `--field` is repeatable, including for selected objects or arrays.
+The target product's native name must match the English ODPS `productID`.
+The following example uses an ODPS 4.2 document with a default data-access profile.
+
+```sh
+open-data-products openmetadata api products publish-fields openmetadata \
+  --config connections.yaml --id PRODUCT_UUID --source product.yaml \
+  --field /product/details/en/status \
+  --field /product/dataAccess/default --json
+
+# Repeat the same selection after reviewing its values and consequences:
+open-data-products openmetadata api products publish-fields openmetadata \
+  --config connections.yaml --id PRODUCT_UUID --source product.yaml \
+  --field /product/details/en/status \
+  --field /product/dataAccess/default --execute --reviewed-sha256 REVIEW_SHA256 --json
+```
+
+Only selected values are published. The SDK creates missing string custom-property
+definitions and retains unrelated product custom properties. Each selected value
+is JSON-encoded text, including quotation marks for strings. This preserves the
+selected value as source metadata, but does not turn it into a native OpenMetadata
+control, apply ODPS policies, or implement a full ODPS round trip. Custom-property
+names are stable for each pointer; definitions are shared across all data products.
+Review the selected values for sensitive information before publishing. Existing
+SDK-managed definitions must match their expected description and type; conflicts
+block the operation. Up to 40 distinct pointers are accepted, each limited to 64 KiB.
+
+Creation of definitions and product updates is not atomic. The SDK binds the
+review to source, selection, target, revision and definitions; it rechecks them,
+uses a JSON Patch version test and an `If-Match` header, and reads values back.
+However, target-server enforcement of revision preconditions is not established
+by these checks. The OpenMetadata 2.1.0 definition endpoint is an upsert with no
+verified atomic absence precondition: a concurrent definition with the same name
+could be overwritten. A partial or unknown outcome requires inspecting both the
+shared definitions and the product before retrying. This feature has mock tests;
+live deployment compatibility and permissions have not been verified. No remote
+writes occur until `--execute` is supplied with the matching review digest.
+
+Python callers can use `OpenMetadataAdapter.review_odps_fields()` and
+`publish_odps_fields()` with the same source and pointer selection.
+
 ## Attach an ODCS contract to an existing product
 
 Review and explicitly import a single ODCS 3.1.0 YAML document against the
