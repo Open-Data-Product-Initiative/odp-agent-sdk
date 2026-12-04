@@ -23,6 +23,7 @@ from .agent import (
     validate_document,
 )
 from .cli_core import (
+    color_status as _color_status,
     print_error_payload as _print_error_payload,
     split_csv as _split_csv,
 )
@@ -282,7 +283,14 @@ def _write_cli_activity(
             )
         )
     except OSError as exc:
-        print(f"Warning: could not write SDK activity log: {exc}", file=sys.stderr)
+        print(
+            _color_status(
+                f"Warning: could not write SDK activity log: {exc}",
+                "warning",
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
 
 
 def _write_llm_invocation_activity(
@@ -317,7 +325,14 @@ def _write_llm_invocation_activity(
             )
         )
     except OSError as exc:
-        print(f"Warning: could not write SDK activity log: {exc}", file=sys.stderr)
+        print(
+            _color_status(
+                f"Warning: could not write SDK activity log: {exc}",
+                "warning",
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
 
 
 def _finalize_activity(
@@ -600,6 +615,21 @@ def _contract_source(record: Dict[str, object]) -> str:
     return _payload_text(record.get("source_reference"), "Unknown source")
 
 
+def _print_diagnostics_error(
+    message: str, *, as_json: bool, reason: str, command: str
+) -> None:
+    """Print a sanitized diagnostic error and corrective command."""
+    if as_json:
+        _print_error_payload(
+            message,
+            as_json=True,
+            details={"reason": reason, "suggested_command": command},
+        )
+        return
+    _print_error_payload(message, as_json=False)
+    print("Run: " + command, file=sys.stderr)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the top-level Open Data Products CLI."""
     from ._cli_help import TaskHelpFormatter
@@ -607,6 +637,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     cli_argv = list(sys.argv[1:] if argv is None else argv)
     parse_start_time = time.monotonic()
     option_argv = cli_argv[: cli_argv.index("--")] if "--" in cli_argv else cli_argv
+    diagnostics_invocation = bool(cli_argv and cli_argv[0] == "diagnostics")
     structured_errors = "--json" in option_argv or any(
         item == "--mode=agent"
         or (item == "--mode" and option_argv[index + 1 : index + 2] == ["agent"])
@@ -615,10 +646,24 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     class CommandParser(argparse.ArgumentParser):
         def error(self, message: str) -> None:
+            if diagnostics_invocation:
+                _print_diagnostics_error(
+                    "Invalid diagnostics arguments.",
+                    as_json=structured_errors,
+                    reason="See the command help for supported options.",
+                    command="open-data-products diagnostics --help",
+                )
+                raise SystemExit(2)
             if structured_errors:
                 _print_error_payload(message, as_json=True)
                 raise SystemExit(2)
-            super().error(message)
+            self.print_usage(sys.stderr)
+            self.exit(
+                2,
+                _color_status(
+                    f"{self.prog}: error: {message}\n", "failed", stream=sys.stderr
+                ),
+            )
 
     parser = CommandParser(
         prog="open-data-products",
@@ -638,6 +683,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         metavar="COMMAND",
         required=True,
     )
+
+    diagnostics_parser = subparsers.add_parser(
+        "diagnostics", help="Inspect the local SDK installation offline"
+    )
+    diagnostics_parser.add_argument("--json", action="store_true", help="Emit JSON")
 
     validate_parser = subparsers.add_parser("validate", help="Validate a document")
     validate_parser.add_argument("document", help="Path to an ODPS, ODPC, or ODPG file")
@@ -703,6 +753,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         epilog=(
             "Examples:\n"
             "  open-data-products config setup\n"
+            "  open-data-products config pretty [true|false]\n"
             "  open-data-products config show\n"
             "  open-data-products config test\n"
             "  open-data-products config credentials set --name OPENAI_API_KEY\n"
@@ -735,6 +786,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "extensions",
             "credentials",
             "organization",
+            "pretty",
         ],
         default="generation",
         help="Select interactive setup, status, or a template domain (default: generation).",
@@ -742,7 +794,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     config_parser.add_argument(
         "llm_action",
         nargs="?",
-        choices=["add", "list", "use", "edit", "set", "show"],
+        choices=["add", "list", "use", "edit", "set", "show", "true", "false"],
         help="Provider, connection, extension or credential operation.",
     )
     config_parser.add_argument(
@@ -1963,8 +2015,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         args = parser.parse_args(cli_argv)
     except SystemExit as exc:
         exit_code = exc.code if isinstance(exc.code, int) else 1
-        _log_parse_failure(cli_argv, exit_code, parse_start_time)
+        if not diagnostics_invocation:
+            _log_parse_failure(cli_argv, exit_code, parse_start_time)
         raise
+
+    if args.command == "diagnostics":
+        try:
+            from ._diagnostics import print_diagnostics, run_diagnostics
+
+            result = run_diagnostics()
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print_diagnostics(result)
+            return 1 if result["summary"]["failed"] else 0
+        except Exception:
+            _print_diagnostics_error(
+                "Diagnostics could not complete.",
+                as_json=args.json,
+                reason="Review the installation and configuration.",
+                command="open-data-products config status",
+            )
+            return 1
 
     if getattr(args, "mode", None) == "agent" and (
         (args.command == "handover" and args.handover_command == "prepare")
@@ -2154,7 +2226,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.json:
                 print(json.dumps(validation, indent=2, ensure_ascii=False))
             else:
-                print("OpenSpec validation:", validation["status"])
+                print(
+                    "OpenSpec validation:",
+                    _color_status(
+                        validation["status"],
+                        {"passed": "passed", "failed": "failed"}.get(
+                            validation["status"], "warning"
+                        ),
+                    ),
+                )
                 print(
                     "OpenSpec CLI version:", validation["cli_version"] or "unavailable"
                 )
@@ -2298,14 +2378,29 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.json:
                 print(json.dumps(result.to_dict(), indent=2))
             elif result.valid:
-                print(f"{args.bundle}: valid OKF bundle")
+                print(_color_status(f"{args.bundle}: valid OKF bundle", "passed"))
                 print(f"Concepts: {result.concept_count}")
                 for warning in result.warnings:
-                    print(f"Warning: {warning}", file=sys.stderr)
+                    print(
+                        _color_status(
+                            f"Warning: {warning}", "warning", stream=sys.stderr
+                        ),
+                        file=sys.stderr,
+                    )
             else:
-                print(f"{args.bundle}: invalid OKF bundle", file=sys.stderr)
+                print(
+                    _color_status(
+                        f"{args.bundle}: invalid OKF bundle",
+                        "failed",
+                        stream=sys.stderr,
+                    ),
+                    file=sys.stderr,
+                )
                 for error in result.errors:
-                    print(f"- {error}", file=sys.stderr)
+                    print(
+                        _color_status(f"- {error}", "failed", stream=sys.stderr),
+                        file=sys.stderr,
+                    )
             return _finalize_activity(
                 args, activity_context, activity_start_time, 0 if result.valid else 1
             )
@@ -2318,7 +2413,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(json.dumps(summary, indent=2))
             else:
                 print(f"OKF Bundle: {args.bundle}")
-                print(f"Valid: {summary['valid']}")
+                print(
+                    _color_status(
+                        f"Valid: {summary['valid']}",
+                        "passed" if summary["valid"] else "failed",
+                    )
+                )
                 print(f"Concepts: {summary['concept_count']}")
                 for concept in summary["concepts"]:
                     if isinstance(concept, dict):
@@ -2387,6 +2487,32 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finalize_activity(args, activity_context, activity_start_time, 0)
 
         if args.command == "config":
+            if args.domain == "pretty":
+                from ._cli_settings import pretty_enabled, set_pretty
+
+                if args.llm_action not in (None, "true", "false") or any(
+                    (
+                        args.name,
+                        args.config_path,
+                        args.copy_to,
+                        args.copy_prompts_to,
+                        args.overwrite,
+                        args.check,
+                        args.print,
+                        args.test,
+                    )
+                ):
+                    raise ValueError("Use config pretty [true|false] [--json]")
+                if args.llm_action is not None:
+                    set_pretty(args.llm_action == "true")
+                enabled = pretty_enabled()
+                if args.json:
+                    print(json.dumps({"pretty": enabled}))
+                else:
+                    print("pretty: " + ("true" if enabled else "false"))
+                return _finalize_activity(
+                    args, activity_context, activity_start_time, 0
+                )
             if args.domain == "credentials":
                 from ._config_setup import run_credentials_set
 
@@ -2714,11 +2840,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if args.check:
                     print(f"Config domain: {payload['domain']}")
                     print(f"Active config: {payload['config_path']}")
-                    print(f"Valid: {payload['valid']}")
+                    print(
+                        _color_status(
+                            f"Valid: {payload['valid']}",
+                            "passed" if payload["valid"] else "failed",
+                        )
+                    )
                     for error in payload["errors"]:
-                        print(f"Error: {error}")
+                        print(_color_status(f"Error: {error}", "failed"))
                     for warning in payload["warnings"]:
-                        print(f"Warning: {warning}")
+                        print(_color_status(f"Warning: {warning}", "warning"))
                     return _finalize_activity(
                         args,
                         activity_context,
@@ -2944,7 +3075,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 and isinstance(payload, dict)
                 and payload.get("kind") == "Error"
             ):
-                print(payload["error"], file=sys.stderr)
+                print(
+                    _color_status(payload["error"], "failed", stream=sys.stderr),
+                    file=sys.stderr,
+                )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, exit_code
                 )
@@ -2963,23 +3097,62 @@ def main(argv: Optional[List[str]] = None) -> int:
                 elif args.recipe_command == "validate":
                     recipe = payload.get("recipe", {})
                     print(f"Recipe: {recipe.get('id') or args.recipe}")
-                    print(f"Valid: {payload.get('valid')}")
+                    print(
+                        _color_status(
+                            f"Valid: {payload.get('valid')}",
+                            (
+                                "passed"
+                                if payload.get("valid") is True
+                                else (
+                                    "failed"
+                                    if payload.get("valid") is False
+                                    else "warning"
+                                )
+                            ),
+                        )
+                    )
                     for error in payload.get("errors", []):
-                        print(f"Error: {error}")
+                        print(_color_status(f"Error: {error}", "failed"))
                     for warning in payload.get("warnings", []):
-                        print(f"Warning: {warning}")
+                        print(_color_status(f"Warning: {warning}", "warning"))
                 elif args.recipe_command == "catalog":
                     print(f"RecipeCatalog: {payload.get('output')}")
-                    print(f"Valid: {payload.get('valid')}")
+                    print(
+                        _color_status(
+                            f"Valid: {payload.get('valid')}",
+                            (
+                                "passed"
+                                if payload.get("valid") is True
+                                else (
+                                    "failed"
+                                    if payload.get("valid") is False
+                                    else "warning"
+                                )
+                            ),
+                        )
+                    )
                     for error in payload.get("errors", []):
-                        print(f"Error: {error}")
+                        print(_color_status(f"Error: {error}", "failed"))
                 elif args.recipe_command == "starter-catalog-check":
                     print(f"Starter RecipeCatalog: {payload.get('catalog')}")
-                    print(f"Valid: {payload.get('valid')}")
+                    print(
+                        _color_status(
+                            f"Valid: {payload.get('valid')}",
+                            (
+                                "passed"
+                                if payload.get("valid") is True
+                                else (
+                                    "failed"
+                                    if payload.get("valid") is False
+                                    else "warning"
+                                )
+                            ),
+                        )
+                    )
                     for error in payload.get("errors", []):
-                        print(f"Error: {error}")
+                        print(_color_status(f"Error: {error}", "failed"))
                     for warning in payload.get("warnings", []):
-                        print(f"Warning: {warning}")
+                        print(_color_status(f"Warning: {warning}", "warning"))
                 elif args.recipe_command == "init":
                     print(f"Recipe workspace: {payload.get('workspace')}")
                     print(f"Recipe: {payload.get('recipe')}")
@@ -2989,7 +3162,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 elif args.recipe_command == "explain":
                     recipe = payload.get("recipe", {})
                     print(f"Recipe: {recipe.get('id') or args.recipe}")
-                    print(f"Valid: {payload.get('valid')}")
+                    print(
+                        _color_status(
+                            f"Valid: {payload.get('valid')}",
+                            (
+                                "passed"
+                                if payload.get("valid") is True
+                                else (
+                                    "failed"
+                                    if payload.get("valid") is False
+                                    else "warning"
+                                )
+                            ),
+                        )
+                    )
                     print(f"Source: {payload.get('source')}")
                     print(f"Steps: {len(payload.get('steps', []))}")
                     for step in payload.get("steps", []):
@@ -3110,7 +3296,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 for artifact in artifacts:
                     print(f"- {artifact.name}: {artifact.output_path}")
                     for error in artifact.errors:
-                        print(f"  - {error}")
+                        print(_color_status(f"  - {error}", "failed"))
                     for note in artifact.review_notes:
                         print(f"  Review: {note}")
                     for gap in artifact.evidence_gaps:
@@ -3197,9 +3383,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                         )
                     )
                 else:
-                    print("Generated catalog is invalid:", file=sys.stderr)
+                    print(
+                        _color_status(
+                            "Generated catalog is invalid:", "failed", stream=sys.stderr
+                        ),
+                        file=sys.stderr,
+                    )
                     for error in build_result.errors:
-                        print(f"- {error}", file=sys.stderr)
+                        print(
+                            _color_status(f"- {error}", "failed", stream=sys.stderr),
+                            file=sys.stderr,
+                        )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -3308,7 +3502,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     f"{vocabulary_result.section_count} sections"
                 )
                 for error in vocabulary_result.errors:
-                    print(f"- {error}")
+                    print(_color_status(f"- {error}", "failed"))
             return _finalize_activity(
                 args,
                 activity_context,
@@ -3408,9 +3602,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 state = "valid" if result["valid"] else "invalid"
                 print("ODPV profile %s" % state)
                 for warning in result["warnings"]:
-                    print("- WARNING: %s" % warning)
+                    print(_color_status("- WARNING: %s" % warning, "warning"))
                 for error in result["errors"]:
-                    print("- ERROR: %s" % error)
+                    print(_color_status("- ERROR: %s" % error, "failed"))
             return _finalize_activity(
                 args, activity_context, activity_start_time, 0 if result["valid"] else 1
             )
@@ -3461,7 +3655,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 for item in result["transformations"]["refused"]:
                     print("- REFUSED: %s" % item["reason"])
                 for item in result["transformations"]["skipped"]:
-                    print("- SKIPPED: %s" % item["reason"])
+                    print(_color_status("- SKIPPED: %s" % item["reason"], "warning"))
             return _finalize_activity(
                 args,
                 activity_context,
@@ -3552,9 +3746,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                         )
                     )
                 else:
-                    print("Generated graph is invalid:", file=sys.stderr)
+                    print(
+                        _color_status(
+                            "Generated graph is invalid:", "failed", stream=sys.stderr
+                        ),
+                        file=sys.stderr,
+                    )
                     for error in build_result.errors:
-                        print(f"- {error}", file=sys.stderr)
+                        print(
+                            _color_status(f"- {error}", "failed", stream=sys.stderr),
+                            file=sys.stderr,
+                        )
                 return _finalize_activity(
                     args, activity_context, activity_start_time, 1
                 )
@@ -3637,7 +3839,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             else:
                 print("ODPG Analysis:")
                 for warning in graph_result.warnings:
-                    print(f"- Warning: {warning}")
+                    print(_color_status(f"- Warning: {warning}", "warning"))
                 for item in analysis:
                     print(f"- {item}")
             return _finalize_activity(args, activity_context, activity_start_time, 0)
@@ -3697,7 +3899,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.json:
                 print(json.dumps(payload, indent=2))
             else:
-                print(f"Graph Explorer generated successfully: {output}")
+                print(
+                    _color_status(
+                        f"Graph Explorer generated successfully: {output}", "passed"
+                    )
+                )
             return _finalize_activity(args, activity_context, activity_start_time, 0)
 
         if args.command == "odpg-convert":
@@ -3724,7 +3930,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if args.json:
                     print(json.dumps(payload, indent=2))
                 else:
-                    print(f"ODPG graph written successfully: {args.output}")
+                    print(
+                        _color_status(
+                            f"ODPG graph written successfully: {args.output}", "passed"
+                        )
+                    )
             else:
                 print(dump_graph_yaml(document), end="")
             return _finalize_activity(args, activity_context, activity_start_time, 0)
@@ -3952,7 +4162,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print(f"Created: {len(payload['created'])}")
                     print(f"Updated: {len(payload['updated'])}")
                 for warning in payload.get("warnings", []):
-                    print(f"Warning: {warning}")
+                    print(_color_status(f"Warning: {warning}", "warning"))
             return _finalize_activity(
                 args,
                 activity_context,
@@ -3983,27 +4193,27 @@ def _print_validation_report(document: str, result: "ValidationResult") -> None:
     if result.version:
         print(f"✓ Detected version: {result.version}")
     if result.valid:
-        print("✓ Schema validation passed")
-        print(f"✓ {spec_label} validation passed")
+        print(_color_status("✓ Schema validation passed", "passed"))
+        print(_color_status(f"✓ {spec_label} validation passed", "passed"))
         if result.warnings:
             print()
             for warning in result.warnings:
-                print(f"! {warning}")
+                print(_color_status(f"! {warning}", "warning"))
         if result.hints:
             print()
             for hint in result.hints:
                 print(f"i {hint}")
         print()
-        print("Validation successful!")
+        print(_color_status("Validation successful!", "passed"))
         return
 
-    print("✗ Schema validation failed")
+    print(_color_status("✗ Schema validation failed", "failed"))
     print()
-    print("Validation failed.")
+    print(_color_status("Validation failed.", "failed"))
     for error in result.errors:
-        print(f"✗ {error}")
+        print(_color_status(f"✗ {error}", "failed"))
     for warning in result.warnings:
-        print(f"! {warning}")
+        print(_color_status(f"! {warning}", "warning"))
     for hint in result.hints:
         print(f"i {hint}")
 
