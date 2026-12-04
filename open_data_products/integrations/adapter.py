@@ -42,6 +42,10 @@ def open_integration(profile: ConnectionProfile) -> PlatformAdapter:
         from .aws import AWSDiscovery
 
         return AWSDiscovery.from_profile(profile)
+    if profile.platform == "datahub":
+        from .datahub import DataHubAdapter
+
+        return DataHubAdapter(profile)
     if profile.platform == "openmetadata":
         from .openmetadata import OpenMetadataAdapter
 

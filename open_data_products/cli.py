@@ -1938,6 +1938,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._catalog_cli import add_catalog_parser
 
     add_catalog_parser(subparsers)
+    from .integrations._datahub_cli import add_datahub_parser
+
+    add_datahub_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -2005,6 +2008,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "products",
             "openmetadata",
             "databricks",
+            "datahub",
             "jira",
         ) and not (
             args.command == "connect"
@@ -2183,6 +2187,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_catalog(args)
+            )
+        if args.command == "datahub":
+            from .integrations._datahub_cli import handle_datahub
+
+            return _finalize_activity(
+                args, activity_context, activity_start_time, handle_datahub(args)
             )
         if args.command == "databricks":
             from .integrations._ontos_cli import handle_ontos

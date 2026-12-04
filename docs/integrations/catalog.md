@@ -1,6 +1,6 @@
 # Common catalog discovery
 
-The common catalog façade provides the same read-only commands for OpenMetadata, Databricks Ontos and the AWS preview. It uses existing platform adapters and does not change write behavior. AWS live verification covers specific configurations and synthetic resources; see the AWS guide for details.
+The common catalog façade provides the same read-only commands for OpenMetadata, DataHub, Databricks Ontos and the AWS preview. It uses existing platform adapters and does not change write behavior. AWS live verification covers specific configurations and synthetic resources; DataHub has not been verified live. See the platform guides for details.
 
 Select an existing connection:
 
@@ -37,7 +37,7 @@ open-data-products catalog schema --database DATABASE --table TABLE --json
 
 `asset` accepts `--revision`; `schema` accepts `--catalog-id` when needed. These operations currently report unsupported for other platforms; they do not imply cross-platform capability or schema equivalence.
 
-`catalog draft --id PRODUCT_ID --language en --json` creates an AWS ODPS 4.2 draft in the response without modifying AWS. AWS requires an explicit language; the draft is incomplete and includes validation and mapping evidence. Ontos also supports its existing native draft mapping, with English as an explicit mapping assumption; OpenMetadata draft generation is not supported by this command. `catalog compare --id PRODUCT_ID --source product.yaml --language en --json` compares against the selected connection. OpenMetadata also requires `--domain`; Ontos comparison supports English. AWS comparison covers only name and description and reports other fields as unverified. See the AWS guide for details.
+`catalog draft --id PRODUCT_ID --language en --json` creates an AWS ODPS 4.2 draft in the response without modifying AWS. AWS requires an explicit language; the draft is incomplete and includes validation and mapping evidence. Ontos also supports its existing native draft mapping, with English as an explicit mapping assumption; OpenMetadata and DataHub draft generation are not supported by this command. `catalog compare --id PRODUCT_ID --source product.yaml --json` compares against the selected connection. OpenMetadata requires `--domain`; AWS requires `--language` and compares only name and description, reporting other fields as unverified. DataHub compares an SDK-preserved ODPS source and the current native name and description; it cannot reconstruct a source that was not preserved. See the platform guides for details.
 
 Python callers can reuse the same façade:
 
