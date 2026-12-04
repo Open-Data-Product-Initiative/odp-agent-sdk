@@ -34,6 +34,14 @@ No credential values belong in this file. The AWS SDK resolves credentials using
 ```sh
 open-data-products config connections list --json
 open-data-products connect aws
+open-data-products aws products list --scope inventory --json
+open-data-products aws products search "sales" --scope listings --json
+open-data-products aws products get --id PRODUCT_ID --json
+open-data-products aws products revisions --id PRODUCT_ID --json
+open-data-products aws assets get --id ASSET_ID --json
+open-data-products aws schema get --database DATABASE --table TABLE --json
+
+# Equivalent shared catalog commands
 open-data-products catalog list --scope inventory --json
 open-data-products catalog search "sales" --scope listings --json
 open-data-products catalog get --id PRODUCT_ID --json

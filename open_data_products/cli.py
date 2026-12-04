@@ -1987,12 +1987,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._ontos_cli import add_ontos_parser
 
     add_ontos_parser(subparsers)
-    from .integrations._catalog_cli import add_catalog_parser
-
-    add_catalog_parser(subparsers)
     from .integrations._datahub_cli import add_datahub_parser
 
     add_datahub_parser(subparsers)
+    from .integrations._catalog_cli import add_aws_parser, add_catalog_parser
+
+    add_catalog_parser(subparsers)
+    add_aws_parser(subparsers)
 
     from ._cli_help import show_focused_help
 
@@ -2262,7 +2263,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finalize_activity(
                 args, activity_context, activity_start_time, handle_integrations(args)
             )
-        if args.command == "catalog":
+        if args.command in ("catalog", "aws"):
             from .integrations._catalog_cli import handle_catalog
 
             return _finalize_activity(

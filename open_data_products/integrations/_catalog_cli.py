@@ -46,63 +46,91 @@ def add_catalog_parser(subparsers):
                 "compare": "Compare an ODPS source to a product when supported",
             }[action],
         )
-        command.add_argument("--config", help="Connection configuration YAML")
+        _add_catalog_arguments(command, action)
+
+
+def _add_catalog_arguments(command, action):
+    command.add_argument("--config", help="Connection configuration YAML")
+    command.add_argument(
+        "--connection", help="Named connection; defaults to workspace selection"
+    )
+    command.add_argument("--json", action="store_true", help="Emit structured JSON")
+    if action in ("list", "search"):
         command.add_argument(
-            "--connection", help="Named connection; defaults to workspace selection"
+            "--scope",
+            choices=("inventory", "listings"),
+            help="AWS: inventory is project products; listings are published products",
         )
-        command.add_argument("--json", action="store_true", help="Emit structured JSON")
-        if action in ("list", "search"):
-            command.add_argument(
-                "--scope",
-                choices=("inventory", "listings"),
-                help="AWS: inventory is project products; listings are published products",
-            )
-            command.add_argument(
-                "--limit", type=int, default=20, help="Maximum results per page (1–50)"
-            )
-            command.add_argument(
-                "--cursor", help="Continuation cursor returned by the previous page"
-            )
-        if action == "search":
-            command.add_argument("query", help="Text to search")
-        if action in ("get", "revisions", "asset", "draft", "compare"):
-            command.add_argument(
-                "--id",
-                required=True,
-                help="Asset identifier" if action == "asset" else "Product identifier",
-            )
-        if action in ("get", "asset", "draft", "compare"):
-            command.add_argument(
-                "--revision", help="Revision to retrieve, where supported"
-            )
-        if action == "revisions":
-            command.add_argument(
-                "--cursor", help="Continuation cursor from the previous page"
-            )
-        if action == "schema":
-            command.add_argument(
-                "--database", required=True, help="Database containing the table"
-            )
-            command.add_argument("--table", required=True, help="Table name")
-            command.add_argument(
-                "--catalog-id", help="AWS Glue catalog ID, when needed"
-            )
-        if action in ("draft", "compare"):
-            command.add_argument(
-                "--language",
-                help="Explicit ISO 639-1 language; required for AWS",
-            )
-        if action == "compare":
-            command.add_argument(
-                "--source", required=True, help="Local ODPS YAML or JSON source"
-            )
-            command.add_argument("--domain", help="OpenMetadata domain when required")
+        command.add_argument(
+            "--limit", type=int, default=20, help="Maximum results per page (1–50)"
+        )
+        command.add_argument(
+            "--cursor", help="Continuation cursor returned by the previous page"
+        )
+    if action == "search":
+        command.add_argument("query", help="Text to search")
+    if action in ("get", "revisions", "asset", "draft", "compare"):
+        command.add_argument(
+            "--id",
+            required=True,
+            help="Asset identifier" if action == "asset" else "Product identifier",
+        )
+    if action in ("get", "asset", "draft", "compare"):
+        command.add_argument("--revision", help="Revision to retrieve, where supported")
+    if action == "revisions":
+        command.add_argument(
+            "--cursor", help="Continuation cursor from the previous page"
+        )
+    if action == "schema":
+        command.add_argument(
+            "--database", required=True, help="Database containing the table"
+        )
+        command.add_argument("--table", required=True, help="Table name")
+        command.add_argument("--catalog-id", help="AWS Glue catalog ID, when needed")
+
+    if action in ("draft", "compare"):
+        command.add_argument(
+            "--language", help="Explicit ISO 639-1 language; required for AWS"
+        )
+    if action == "compare":
+        command.add_argument(
+            "--source", required=True, help="Local ODPS YAML or JSON source"
+        )
+        command.add_argument("--domain", help="OpenMetadata domain when required")
+
+
+def add_aws_parser(subparsers):
+    """Register AWS commands using the shared catalog operations."""
+    parser = subparsers.add_parser("aws", help="Inspect AWS DataZone and Glue")
+    groups = parser.add_subparsers(dest="aws_group", required=True)
+    for group, operations in (
+        ("products", ("list", "search", "get", "revisions")),
+        ("assets", ("get",)),
+        ("schema", ("get",)),
+    ):
+        group_parser = groups.add_parser(group, help="Inspect AWS " + group)
+        actions = group_parser.add_subparsers(dest="aws_action", required=True)
+        for operation in operations:
+            action = {"assets": "asset", "schema": "schema"}.get(group, operation)
+            description = {
+                "list": "List inventory products or published listings",
+                "search": "Search inventory products or published listings",
+                "get": "Retrieve a product summary",
+                "revisions": "List product revisions",
+                "asset": "Retrieve an asset",
+                "schema": "Retrieve a Glue table schema",
+            }[action]
+            command = actions.add_parser(operation, help=description)
+            command.set_defaults(catalog_action=action)
+            _add_catalog_arguments(command, action)
 
 
 def handle_catalog(args):
     """Execute a common read-only catalog operation."""
     try:
         _, profile = _select(args.config, args.connection)
+        if args.command == "aws" and profile.platform != "aws":
+            raise IntegrationError("Select an AWS connection")
         with open_integration(profile) as adapter:
             facade = CatalogFacade(adapter)
             if args.catalog_action in ("list", "search"):
