@@ -47,41 +47,59 @@ jobs:
           DISPATCH_VERSION: ${{ github.event.inputs.version }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          EXPECTED_VERSION="${DISPATCH_VERSION:-${RELEASE_TAG#v}}"
-          if [ -z "$EXPECTED_VERSION" ]; then
-            echo "Expected version is empty"
-            exit 1
-          fi
-
-          PACKAGE_VERSION="$(
-            python - <<'PY'
+          python - <<'PYCODE'
+          import os
           import re
+          try:
+              import tomllib
+          except ModuleNotFoundError:
+              import tomli as tomllib
           from pathlib import Path
 
+          tag = os.environ.get("RELEASE_TAG", "")
+          expected = os.environ.get("DISPATCH_VERSION") or (tag[1:] if tag.startswith("v") else tag)
           source = Path("open_data_products/__init__.py").read_text(encoding="utf-8")
-          match = re.search(r'^__version__ = ["\']([^"\']+)["\']', source, re.MULTILINE)
-          if not match:
-              raise SystemExit("Could not find open_data_products.__version__")
-          print(match.group(1))
-          PY
-          )"
-
-          if [ "$PACKAGE_VERSION" != "$EXPECTED_VERSION" ]; then
-            echo "Package version $PACKAGE_VERSION does not match expected $EXPECTED_VERSION"
-            exit 1
-          fi
+          match = re.search(r'^__version__ = "([^"]+)"', source, re.MULTILINE)
+          if not expected or not match:
+              raise SystemExit("Expected release version or SDK version is missing")
+          version = match.group(1)
+          if version != expected:
+              raise SystemExit(f"SDK version {version} does not match {expected}")
+          for package in ("jira", "databricks"):
+              metadata = tomllib.loads(Path(f"packages/{package}/pyproject.toml").read_text())
+              if metadata["project"]["version"] != version:
+                  raise SystemExit(f"{package} version must match SDK version {version}")
+          PYCODE
 
       - name: Build distribution
-        run: python -m build --quiet
+        run: |
+          python -m build --quiet
+          python -m build --quiet packages/jira --outdir dist-jira
+          python -m build --quiet packages/databricks --outdir dist-databricks
 
       - name: Check distribution metadata
-        run: python -m twine check dist/*
+        run: python -m twine check dist/* dist-jira/* dist-databricks/*
 
       - name: Upload distribution artifact
         uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist/*
+          path: |
+            dist/*
+            dist-jira/*
+            dist-databricks/*
+
+      - name: Publish Jira distribution to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-jira/
+          attestations: ${{ github.event_name != 'workflow_dispatch' || inputs.attestations }}
+
+      - name: Publish Databricks distribution to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-databricks/
+          attestations: ${{ github.event_name != 'workflow_dispatch' || inputs.attestations }}
 
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

@@ -65,6 +65,8 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install development dependencies
 pip install -e ".[dev]"
+pip install --no-deps -e packages/jira  # Jira integration tests
+pip install -e packages/databricks  # Databricks integration tests
 
 # Install pre-commit hooks (optional but recommended)
 pip install pre-commit

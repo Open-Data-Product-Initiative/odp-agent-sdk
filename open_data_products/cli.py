@@ -1984,9 +1984,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .integrations._guided_cli import add_guided_parsers
 
     add_guided_parsers(subparsers)
-    from .integrations._ontos_cli import add_ontos_parser
+    try:
+        import open_data_products_databricks  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name != "open_data_products_databricks":
+            raise
+        databricks_parser = subparsers.add_parser(
+            "databricks",
+            help="Install open-data-products[databricks] to use Databricks",
+        )
+        databricks_parser.add_argument("arguments", nargs=argparse.REMAINDER)
+        databricks_parser.set_defaults(databricks_extra_missing=True)
+    else:
+        from .integrations._ontos_cli import add_ontos_parser
 
-    add_ontos_parser(subparsers)
+        add_ontos_parser(subparsers)
     from .integrations._datahub_cli import add_datahub_parser
 
     add_datahub_parser(subparsers)
@@ -2276,6 +2288,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 args, activity_context, activity_start_time, handle_datahub(args)
             )
         if args.command == "databricks":
+            if getattr(args, "databricks_extra_missing", False):
+                raise ValueError(
+                    "Databricks integration requires the optional extra: "
+                    "pip install 'open-data-products[databricks]'"
+                )
             if args.databricks_service == "ontos":
                 from .integrations._ontos_cli import handle_ontos
 
