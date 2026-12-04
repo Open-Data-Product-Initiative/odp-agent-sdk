@@ -1009,7 +1009,7 @@ class TestCLIManifest:
         assert exc.value.code == 0
         assert "connect status" in capsys.readouterr().out
 
-    def test_top_level_help_guides_users_to_shared_catalog(self, capsys):
+    def test_top_level_help_shows_aws_and_shared_catalog(self, capsys):
         from open_data_products.cli import main
 
         with pytest.raises(SystemExit) as exc:
@@ -1017,10 +1017,11 @@ class TestCLIManifest:
         assert exc.value.code == 0
         output = capsys.readouterr().out
         assert "    catalog " in output
-        assert "    aws " not in output
-        with pytest.raises(SystemExit) as invalid:
+        assert "    aws " in output
+        with pytest.raises(SystemExit) as exc:
             main(["aws", "--help"])
-        assert invalid.value.code != 0
+        assert exc.value.code == 0
+        assert "products" in capsys.readouterr().out
 
     def test_common_catalog_discovery_help_is_available(self, capsys):
         from open_data_products.cli import main

@@ -557,3 +557,74 @@ def test_mcp_export_rejects_aws_only_options_for_other_platforms(monkeypatch, tm
     assert result["isError"]
     assert not target.exists()
     adapter.get_product.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "aws_args,catalog_args",
+    [
+        (
+            ["products", "list", "--scope", "inventory", "--limit", "4"],
+            ["list", "--scope", "inventory", "--limit", "4"],
+        ),
+        (
+            ["products", "search", "sales", "--scope", "listings", "--cursor", "next"],
+            ["search", "sales", "--scope", "listings", "--cursor", "next"],
+        ),
+        (
+            ["products", "get", "--id", "p", "--revision", "2"],
+            ["get", "--id", "p", "--revision", "2"],
+        ),
+        (
+            ["products", "revisions", "--id", "p", "--cursor", "next"],
+            ["revisions", "--id", "p", "--cursor", "next"],
+        ),
+        (
+            ["assets", "get", "--id", "a", "--revision", "2"],
+            ["asset", "--id", "a", "--revision", "2"],
+        ),
+        (
+            ["schema", "get", "--database", "db", "--table", "t", "--catalog-id", "c"],
+            ["schema", "--database", "db", "--table", "t", "--catalog-id", "c"],
+        ),
+    ],
+)
+def test_aws_cli_matches_shared_catalog(aws_args, catalog_args, monkeypatch, capsys):
+    from open_data_products.integrations import _catalog_cli
+
+    profile = SimpleNamespace(platform="aws")
+    adapter = Mock()
+    adapter.__enter__ = Mock(return_value=adapter)
+    adapter.__exit__ = Mock(return_value=None)
+    facade_mock = Mock()
+    for method in ("products", "get", "revisions", "asset", "schema"):
+        getattr(facade_mock, method).return_value = {"result": method}
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    monkeypatch.setattr(_catalog_cli, "_select", lambda *args: (None, profile))
+    monkeypatch.setattr(_catalog_cli, "open_integration", lambda profile: adapter)
+    monkeypatch.setattr(_catalog_cli, "CatalogFacade", lambda adapter: facade_mock)
+
+    assert main(["catalog"] + catalog_args + ["--json"]) == 0
+    expected_output = json.loads(capsys.readouterr().out)
+    expected_call = facade_mock.mock_calls[-1]
+    facade_mock.reset_mock()
+    assert main(["aws"] + aws_args + ["--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == expected_output
+    assert facade_mock.mock_calls == [expected_call]
+
+
+def test_aws_cli_rejects_non_aws_connection(monkeypatch, capsys):
+    from open_data_products.integrations import _catalog_cli
+
+    monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    monkeypatch.setattr(
+        _catalog_cli,
+        "_select",
+        lambda *args: (None, SimpleNamespace(platform="datahub")),
+    )
+    monkeypatch.setattr(
+        _catalog_cli,
+        "open_integration",
+        lambda profile: pytest.fail("unexpected connection"),
+    )
+    assert main(["aws", "products", "get", "--id", "p", "--json"]) == 1
+    assert "Select an AWS connection" in capsys.readouterr().out
