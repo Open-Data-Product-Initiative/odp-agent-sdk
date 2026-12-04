@@ -4501,7 +4501,9 @@ def test_refresh_reports_product_left_after_reference_publish_failure(
             return "product: {productID: new-proposal, name: New Proposal}\nevidenceGaps: []\n"
         return fake_portfolio_client(prompt, model)
 
-    original = portfolio._publish_checked_artifacts
+    from open_data_products import _portfolio_workflows as workflows
+
+    original = workflows._publish_checked_artifacts
 
     def fail_publish(artifacts, destination, kind):
         if (
@@ -4511,7 +4513,7 @@ def test_refresh_reports_product_left_after_reference_publish_failure(
             raise OSError("reference write unavailable")
         return original(artifacts, destination, kind)
 
-    monkeypatch.setattr(portfolio, "_publish_checked_artifacts", fail_publish)
+    monkeypatch.setattr(workflows, "_publish_checked_artifacts", fail_publish)
     result = refresh_portfolio(workspace, client=client, model="test-model")
     product = workspace / "odps" / "products" / "new-proposal.yaml"
     assert product.exists()
@@ -5609,7 +5611,9 @@ def test_failed_refresh_preserves_original_html_in_snapshot(
     def failed_graph(*args, **kwargs):
         raise RuntimeError("Graph service failed")
 
-    monkeypatch.setattr(portfolio, "build_graph", failed_graph)
+    from open_data_products import _portfolio_workflows as workflows
+
+    monkeypatch.setattr(workflows, "build_graph", failed_graph)
     with pytest.raises(RuntimeError, match="Graph service failed"):
         refresh_portfolio(
             workspace,
