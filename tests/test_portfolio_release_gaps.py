@@ -291,7 +291,9 @@ def test_workspace_snapshots_do_not_overwrite_when_created_in_same_second(
         def now(cls, tz=None):
             return datetime(2026, 1, 1, tzinfo=timezone.utc)
 
-    monkeypatch.setattr(portfolio, "datetime", FrozenClock)
+    from open_data_products import _portfolio_workflows as workflows
+
+    monkeypatch.setattr(workflows, "datetime", FrozenClock)
     assert portfolio._snapshot_existing_workspace(tmp_path, "PortfolioSync") is None
     (tmp_path / "index.html").write_text("first")
     (tmp_path / "portfolio.yaml").write_text("name: first\n")

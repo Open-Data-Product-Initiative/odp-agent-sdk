@@ -79,10 +79,48 @@ def test_readme_uses_the_dynamic_pypi_version_badge() -> None:
     assert "badge.fury.io/py/open-data-products" not in content
 
 
+def test_readme_describes_dcat_and_dprod_interoperability_boundaries() -> None:
+    """The release overview keeps catalog conversion claims evidence-bounded."""
+    content = README.read_text(encoding="utf-8")
+
+    assert "Catalog interoperability stays deliberately conservative" in content
+    assert "Neither workflow approves a product" in content
+    documentation = content.split("## Documentation", maxsplit=1)[1]
+    assert "[DPROD interoperability]" in documentation
+
+
+def test_readme_github_links_are_pinned_to_the_release_tag() -> None:
+    """PyPI readers must reach the documentation shipped by this release."""
+    content = README.read_text(encoding="utf-8")
+
+    assert "github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/" in content
+    assert "github.com/Open-Data-Product-Initiative/odps-python/tree/v0.7.0/" in content
+    assert (
+        "github.com/Open-Data-Product-Initiative/odps-python/blob/main/" not in content
+    )
+    assert (
+        "github.com/Open-Data-Product-Initiative/odps-python/tree/main/" not in content
+    )
+
+
 def test_package_metadata_includes_mcp_package() -> None:
     content = PYPROJECT.read_text(encoding="utf-8")
 
     assert '"open_data_products.mcp",' in content
+
+
+def test_package_metadata_includes_interoperability_helpers() -> None:
+    """DCAT and DPROD package imports require the internal interop package."""
+    content = PYPROJECT.read_text(encoding="utf-8")
+
+    assert '"open_data_products._interop",' in content
+
+
+def test_explicit_package_data_does_not_trigger_implicit_discovery() -> None:
+    """Data-only directories remain package data, not namespace packages."""
+    metadata = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+
+    assert metadata["tool"]["setuptools"]["include-package-data"] is False
 
 
 def test_package_metadata_includes_portfolio_icon_assets() -> None:
@@ -123,7 +161,7 @@ def test_markdown_links_point_to_existing_repo_files() -> None:
     markdown_link = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
     missing = []
 
-    for path in [README := REPO_ROOT / "README.md", *DOCS_DIR.rglob("*.md")]:
+    for path in [README, *DOCS_DIR.rglob("*.md")]:
         for match in markdown_link.finditer(path.read_text(encoding="utf-8")):
             target = match.group(1).split("#", 1)[0]
             if not target or "://" in target or target.startswith("mailto:"):
