@@ -548,12 +548,52 @@ def run_setup(
         metadata_platform = "datahub" if platform == "datahub" else "openmetadata"
         choice = "3" if platform == "jira_cloud" else "2"
     else:
+        from ._optional_extensions import discover_setup_plugins
+
         _print_setup_overview()
+        setup_plugins = discover_setup_plugins()
         print("Start from a goal: 6) Get to a first result (recommended)")
         print(
             "Configure: 1) LLM provider  2) OpenMetadata  3) Jira  4) LLM, OpenMetadata and Jira  5) Organization  8) Databricks Ontos  9) Optional extensions"
         )
+        if setup_plugins:
+            print("Installed plugin setup (runs selected plugin code):")
+            for index, (name, distribution, version, _) in enumerate(setup_plugins, 10):
+                print(
+                    "  "
+                    + str(index)
+                    + ") "
+                    + name
+                    + " ("
+                    + distribution
+                    + " "
+                    + version
+                    + ")"
+                )
         choice = _prompt("Selection")
+        plugin_index = (
+            int(choice) - 10 if choice.isascii() and choice.isdecimal() else -1
+        )
+        if 0 <= plugin_index < len(setup_plugins):
+            name, _, _, entry = setup_plugins[plugin_index]
+            try:
+                handler = entry.load()
+                if not callable(handler):
+                    raise TypeError("entry point is not callable")
+                result = handler()
+                if result is None:
+                    return 0
+                if type(result) is not int:
+                    raise TypeError("setup handler must return an integer or None")
+                return result
+            except Exception as exc:
+                raise ValueError(
+                    "Plugin setup '"
+                    + name
+                    + "' failed ("
+                    + type(exc).__name__
+                    + "). Check the plugin's installation and setup documentation."
+                ) from None
         if choice == "8":
             return _setup_ontos_connection()
         if choice == "9":
@@ -593,7 +633,7 @@ def run_setup(
 
         return edit_organization()
     if choice not in ("1", "2", "3", "4", "7"):
-        raise ValueError("Choose 1, 2, 3, 4, 5, 6, 8 or 9")
+        raise ValueError("Choose a listed setup option")
     llm, metadata, jira = (
         choice in ("1", "4", "7"),
         choice in ("2", "4"),
