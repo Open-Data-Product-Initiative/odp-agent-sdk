@@ -38,6 +38,10 @@ extensions. Extension status is local dependency detection, not proof that an
 integration can connect. Setup provides installation commands but does not
 install packages; use the same Python environment as the SDK.
 
+Installed plugins can add their own interactive setup options by registering a
+configuration entry point. Setup discovers them from installed package metadata
+and runs plugin code only when selected. See the [plugin setup guide](docs/user/plugin-setup.md).
+
 Optional extras:
 
 ```bash

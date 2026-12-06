@@ -1,6 +1,8 @@
 """Inspect optional SDK dependency availability without installing software."""
 
+import configparser
 from importlib import metadata, util
+import re
 import shutil
 import sys
 
@@ -18,6 +20,48 @@ _EXTENSIONS = (
     ("llama-cpp", "Embedded llama.cpp model provider", "llama-cpp-python"),
     ("dev", "Development and testing tools", None),
 )
+
+_PLUGIN_SETUP_GROUP = "open_data_products.config_setup"
+
+
+def discover_setup_plugins():
+    """Find installed plugin setup entry points without importing plugin code."""
+    found = []
+    for dist in metadata.distributions():
+        try:
+            distribution = dist.metadata.get("Name", "")
+            version = dist.version
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", distribution):
+                continue
+            if not isinstance(version, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._+!-]{0,79}", version
+            ):
+                continue
+            for entry in dist.entry_points:
+                if entry.group != _PLUGIN_SETUP_GROUP:
+                    continue
+                # Entry point names are displayed in the terminal and in JSON.
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", entry.name):
+                    continue
+                found.append((entry.name, distribution, version, entry))
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            OSError,
+            configparser.Error,
+        ):
+            continue
+    return sorted(found, key=lambda item: (item[0].lower(), item[1].lower(), item[2]))
+
+
+def setup_plugin_descriptions(plugins):
+    """Describe discovered entry points without importing their implementations."""
+    return [
+        {"name": name, "distribution": distribution, "version": version}
+        for name, distribution, version, _ in plugins
+    ]
 
 
 def _distribution_version(name):
@@ -111,8 +155,9 @@ def print_extensions(*, as_json=False):
     import json
 
     items = extension_status()
+    plugins = setup_plugin_descriptions(discover_setup_plugins())
     if as_json:
-        print(json.dumps({"extensions": items}, indent=2))
+        print(json.dumps({"extensions": items, "setup_plugins": plugins}, indent=2))
     else:
         print("Optional extensions (local detection only; no installation):")
         for item in items:
@@ -133,4 +178,17 @@ def print_extensions(*, as_json=False):
                 )
             print("    " + item["note"])
             print("    Install: " + item["install"])
+        print("Installed plugin setup options (metadata only):")
+        if not plugins:
+            print("  None detected.")
+        for plugin in plugins:
+            print(
+                "  "
+                + plugin["name"]
+                + " — "
+                + plugin["distribution"]
+                + " "
+                + plugin["version"]
+            )
+        print("  Configure: open-data-products config setup")
     return 0

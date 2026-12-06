@@ -675,7 +675,7 @@ Operations must preserve native identity and provenance, make unsupported
 capabilities explicit, and invoke `require_write_access` before any future
 mutation. A write-enabled profile does not grant platform permission. The
 adapter should return typed, sanitized errors and never infer permission from
-connectivity. Third-party plugin discovery is not implemented.
+connectivity. Configuration setup entry points can be discovered as described in the [plugin setup guide](../user/plugin-setup.md); this does not automatically register platform adapters.
 
 ## Opt-in live checks
 
