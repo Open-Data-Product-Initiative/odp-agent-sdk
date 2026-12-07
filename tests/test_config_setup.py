@@ -1374,3 +1374,138 @@ def test_datahub_connection_can_be_added_and_listed(tmp_path, monkeypatch, capsy
     assert main(["config", "connections", "list", "--json"]) == 0
     entry = json.loads(capsys.readouterr().out)["connections"][0]
     assert entry["supported"] is True
+
+
+def _install_setup_plugin_metadata(
+    tmp_path, monkeypatch, *, target="example_plugin:setup"
+):
+    """Create installed-distribution metadata and a plugin on an isolated path."""
+    site = tmp_path / "site"
+    site.mkdir()
+    info = site / "example_commercial_plugin-1.2.3.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: example-commercial-plugin\nVersion: 1.2.3\n",
+        encoding="utf-8",
+    )
+    (info / "entry_points.txt").write_text(
+        "[open_data_products.config_setup]\nExample = " + target + "\n",
+        encoding="utf-8",
+    )
+    (site / "example_plugin.py").write_text(
+        "from pathlib import Path\n"
+        "Path('plugin-imported').write_text('yes')\n"
+        "def setup():\n"
+        "    Path('plugin-configured').write_text('yes')\n"
+        "    return 0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(site))
+    monkeypatch.delitem(__import__("sys").modules, "example_plugin", raising=False)
+    return site
+
+
+def test_installed_plugin_is_discovered_without_running_code(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    _install_setup_plugin_metadata(tmp_path, monkeypatch)
+    assert main(["config", "extensions", "list", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert {
+        "name": "Example",
+        "distribution": "example-commercial-plugin",
+        "version": "1.2.3",
+    } in data["setup_plugins"]
+    assert not (tmp_path / "plugin-imported").exists()
+    assert not (tmp_path / "plugin-configured").exists()
+    _interactive(monkeypatch, ["9"], [])
+    assert main(["config", "setup"]) == 0
+    assert "Example — example-commercial-plugin 1.2.3" in capsys.readouterr().out
+    assert not (tmp_path / "plugin-imported").exists()
+
+
+def test_setup_runs_only_selected_installed_plugin(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _install_setup_plugin_metadata(tmp_path, monkeypatch)
+    _interactive(monkeypatch, ["10"], [])
+    assert main(["config", "setup"]) == 0
+    output = capsys.readouterr().out
+    assert "10) Example (example-commercial-plugin 1.2.3)" in output
+    assert "runs selected plugin code" in output
+    assert (tmp_path / "plugin-imported").exists()
+    assert (tmp_path / "plugin-configured").exists()
+
+
+def test_broken_plugin_setup_reports_safe_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _install_setup_plugin_metadata(
+        tmp_path, monkeypatch, target="example_plugin:missing"
+    )
+    _interactive(monkeypatch, ["10"], [])
+    assert main(["config", "setup"]) != 0
+    error = capsys.readouterr().err
+    assert "Plugin setup 'Example' failed (AttributeError)" in error
+    assert not (tmp_path / "plugin-configured").exists()
+
+
+def test_plugin_setup_exception_does_not_expose_exception_message(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    site = _install_setup_plugin_metadata(tmp_path, monkeypatch)
+    (site / "example_plugin.py").write_text(
+        "def setup():\n    raise RuntimeError('example-secret-value')\n",
+        encoding="utf-8",
+    )
+    _interactive(monkeypatch, ["10"], [])
+    assert main(["config", "setup"]) != 0
+    captured = capsys.readouterr()
+    assert "RuntimeError" in captured.err
+    assert "example-secret-value" not in captured.out + captured.err
+
+
+def test_setup_skips_broken_distribution_metadata(tmp_path, monkeypatch):
+    from open_data_products import _optional_extensions as ext
+
+    class BrokenDistribution:
+        @property
+        def metadata(self):
+            raise OSError("unreadable metadata")
+
+    original = ext.metadata.distributions
+    monkeypatch.setattr(
+        ext.metadata, "distributions", lambda: [BrokenDistribution(), *original()]
+    )
+    _install_setup_plugin_metadata(tmp_path, monkeypatch)
+    assert any(item[0] == "Example" for item in ext.discover_setup_plugins())
+
+
+def test_multiple_plugins_only_run_selected_option(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    site = _install_setup_plugin_metadata(tmp_path, monkeypatch)
+    info = site / "zeta_commercial_plugin-2.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: zeta-commercial-plugin\nVersion: 2.0\n",
+        encoding="utf-8",
+    )
+    (info / "entry_points.txt").write_text(
+        "[open_data_products.config_setup]\nZeta = zeta_plugin:setup\n",
+        encoding="utf-8",
+    )
+    (site / "zeta_plugin.py").write_text(
+        "from pathlib import Path\n"
+        "def setup():\n"
+        "    Path('zeta-configured').write_text('yes')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delitem(__import__("sys").modules, "zeta_plugin", raising=False)
+    _interactive(monkeypatch, ["11"], [])
+    assert main(["config", "setup"]) == 0
+    output = capsys.readouterr().out
+    assert "10) Example (example-commercial-plugin 1.2.3)" in output
+    assert "11) Zeta (zeta-commercial-plugin 2.0)" in output
+    assert (tmp_path / "zeta-configured").exists()
+    assert not (tmp_path / "plugin-imported").exists()
+    assert not (tmp_path / "plugin-configured").exists()

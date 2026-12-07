@@ -31,12 +31,21 @@ open-data-products config extensions list
 ```
 
 Offline validation and inspection commands do not require setup.
+For autonomous, non-interactive installation and validation, see the
+[agent quickstart](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/blob/main/docs/user/autonomous-agent-quickstart.md)
+and the [machine-readable discovery document](https://raw.githubusercontent.com/Open-Data-Product-Initiative/odp-agent-sdk/main/agent-discovery.json).
+These describe the development branch; inspect the installed release's manifest
+and command help for its actual capabilities.
 Use `open-data-products config test` to test configured services; it sends a
 short LLM prompt and may incur provider costs.
 The setup menu can add a Databricks Ontos connection and show optional
 extensions. Extension status is local dependency detection, not proof that an
 integration can connect. Setup provides installation commands but does not
 install packages; use the same Python environment as the SDK.
+
+Installed plugins can add their own interactive setup options by registering a
+configuration entry point. Setup discovers them from installed package metadata
+and runs plugin code only when selected. See the [plugin setup guide](docs/user/plugin-setup.md).
 
 Optional extras:
 
@@ -403,7 +412,7 @@ Focused user guides:
 - [Command guide](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/commands.md)
 - [Portfolio intake guide](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/portfolio-intake.md)
 - [LLM generation](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/generation.md)
-- [Agent surface](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/agent-surface.md)
+- [Agent surface](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/blob/main/docs/user/agent-surface.md)
 - [Recipe workflows](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/recipe-workflows.md)
 - [Data Contract workflows](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/data-contracts.md)
 - [DCAT Catalog Intelligence](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/user/dcat-catalog-intelligence.md)
@@ -414,7 +423,7 @@ Project references:
 
 - [Documentation index](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/docs/README.md)
 - [Examples](https://github.com/Open-Data-Product-Initiative/odps-python/tree/v0.7.0/examples)
-- [Agent handoff](https://github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/llms.txt)
+- [Agent handoff](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/blob/main/llms.txt)
 
 ## Development
 

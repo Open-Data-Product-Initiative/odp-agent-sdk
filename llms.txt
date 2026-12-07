@@ -13,6 +13,8 @@ repository.
 - Unified CLI: `open-data-products`
 - MCP server command: `open-data-products serve`
 - ARWS manifest command: `open-data-products manifest --json`
+- Pre-install discovery: `agent-discovery.json`
+- Non-interactive workflow: `docs/user/autonomous-agent-quickstart.md`
 - Optional Data Contract adapter: `pip install "open-data-products[contracts]"`
 - Codex project MCP config: `.codex/config.toml`
 - Claude Code project MCP config: `.mcp.json`
@@ -178,7 +180,8 @@ ODPG graph reasoning commands:
 
 ## MCP Tools
 
-The MCP server exposes safe, read-only tools:
+The MCP server exposes the following safe, read-only tools among others. The
+default server also exposes reviewed state-changing and destructive tools:
 
 - `validate_document`
 - `explain_document`
@@ -368,7 +371,11 @@ governance or contract decisions.
 
 ## Safety
 
-- The MCP surface is safe/read-only.
+- The default MCP surface includes write tools. In releases that support it,
+  `serve --read-only` limits the server to safe tools. PyPI 0.9.0 does not
+  support this option; inspect the installed release's `serve --help`.
+- Approval arguments and review digests do not grant authority; the host must
+  enforce permissions and any required approvals.
 - Live Data Contract tests are not exposed through MCP.
 - Do not include local absolute paths in project MCP configs.
 - Do not include secrets in config, examples, tests, or fixtures.
