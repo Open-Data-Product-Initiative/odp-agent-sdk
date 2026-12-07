@@ -438,6 +438,40 @@ class TestClaudeCodeProjectConfig:
 
 
 class TestLlmsText:
+    def test_preinstall_discovery_describes_installed_interfaces(self):
+        discovery = json.loads((REPO_ROOT / "agent-discovery.json").read_text())
+        from open_data_products.mcp.manifest import generate_agent_manifest
+
+        manifest = generate_agent_manifest()
+        assert discovery["name"] == manifest["name"]
+        assert discovery["interfaces"]["cli"]["discovery"] == (
+            "open-data-products manifest --json"
+        )
+        assert discovery["interfaces"]["mcp"]["command"] == (
+            manifest["interfaces"]["mcp"]["command"]
+        )
+        assert "0.9.0" in discovery["release_compatibility"]
+        assert "authority" in discovery["security"]
+        assert "include agent-discovery.json" in (REPO_ROOT / "MANIFEST.in").read_text()
+
+    def test_validation_and_explanation_do_not_return_absolute_input_path(self, tmp_path):
+        from open_data_products.mcp.server import handle
+
+        source = REPO_ROOT / "examples" / "product.yaml"
+        product = tmp_path / "product.yaml"
+        product.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        for name in ("validate_document", "explain_document"):
+            result = handle(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": {"path": str(product)}},
+                }
+            )
+            assert str(tmp_path) not in json.dumps(result)
+            assert "product.yaml" in json.dumps(result)
+
     def test_llms_txt_exists_and_routes_agents_to_sdk_surfaces(self):
         path = REPO_ROOT / "llms.txt"
 

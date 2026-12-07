@@ -7,6 +7,7 @@ include BUILD.md
 include CONTRIBUTING.md
 include AGENTS.md
 include llms.txt
+include agent-discovery.json
 include .mcp.json
 include .flake8
 include .gitignore

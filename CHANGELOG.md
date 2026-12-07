@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a pre-install agent discovery document and a non-interactive validation
+  quickstart; clarify release-specific MCP availability and write authority.
+- Remove absolute input paths from MCP document validation and explanation.
+
 - Add read-only AWS product-to-ODPS draft and comparison with explicit language,
   mapping provenance, validation findings and unmapped-field reporting.
 - Add optional read-only AWS DataZone discovery through shared connection and

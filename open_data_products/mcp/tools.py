@@ -130,12 +130,15 @@ def _object_schema(
 
 def _h_validate(args: Dict[str, Any]) -> Dict[str, Any]:
     result = validate_document(args["path"])
-    return _json_envelope(result.to_dict())
+    payload = result.to_dict()
+    if payload.get("path"):
+        payload["path"] = Path(payload["path"]).name
+    return _json_envelope(payload)
 
 
 def _h_explain(args: Dict[str, Any]) -> Dict[str, Any]:
     document = load_document(args["path"])
-    return _envelope(explain_document(document, path=Path(args["path"])))
+    return _envelope(explain_document(document, path=Path(args["path"]).name))
 
 
 def _h_resolve_refs(args: Dict[str, Any]) -> Dict[str, Any]:
