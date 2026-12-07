@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "name": "open-data-products",
+  "description": "Python SDK, CLI and local MCP tools for Open Data Products specifications, catalogs, graphs and related workflows.",
+  "package": {
+    "registry": "https://pypi.org/project/open-data-products/",
+    "release_metadata": "https://pypi.org/pypi/open-data-products/json",
+    "install": "python -m pip install open-data-products",
+    "version_check": "open-data-products --version"
+  },
+  "interfaces": {
+    "python": {"module": "open_data_products"},
+    "cli": {"command": "open-data-products", "discovery": "open-data-products manifest --json"},
+    "mcp": {"transport": "stdio", "command": "open-data-products serve", "discovery": "tools/list"}
+  },
+  "capabilities": ["validate and explain standards documents", "inspect references and bundled resources", "inspect catalogs and graphs", "prepare data product workflows"],
+  "prerequisites": ["Compatible Python and permission to install or run the package", "Local access to input files for file-based operations"],
+  "side_effects": "Offline validation and inspection are read-only. Other CLI and MCP operations can write files or change external systems; inspect the installed manifest, tool descriptions and host policy before executing them.",
+  "security": "MCP approval arguments and review digests do not grant authority. The agent host must enforce permissions and required approvals.",
+  "release_compatibility": "Use installed CLI help and manifest as the authority for that release. PyPI 0.9.0 does not provide serve --read-only; do not assume checkout features are published.",
+  "guide": "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/blob/main/docs/user/autonomous-agent-quickstart.md",
+  "source": "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk"
+}
