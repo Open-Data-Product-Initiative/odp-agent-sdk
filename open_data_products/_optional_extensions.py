@@ -9,12 +9,12 @@ import sys
 from .cli_core import color_status
 
 _EXTENSIONS = (
-    ("aws", "AWS DataZone discovery", "boto3"),
+    ("aws", "AWS DataZone discovery", "open-data-products-aws"),
+    ("openmetadata", "OpenMetadata integration", "open-data-products-openmetadata"),
     ("jira", "Jira Cloud integration", "open-data-products-jira"),
     ("databricks", "Databricks integrations", "open-data-products-databricks"),
     ("mcp", "Modern MCP protocol transport (Python 3.11+)", "mcp"),
     ("contracts", "Data Contract CLI validation and export", "datacontract-cli"),
-    ("contracts-all", "Data Contract CLI and optional connectors", "datacontract-cli"),
     ("measurements", "Token-count measurement", "tiktoken"),
     ("email", "Outlook .msg document intake", "extract-msg"),
     ("llama-cpp", "Embedded llama.cpp model provider", "llama-cpp-python"),
@@ -85,30 +85,30 @@ def extension_status():
         version = _distribution_version(distribution) if distribution else None
         executable = (
             bool(shutil.which("datacontract"))
-            if extra in ("contracts", "contracts-all")
+            if extra == "contracts"
             else False
         )
         module = (
             _contract_module_present()
-            if extra in ("contracts", "contracts-all")
+            if extra == "contracts"
             else False
         )
         detected = bool(version or executable or module)
         if extra == "databricks":
             detected = bool(version and _distribution_version("databricks-sdk"))
+        if extra == "aws":
+            detected = bool(version and _distribution_version("boto3"))
         if extra == "mcp" and version:
             try:
                 detected = int(version.split(".")[0]) >= 2
             except ValueError:
                 detected = False
         supported = (
-            not (
-                extra in ("contracts", "contracts-all") and sys.version_info >= (3, 13)
-            )
+            not (extra == "contracts" and sys.version_info >= (3, 13))
             and not (extra == "measurements" and sys.version_info < (3, 9))
             and not (extra == "mcp" and sys.version_info < (3, 11))
         )
-        if extra in ("contracts-all", "dev"):
+        if extra == "dev":
             status = "not verifiable"
         elif detected:
             status = "detected"
@@ -121,15 +121,13 @@ def extension_status():
             note += (
                 " Both the Databricks integration and SDK distributions are required."
             )
-        if extra == "contracts-all":
-            note = "Extra installation and connector coverage cannot be determined from package metadata."
-        elif extra == "dev":
+        if extra == "dev":
             note = (
                 "The complete development toolchain and its versions are not checked."
             )
         elif extra == "contracts" and executable and not (version or module):
             note = "An external datacontract command was detected; its version and compatibility were not tested."
-        if not supported and extra in ("contracts", "contracts-all"):
+        if not supported and extra == "contracts":
             note += " The packaged extra installs datacontract-cli only on Python below 3.13; an existing external command may still be usable."
         elif not supported and extra == "mcp":
             note += " Modern MCP requires Python 3.11 or later."

@@ -18,7 +18,7 @@ jobs:
           python-version: "3.14"
       - name: Verify modern MCP transport
         run: |
-          python -m pip install -e '.[dev,aws,mcp]'
+          python -m pip install -e '.[dev,mcp]' -e packages/aws -e packages/openmetadata
           python -c 'from importlib.metadata import version; assert int(version("mcp").split(".")[0]) == 2'
           python -m pytest -q tests/test_mcp_protocol_security.py
 
@@ -32,7 +32,7 @@ jobs:
       - name: Install and test on Python 3.8
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,aws]' 'databricks-sdk==0.60.0'
+          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata 'databricks-sdk==0.60.0'
           python -m pip install --no-deps -e packages/databricks
           python -m pip install --no-deps -e packages/jira
           python -m pytest -q
@@ -62,7 +62,7 @@ jobs:
       - name: Install and test the SDK with the Databricks extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev,aws]' 'databricks-sdk>=0.60'
+          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata 'databricks-sdk>=0.60'
           python -m pip install --no-deps -e packages/databricks
           python -m pip install --no-deps -e packages/jira
           python -m pytest -q
@@ -78,7 +78,7 @@ jobs:
 
       - name: Install test and packaging dependencies
         run: |
-          python -m pip install --upgrade pip ".[dev,aws]"
+          python -m pip install --upgrade pip ".[dev]" -e packages/aws -e packages/openmetadata
           python -m pip install --no-deps -e packages/jira
           python -m pip install -e packages/databricks
 
@@ -106,7 +106,9 @@ jobs:
           python -m build --quiet
           python -m build --quiet packages/jira --outdir dist-jira
           python -m build --quiet packages/databricks --outdir dist-databricks
-          python -m twine check dist/* dist-jira/* dist-databricks/*
+          python -m build --quiet packages/aws --outdir dist-aws
+          python -m build --quiet packages/openmetadata --outdir dist-openmetadata
+          python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/*
           python - <<'PY'
           from pathlib import Path
           import tarfile
@@ -127,6 +129,10 @@ jobs:
               assert "open_data_products/integrations/_ontos_mapping.py" in archive.namelist()
               for bridge in ("ontos.py", "databricks.py", "_ontos_cli.py", "_databricks_workspace.py"):
                   assert len(archive.read("open_data_products/integrations/" + bridge)) < 1000
+              for bridge in ("create.py", "update.py", "delete.py", "domains.py", "contracts.py", "_comparison.py", "_odpc_catalog.py"):
+                  assert len(archive.read("open_data_products/integrations/" + bridge)) < 2000
+              assert "open_data_products/integrations/_source.py" in archive.namelist()
+              assert not any(name.startswith("open_data_products_openmetadata/") for name in archive.namelist())
               assert not any(name.startswith("open_data_products_databricks/") for name in archive.namelist())
               assert "open_data_products/integrations/connections.yaml" in archive.namelist()
               assert "open_data_products/_interop/odps_draft.py" in archive.namelist()
@@ -137,6 +143,10 @@ jobs:
           with zipfile.ZipFile(db_wheel) as archive:
               assert "open_data_products_databricks/ontos.py" in archive.namelist()
               assert "open_data_products_databricks/_databricks_workspace.py" in archive.namelist()
+          om_wheel = next(Path("dist-openmetadata").glob("*.whl"))
+          with zipfile.ZipFile(om_wheel) as archive:
+              for module in ("openmetadata", "create", "update", "delete", "domains", "contracts", "_comparison", "_odpc_catalog", "cli"):
+                  assert "open_data_products_openmetadata/" + module + ".py" in archive.namelist()
           sdist = next(Path("dist").glob("*.tar.gz"))
           with tarfile.open(sdist) as archive:
               names = archive.getnames()
@@ -181,12 +191,14 @@ jobs:
           from open_data_products.resources import get_resource
 
           assert callable(load_integration_config)
-          assert OpenMetadataAdapter.__module__ == "open_data_products.integrations.openmetadata"
+          assert OpenMetadataAdapter.__name__ == "unavailable"
           from open_data_products import JiraCloudAdapter, preview_implementation_handoff
           assert callable(preview_implementation_handoff)
           assert JiraCloudAdapter.__name__ == "_missing"
           assert importlib.util.find_spec("open_data_products_jira") is None
           assert importlib.util.find_spec("open_data_products_databricks") is None
+          assert importlib.util.find_spec("open_data_products_aws") is None
+          assert importlib.util.find_spec("open_data_products_openmetadata") is None
           assert importlib.util.find_spec("databricks") is None
 
           fixture = Path(os.environ["WORKSPACE"]) / "tests/fixtures/odps_v42_profiles.yaml"
@@ -246,9 +258,16 @@ jobs:
       - name: Smoke test the AWS extra from the built wheel
         run: |
           WHEEL_PATH="$(find dist -name '*.whl' -print -quit)"
-          /tmp/open-data-products-wheel/bin/pip install "${WHEEL_PATH}[aws]"
+          /tmp/open-data-products-wheel/bin/pip install --find-links dist-aws "${WHEEL_PATH}[aws]"
           cd /tmp
           /tmp/open-data-products-wheel/bin/python -c "from open_data_products.integrations._aws_mapping import _language; assert _language('en') == 'en'"
+
+      - name: Smoke test the OpenMetadata extra from the built wheels
+        run: |
+          WHEEL_PATH="$(find dist -name '*.whl' -print -quit)"
+          /tmp/open-data-products-wheel/bin/pip install --find-links dist-openmetadata "${WHEEL_PATH}[openmetadata]"
+          cd /tmp
+          /tmp/open-data-products-wheel/bin/python -c "from open_data_products import OpenMetadataAdapter; assert OpenMetadataAdapter.__module__ == 'open_data_products_openmetadata.openmetadata'"
 
       - name: Smoke test the Jira extra from the built wheels
         run: |
@@ -304,7 +323,7 @@ jobs:
             --data "${DPROD_EXPORT}"
 
       - name: Run the test suite
-        run: pytest -q --cov=open_data_products --cov-branch --cov-report=term --cov-report=xml:coverage.xml --cov-report=json:coverage.json
+        run: pytest -q --cov=open_data_products --cov=open_data_products_aws --cov=open_data_products_openmetadata --cov-branch --cov-report=term --cov-report=xml:coverage.xml --cov-report=json:coverage.json
 
       - name: Enforce AWS and catalog coverage
         run: |
@@ -314,9 +333,9 @@ jobs:
           report = json.load(open("coverage.json", encoding="utf-8"))
           groups = {
               "AWS": (
-                  "open_data_products/integrations/aws.py",
-                  "open_data_products/integrations/_aws_sso.py",
-                  "open_data_products/integrations/_aws_mapping.py",
+                  "packages/aws/src/open_data_products_aws/aws.py",
+                  "packages/aws/src/open_data_products_aws/_aws_sso.py",
+                  "packages/aws/src/open_data_products_aws/_aws_mapping.py",
                   "open_data_products/mcp/_aws.py",
               ),
               "Catalog": (

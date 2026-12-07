@@ -1,5 +1,7 @@
 # Platform integrations: OpenMetadata
 
+Install the integration with `pip install 'open-data-products[openmetadata]'`.
+
 The first adapter provides connection checks, ODPC catalog listing, search and
 export, native product retrieval, ODPS YAML export, and experimental reviewed
 creation and permanent deletion.

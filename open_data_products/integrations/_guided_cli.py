@@ -12,11 +12,8 @@ from urllib.parse import urlsplit, urlunsplit
 import yaml
 
 from ..cli_core import print_error_payload
-from ..odpc.catalog import iter_catalog_input_files
 from .adapter import open_integration
 from .config import ConnectionProfile, IntegrationError
-from .create import UnknownCreateOutcome
-from .openmetadata import PlatformError
 
 SETTINGS = Path(".open-data-products/integrations.yaml")
 
@@ -351,241 +348,6 @@ def _product_uuid(args: argparse.Namespace) -> str:
         ) from None
 
 
-def _create(adapter, args):  # type: ignore[no-untyped-def]
-    interactive = _interactive(args)
-    source = Path(args.source)
-    if source.is_file():
-        files = [source] if source.suffix.lower() in (".yaml", ".yml", ".json") else []
-    elif source.is_dir():
-        files = iter_catalog_input_files(source, recursive=True)
-    else:
-        raise IntegrationError("Source file or folder does not exist")
-    if not files:
-        raise IntegrationError("No YAML or JSON product files found")
-    entries = []
-    for path in files:
-        entry = {"file": str(path), "domain": args.domain, "status": "skipped"}
-        try:
-            text = path.read_text(encoding="utf-8")
-            review = adapter.review_create(
-                text,
-                domain=args.domain,
-                source_path=str(path),
-                owners=args.owners,
-                tags=args.tags,
-            )
-            entry["review"] = review.to_dict()
-            if not review.executable:
-                entry["reason"] = (
-                    "Invalid, incompatible or read-only; inspect review findings"
-                )
-            else:
-                candidates = adapter.find_create_candidates(
-                    text, domain=args.domain, source_path=str(path)
-                )
-                entry["candidates"] = candidates
-                if not candidates.get("complete") or candidates.get("candidates"):
-                    entry["reason"] = (
-                        "Possible duplicates or incomplete duplicate check"
-                    )
-                else:
-                    entry["status"] = "eligible"
-                    entry["_source"] = text
-                    entry["_digest"] = review.review_sha256
-        except (IntegrationError, OSError, UnicodeError, ValueError) as exc:
-            if isinstance(exc, (PlatformError, OSError, UnicodeError)):
-                entry["status"] = "failed"
-            entry["reason"] = (
-                str(exc)
-                if isinstance(exc, IntegrationError)
-                else "Unable to read or review source"
-            )
-        entries.append(entry)
-    identifiers = {}
-    for entry in entries:
-        review = entry.get("review")
-        if isinstance(review, dict) and review.get("product_id"):
-            ident = review["product_id"]
-            identifiers[ident] = identifiers.get(ident, 0) + 1
-    for entry in entries:
-        review = entry.get("review")
-        if (
-            isinstance(review, dict)
-            and identifiers.get(review.get("product_id"), 0) > 1
-        ):
-            entry["status"] = "skipped"
-            entry["reason"] = "Multiple source files have the same product identifier"
-    if not interactive:
-        report = {
-            "connection": adapter.profile.name,
-            "domain": args.domain,
-            "status": "review_only",
-            "message": "Creation requires an interactive terminal. For automation use openmetadata api products create with --reviewed-sha256 and --execute.",
-            "products": [
-                {k: v for k, v in entry.items() if not k.startswith("_")}
-                for entry in entries
-            ],
-        }
-        _emit(report, args.json)
-        return 1
-    print(
-        f"Platform: {adapter.profile.platform}; connection: {adapter.profile.name}; destination domain: {args.domain}"
-    )
-    print(
-        "Duplicate checks are permission-limited and cannot prevent concurrent creates."
-    )
-    for entry in entries:
-        shown = {k: v for k, v in entry.items() if not k.startswith("_")}
-        if isinstance(shown.get("review"), dict):
-            shown["review"] = {
-                k: v for k, v in shown["review"].items() if k != "review_sha256"
-            }
-        print(json.dumps(shown, indent=2, ensure_ascii=False))
-    eligible = [entry for entry in entries if entry["status"] == "eligible"]
-    if not eligible:
-        print("No eligible products to create.")
-        return 1
-    try:
-        confirmation = (
-            input(f"Create {len(eligible)} eligible product(s)? [y/N] ").strip().lower()
-        )
-    except EOFError:
-        confirmation = ""
-    if confirmation not in ("y", "yes"):
-        for entry in eligible:
-            entry["status"] = "skipped"
-            entry["reason"] = "Not confirmed"
-    else:
-        for entry in eligible:
-            try:
-                path = Path(entry["file"])
-                current = path.read_text(encoding="utf-8")
-                if current != entry["_source"]:
-                    entry["status"] = "skipped"
-                    entry["reason"] = "Source changed after review"
-                    continue
-                candidates = adapter.find_create_candidates(
-                    current, domain=args.domain, source_path=str(path)
-                )
-                if not candidates.get("complete") or candidates.get("candidates"):
-                    entry["status"] = "skipped"
-                    entry["reason"] = (
-                        "Possible duplicates or incomplete duplicate check before creation"
-                    )
-                    continue
-                result = adapter.create_product(
-                    current,
-                    domain=args.domain,
-                    source_path=str(path),
-                    owners=args.owners,
-                    tags=args.tags,
-                    reviewed_sha256=entry["_digest"],
-                )
-                entry["result"] = result.to_dict()
-                entry["status"] = "created" if result.status == "created" else "failed"
-                if result.status != "created":
-                    entry["reason"] = (
-                        "Product may exist; inspect the returned outcome before retrying"
-                    )
-            except UnknownCreateOutcome as exc:
-                entry["status"] = "uncertain"
-                entry["reason"] = str(exc)
-            except (IntegrationError, OSError, UnicodeError, ValueError) as exc:
-                entry["status"] = "failed"
-                entry["reason"] = (
-                    str(exc)
-                    if isinstance(exc, IntegrationError)
-                    else "Unable to read or execute source"
-                )
-    print("Results:")
-    for entry in entries:
-        if isinstance(entry.get("review"), dict):
-            entry["review"] = {
-                k: v for k, v in entry["review"].items() if k != "review_sha256"
-            }
-        print(
-            json.dumps(
-                {k: v for k, v in entry.items() if not k.startswith("_")},
-                ensure_ascii=False,
-            )
-        )
-    return 0 if all(e["status"] == "created" for e in entries) else 1
-
-
-def _mutate(adapter, args):  # type: ignore[no-untyped-def]
-    try:
-        product_id = str(UUID(args.id))
-    except (ValueError, TypeError, AttributeError):
-        raise IntegrationError(
-            "A valid product UUID is required; names are not accepted"
-        ) from None
-    is_delete = args.guided_action == "delete"
-    input_source = None
-    if not is_delete and args.input:
-        from .update import _read_update_source
-
-        input_source = _read_update_source(args.input)
-    kwargs = (
-        {}
-        if is_delete
-        else {
-            "title": args.title,
-            "description": args.description,
-            "domain": args.domain,
-            "owners": args.owners,
-            "tags": args.tags,
-        }
-    )
-    if input_source is not None:
-        kwargs["source_yaml"] = input_source
-    if args.execute:
-        if not args.reviewed_sha256:
-            raise IntegrationError(
-                "Execution requires --reviewed-sha256 from a prior review"
-            )
-        if is_delete and not args.confirm_permanent:
-            raise IntegrationError("Deletion requires --confirm-permanent")
-        digest = args.reviewed_sha256
-    else:
-        review = (
-            adapter.review_delete(product_id)
-            if is_delete
-            else adapter.review_update(product_id, **kwargs)
-        )
-        result = review.to_dict()
-        if _interactive(args):
-            result.pop("review_sha256", None)
-        _emit(result, args.json)
-        if not _interactive(args):
-            return 0
-        if not review.write_enabled:
-            raise IntegrationError("The connection is configured read-only")
-        question = (
-            "Permanently and recursively delete this product? [y/N] "
-            if is_delete
-            else "Apply these product changes? [y/N] "
-        )
-        try:
-            confirm = input(question).strip().lower()
-        except EOFError:
-            confirm = ""
-        if confirm not in ("y", "yes"):
-            print("Cancelled; no changes made.")
-            return 1
-        digest = review.review_sha256
-        if input_source is not None and _read_update_source(args.input) != input_source:
-            raise IntegrationError("ODPS input changed after review; review again")
-    if is_delete:
-        result = adapter.delete_product(
-            product_id, reviewed_sha256=digest, confirm_permanent=True
-        )
-        _emit(result.to_dict(), args.json)
-        return 0 if result.verification == "not_found_by_id" else 1
-    result = adapter.update_product(product_id, reviewed_sha256=digest, **kwargs)
-    _emit(result.to_dict(), args.json)
-    return 0 if all(value == "matched" for value in result.comparison.values()) else 1
-
-
 def handle_guided(args):  # type: ignore[no-untyped-def]
     """Execute a short integration command using existing adapter services."""
     try:
@@ -705,9 +467,13 @@ def handle_guided(args):  # type: ignore[no-untyped-def]
                 )
                 return 0
             if args.guided_action == "create":
-                return _create(adapter, args)
+                from open_data_products_openmetadata.cli import guided_create
+
+                return guided_create(adapter, args)
             if args.guided_action in ("update", "delete"):
-                return _mutate(adapter, args)
+                from open_data_products_openmetadata.cli import guided_mutate
+
+                return guided_mutate(adapter, args)
             if args.guided_action == "get":
                 product_id = _product_uuid(args)
                 result = (

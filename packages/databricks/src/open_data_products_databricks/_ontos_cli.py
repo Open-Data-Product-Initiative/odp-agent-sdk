@@ -25,7 +25,7 @@ from ._ontos_mapping import (
 )
 from open_data_products.integrations.adapter import open_integration
 from open_data_products.integrations.config import IntegrationError, _UniqueLoader
-from open_data_products.integrations.create import _load_unambiguous_yaml, _resolve_product_contract
+from open_data_products.integrations._source import _load_unambiguous_yaml, _resolve_product_contract
 
 
 def add_ontos_parser(subparsers):

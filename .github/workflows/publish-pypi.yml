@@ -65,7 +65,7 @@ jobs:
           version = match.group(1)
           if version != expected:
               raise SystemExit(f"SDK version {version} does not match {expected}")
-          for package in ("jira", "databricks"):
+          for package in ("jira", "databricks", "aws", "openmetadata"):
               metadata = tomllib.loads(Path(f"packages/{package}/pyproject.toml").read_text())
               if metadata["project"]["version"] != version:
                   raise SystemExit(f"{package} version must match SDK version {version}")
@@ -76,9 +76,11 @@ jobs:
           python -m build --quiet
           python -m build --quiet packages/jira --outdir dist-jira
           python -m build --quiet packages/databricks --outdir dist-databricks
+          python -m build --quiet packages/aws --outdir dist-aws
+          python -m build --quiet packages/openmetadata --outdir dist-openmetadata
 
       - name: Check distribution metadata
-        run: python -m twine check dist/* dist-jira/* dist-databricks/*
+        run: python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/*
 
       - name: Upload distribution artifact
         uses: actions/upload-artifact@v4
@@ -88,6 +90,20 @@ jobs:
             dist/*
             dist-jira/*
             dist-databricks/*
+            dist-aws/*
+            dist-openmetadata/*
+
+      - name: Publish OpenMetadata distribution to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-openmetadata/
+          attestations: ${{ github.event_name != 'workflow_dispatch' || inputs.attestations }}
+
+      - name: Publish AWS distribution to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-aws/
+          attestations: ${{ github.event_name != 'workflow_dispatch' || inputs.attestations }}
 
       - name: Publish Jira distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

@@ -12,7 +12,7 @@ from ._ontos_mapping import (
     restore_odps,
 )
 from open_data_products.integrations.config import IntegrationError
-from open_data_products.integrations.create import _load_unambiguous_yaml
+from open_data_products.integrations._source import _load_unambiguous_yaml
 
 _MISSING = object()
 _MAX_FIELDS = 5000

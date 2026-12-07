@@ -1247,7 +1247,8 @@ def test_extensions_list_covers_declared_extras_and_reports_detection(
     assert set(found) == set(project["project"]["optional-dependencies"])
     assert found["databricks"]["status"] == "detected"
     assert found["databricks"]["distribution_version"] == "1.2.3"
-    assert found["contracts-all"]["status"] == "not verifiable"
+    assert "contracts-all" not in found
+    assert "contracts" in found
     assert found["dev"]["status"] == "not verifiable"
     assert all("python -m pip install" in x["install"] for x in found.values())
     assert not list(tmp_path.iterdir())
@@ -1300,8 +1301,9 @@ def test_setup_extensions_menu_is_read_only(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "Optional extensions (local detection only; no installation)" in output
     assert (
-        "contracts-all" in output and "llama-cpp" in output and "databricks" in output
+        "contracts" in output and "llama-cpp" in output and "databricks" in output
     )
+    assert "contracts-all" not in output
     assert not list(tmp_path.iterdir())
 
 

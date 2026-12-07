@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=75.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-data-products-aws"
+version = "0.9.0"
+description = "AWS DataZone integration for the Open Data Products SDK"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.8.1"
+dependencies = ["open-data-products>=0.9.0", "boto3>=1.35.99"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

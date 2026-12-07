@@ -8,7 +8,7 @@ from urllib.parse import quote
 from ..agent import validate_document
 from ._serialization import _json_value, _check_json_keys
 from .config import IntegrationError
-from .create import _load_unambiguous_yaml
+from ._source import _load_unambiguous_yaml
 
 SOURCE_KEY = "odpsSdkSource"
 SOURCE_HASH = "odpsSdkSourceSha256"

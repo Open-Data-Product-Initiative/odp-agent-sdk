@@ -50,6 +50,32 @@ assert main(["databricks", "ontos", "products", "list"]) == 1
     assert result.returncode == 0, result.stderr
 
 
+def test_agent_surfaces_without_openmetadata_distribution():
+    """The base agent surface and DataHub load without the OpenMetadata extra."""
+    import subprocess
+    import sys
+
+    code = """
+import importlib.abc
+import sys
+class BlockOpenMetadata(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "open_data_products_openmetadata" or fullname.startswith("open_data_products_openmetadata."):
+            raise ModuleNotFoundError("OpenMetadata extra blocked", name="open_data_products_openmetadata")
+sys.meta_path.insert(0, BlockOpenMetadata())
+import open_data_products.mcp.tools
+import open_data_products.integrations._datahub_write
+from open_data_products.cli import main
+exec("from open_data_products import *")
+exec("from open_data_products.integrations import *")
+assert main(["manifest", "--json"]) == 0
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # --- Instruction Files ------------------------------------------------------
 # https://agenticpatterns.veso.ai/instruction-files
 
