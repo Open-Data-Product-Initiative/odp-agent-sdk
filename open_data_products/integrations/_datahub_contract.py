@@ -13,7 +13,7 @@ import yaml
 from ..contracts.datacontract_cli_adapter import validate_contract
 from ._datahub_write import _digest, _product_urn, _snapshot
 from .config import IntegrationError
-from .create import _load_unambiguous_yaml
+from ._source import _load_unambiguous_yaml
 
 _SOURCE = "odcsSdkSource"
 _HASH = "odcsSdkSourceSha256"

@@ -219,7 +219,8 @@ def test_read_only_and_partial_failure(monkeypatch):
 
 def test_cli_requires_explicit_fields_and_reviews(tmp_path, monkeypatch, capsys):
     from open_data_products.cli import main
-    from open_data_products.integrations import cli, _guided_cli
+    from open_data_products.integrations import _guided_cli
+    from open_data_products_openmetadata import cli
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")

@@ -48,7 +48,7 @@ def test_pypi_workflow_uses_release_trusted_publishing_with_version_guard() -> N
         "Verify package version matches release",
         "DISPATCH_VERSION",
         "open_data_products/__init__.py",
-        'for package in ("jira", "databricks")',
+        'for package in ("jira", "databricks", "aws", "openmetadata")',
     ):
         assert expected in content
 

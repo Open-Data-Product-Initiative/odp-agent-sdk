@@ -7,7 +7,8 @@ from open_data_products.cli import main
 
 @pytest.fixture
 def isolated_adapter(monkeypatch, tmp_path):
-    from open_data_products.integrations import _guided_cli, cli
+    from open_data_products.integrations import _guided_cli
+    from open_data_products_openmetadata import cli
 
     config = tmp_path / "connections.yaml"
     config.write_text("version: 1\nconnections: {}\n")
