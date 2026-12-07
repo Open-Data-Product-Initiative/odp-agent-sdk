@@ -8,6 +8,8 @@ Install the optional dependency:
 pip install 'open-data-products[aws]'
 ```
 
+The extra installs the separate `open-data-products-aws` distribution and boto3.
+
 Use `open-data-products config connections add` and select AWS, or create an entry in the existing `connections.yaml`:
 
 ```yaml

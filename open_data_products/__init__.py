@@ -21,44 +21,22 @@ from . import odpr
 from . import odps
 from . import odpv
 from . import profiles
-from .integrations.aws import AWSDiscovery, AWSDiscoveryError
 from .integrations.catalog import CatalogFacade
 from .integrations import (
     ConfigurationError,
     ConnectionProfile,
     DataHubAdapter,
-    CreateResult,
-    CreateReview,
-    DeleteResult,
-    DeleteReview,
-    DomainCreateResult,
-    DomainCreateReview,
-    ContractImportResult,
-    ContractImportReview,
     IntegrationConfig,
     IntegrationError,
-    NormalizedOdpsExport,
-    OpenMetadataAdapter,
     PlatformAdapter,
     PlatformError,
     ProductPage,
-    FieldComparison,
-    ProductComparison,
     ProductSearchPage,
     ProductResult,
     Provenance,
     UnsupportedOperation,
-    UnknownCreateOutcome,
-    UnknownDeleteOutcome,
-    UnknownDomainCreateOutcome,
-    UnknownContractImportOutcome,
-    UnknownUpdateOutcome,
-    UpdateResult,
-    UpdateReview,
-    UpdatedDateChange,
     load_integration_config,
     open_integration,
-    normalize_openmetadata_updated_dates,
 )
 from .dprod import (
     DPROD_NAMESPACE,
@@ -524,6 +502,23 @@ __all__ = [
 
 def __getattr__(name):
     """Load optional integration exports when requested."""
+    from . import integrations
+
+    if any(name in names for names in integrations._OPTIONAL_RESULTS.values()):
+        return getattr(integrations, name)
+    if name in {"AWSDiscovery", "AWSDiscoveryError"}:
+        from .integrations import aws
+
+        return getattr(aws, name)
+    if name in {
+        "OpenMetadataAdapter",
+        "NormalizedOdpsExport",
+        "UpdatedDateChange",
+        "normalize_openmetadata_updated_dates",
+    }:
+        from .integrations import openmetadata
+
+        return getattr(openmetadata, name)
     if name in {
         "JiraCloudAdapter",
         "JiraConnection",

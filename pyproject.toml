@@ -77,7 +77,10 @@ open-data-products-odpg-generate = "open_data_products.odpg.cli:generate_main"
 
 [project.optional-dependencies]
 aws = [
-    "boto3>=1.35.99",
+    "open-data-products-aws==0.9.0",
+]
+openmetadata = [
+    "open-data-products-openmetadata==0.9.0",
 ]
 jira = [
     "open-data-products-jira==0.9.0",
@@ -90,9 +93,6 @@ databricks = [
 ]
 contracts = [
     "datacontract-cli>=0.12.3; python_version < '3.13'",
-]
-contracts-all = [
-    "datacontract-cli[all]>=0.12.3; python_version < '3.13'",
 ]
 measurements = [
     "tiktoken>=0.13.0; python_version >= '3.9'",

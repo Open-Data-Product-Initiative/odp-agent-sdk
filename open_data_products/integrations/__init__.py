@@ -2,15 +2,6 @@
 
 from .adapter import PlatformAdapter, open_integration
 from .datahub import DataHubAdapter
-from .create import CreateResult, CreateReview, UnknownCreateOutcome
-from .delete import DeleteResult, DeleteReview, UnknownDeleteOutcome
-from .domains import DomainCreateResult, DomainCreateReview, UnknownDomainCreateOutcome
-from .contracts import (
-    ContractImportResult,
-    ContractImportReview,
-    UnknownContractImportOutcome,
-)
-from .update import UnknownUpdateOutcome, UpdateResult, UpdateReview
 from .config import (
     ConfigurationError,
     ConnectionProfile,
@@ -19,18 +10,30 @@ from .config import (
     load_integration_config,
 )
 from .openmetadata import (
-    NormalizedOdpsExport,
-    OpenMetadataAdapter,
     PlatformError,
     ProductPage,
     ProductSearchPage,
     ProductResult,
     Provenance,
     UnsupportedOperation,
-    UpdatedDateChange,
-    normalize_openmetadata_updated_dates,
 )
-from ._comparison import FieldComparison, ProductComparison
+
+_OPTIONAL_RESULTS = {
+    "create": ("CreateResult", "CreateReview", "UnknownCreateOutcome"),
+    "delete": ("DeleteResult", "DeleteReview", "UnknownDeleteOutcome"),
+    "domains": (
+        "DomainCreateResult",
+        "DomainCreateReview",
+        "UnknownDomainCreateOutcome",
+    ),
+    "contracts": (
+        "ContractImportResult",
+        "ContractImportReview",
+        "UnknownContractImportOutcome",
+    ),
+    "update": ("UnknownUpdateOutcome", "UpdateResult", "UpdateReview"),
+    "_comparison": ("FieldComparison", "ProductComparison"),
+}
 
 __all__ = [
     "ConfigurationError",
@@ -73,6 +76,20 @@ __all__ = [
 
 def __getattr__(name):
     """Load optional Databricks exports when requested."""
+    for module, names in _OPTIONAL_RESULTS.items():
+        if name in names:
+            from importlib import import_module
+
+            return getattr(import_module("." + module, __name__), name)
+    if name in {
+        "OpenMetadataAdapter",
+        "NormalizedOdpsExport",
+        "UpdatedDateChange",
+        "normalize_openmetadata_updated_dates",
+    }:
+        from . import openmetadata
+
+        return getattr(openmetadata, name)
     if name == "OntosAdapter":
         from .ontos import OntosAdapter
 
