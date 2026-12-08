@@ -480,7 +480,9 @@ class TestLlmsText:
         assert "authority" in discovery["security"]
         assert "include agent-discovery.json" in (REPO_ROOT / "MANIFEST.in").read_text()
 
-    def test_validation_and_explanation_do_not_return_absolute_input_path(self, tmp_path):
+    def test_validation_and_explanation_do_not_return_absolute_input_path(
+        self, tmp_path
+    ):
         from open_data_products.mcp.server import handle
 
         source = REPO_ROOT / "examples" / "product.yaml"
@@ -1179,3 +1181,38 @@ class TestMcpServerSecurityBoundary:
             "mcp>=2" in entry
             for entry in config["project"]["optional-dependencies"]["mcp"]
         )
+
+
+def test_ontos_mcp_write_adapter_requires_professional_plugin(monkeypatch):
+    """Remote Ontos writes must not fall back to the open-source adapter."""
+    from types import SimpleNamespace
+    from open_data_products.mcp import _catalog
+    from open_data_products.integrations.config import IntegrationError
+
+    monkeypatch.setattr(
+        _catalog,
+        "_select",
+        lambda *args: (None, SimpleNamespace(platform="databricks")),
+    )
+    monkeypatch.setattr(
+        _catalog,
+        "_load_professional_ontos",
+        lambda: (_ for _ in ()).throw(IntegrationError("professional plugin required")),
+    )
+    with pytest.raises(IntegrationError, match="professional plugin required"):
+        with _catalog._connection({}, professional=True):
+            pass
+
+
+def test_manifest_identifies_professional_ontos_writes():
+    """Manifest makes the Databricks write dependency explicit."""
+    from open_data_products.mcp.manifest import generate_agent_manifest
+
+    manifest = generate_agent_manifest()
+    workflows = {item["id"]: item for item in manifest["workflows"]}
+    for name in (
+        "review-platform-product",
+        "delete-platform-product",
+        "version-ontos-product",
+    ):
+        assert "professional-databricks" in workflows[name]["requirements"]

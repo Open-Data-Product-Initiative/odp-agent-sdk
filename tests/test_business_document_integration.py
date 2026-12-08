@@ -91,8 +91,6 @@ class _Opener:
 def test_business_document_generates_odps_and_ontos_payload(
     tmp_path, version, extension
 ):
-    from open_data_products.integrations.ontos import OntosAdapter
-
     source = tmp_path / ("business-brief." + extension)
     if extension == "docx":
         _word_document(source, BUSINESS_TEXT)
@@ -136,40 +134,6 @@ product:
     assert "product.details.en.visibility" in mapping.preserved
     assert "product.details.en.status" in mapping.preserved
     assert "product.details.en.type" in mapping.preserved
-    adapter = object.__new__(OntosAdapter)
-    adapter.profile = ConnectionProfile(
-        "test",
-        "databricks",
-        "https://ontos.example.test",
-        "",
-        read_only=False,
-        workspace_url="https://workspace.example.test",
-        databricks_auth="oauth_browser",
-    )
-    adapter._closed = False
-
-    class Auth:
-        def authenticate(self):
-            return {"Authorization": "Bearer test-token"}
-
-    class OntosOpener:
-        def open(self, req, timeout):
-            assert req.method == "POST"
-            assert req.full_url == "https://ontos.example.test/api/data-products"
-            sent = json.loads(req.data)
-            assert sent == mapping.payload
-            return _Response(
-                json.dumps(
-                    dict(sent, id="034d89aa-4291-47fd-945c-f1b485b381ca")
-                ).encode()
-            )
-
-    import json
-
-    adapter._auth = Auth()
-    adapter._opener = OntosOpener()
-    created = adapter.create_product(mapping.payload)
-    assert created["id"] == "034d89aa-4291-47fd-945c-f1b485b381ca"
 
 
 def test_ontos_mapping_rejects_invalid_or_other_version():

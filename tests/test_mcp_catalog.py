@@ -127,107 +127,6 @@ def ontos(monkeypatch):
     return state, profile
 
 
-def test_mcp_ontos_review_create_export_edit_update_delete(ontos, tmp_path):
-    state, _ = ontos
-    source = tmp_path / "product.yaml"
-    fixture = (
-        Path(__file__).parent
-        / "fixtures/openmetadata_banking_poc/products/odps_product_product-holdings.yaml"
-    )
-    source.write_text(fixture.read_text())
-    base = {"action": "create", "input": str(source)}
-    envelope, review = call("catalog_review", **base)
-    assert not envelope.get("isError") and review["write_enabled"] is True
-    assert state["writes"] == [] and str(source) not in json.dumps(review)
-    envelope, result = call(
-        "catalog_apply", **base, reviewed_sha256=review["review_sha256"], approved=True
-    )
-    assert not envelope.get("isError") and result["product_id"] == PRODUCT_ID
-    assert state["writes"] == ["create"]
-    _, listed = call("catalog_list")
-    assert listed["count"] == 1 and listed["products"][0]["id"] == PRODUCT_ID
-    _, found = call("catalog_search", query="holdings")
-    assert found["count"] == 1
-    assert found["provenance"]["nextOffset"] == 20
-    assert "may lag" in found["provenance"]["searchScope"]
-    _, got = call("catalog_get", product_id=PRODUCT_ID)
-    assert (
-        got["product"]["id"] == PRODUCT_ID and "customProperties" not in got["product"]
-    )
-    _, comparison = call("catalog_compare", product_id=PRODUCT_ID, input=str(source))
-    assert comparison["fields"][0]["status"] == "changed"
-    assert "private text" not in json.dumps(comparison)
-    output = tmp_path / "retrieved.yaml"
-    envelope, result = call(
-        "catalog_export", product_id=PRODUCT_ID, output=str(output), approved=True
-    )
-    assert not envelope.get("isError") and result["output_id"] == output.name
-    assert output.is_file() and Path(str(output) + ".baseline.json").is_file()
-    before = yaml.safe_load(output.read_text())
-    after = deepcopy(before)
-    after["product"]["details"]["en"]["name"] = "Updated holdings"
-    output.write_text(yaml.safe_dump(after, sort_keys=False))
-    args = {"action": "update", "product_id": PRODUCT_ID, "input": str(output)}
-    _, review = call("catalog_review", **args)
-    envelope, result = call(
-        "catalog_apply", **args, reviewed_sha256=review["review_sha256"], approved=True
-    )
-    assert not envelope.get("isError") and result["status"] == "verified"
-    from open_data_products.integrations._ontos_mapping import restore_odps
-
-    assert restore_odps(state["products"][PRODUCT_ID]) == after
-    _, review = call("catalog_review", action="delete", product_id=PRODUCT_ID)
-    envelope, _ = call(
-        "catalog_delete",
-        product_id=PRODUCT_ID,
-        reviewed_sha256=review["review_sha256"],
-        approved=True,
-        confirm_permanent=False,
-    )
-    assert envelope["isError"] is True and PRODUCT_ID in state["products"]
-    envelope, result = call(
-        "catalog_delete",
-        product_id=PRODUCT_ID,
-        reviewed_sha256=review["review_sha256"],
-        approved=True,
-        confirm_permanent=True,
-    )
-    assert not envelope.get("isError") and result["status"] == "delete_requested"
-    assert state["writes"] == ["create", "update", "delete"]
-
-
-def test_mcp_ontos_requires_approval_current_digest_and_baseline(ontos, tmp_path):
-    state, _ = ontos
-    source = tmp_path / "product.yaml"
-    source.write_text(
-        (
-            Path(__file__).parent
-            / "fixtures/openmetadata_banking_poc/products/odps_product_product-holdings.yaml"
-        ).read_text()
-    )
-    args = {"action": "create", "input": str(source)}
-    _, review = call("catalog_review", **args)
-    for additional in (
-        {"approved": False, "reviewed_sha256": review["review_sha256"]},
-        {"approved": True, "reviewed_sha256": "wrong"},
-    ):
-        envelope, _ = call("catalog_apply", **args, **additional)
-        assert envelope["isError"] is True and not state["writes"]
-    assert not call(
-        "catalog_apply", **args, reviewed_sha256=review["review_sha256"], approved=True
-    )[0].get("isError")
-    output = tmp_path / "source.yaml"
-    assert not call(
-        "catalog_export", product_id=PRODUCT_ID, output=str(output), approved=True
-    )[0].get("isError")
-    state["products"][PRODUCT_ID]["name"] = "changed remotely"
-    envelope, error = call(
-        "catalog_review", action="update", product_id=PRODUCT_ID, input=str(output)
-    )
-    assert envelope["isError"] is True and "changed since retrieval" in error["message"]
-    assert state["writes"] == ["create"]
-
-
 def test_mcp_catalog_export_never_overwrites_and_requires_approval(ontos, tmp_path):
     target = tmp_path / "catalog.yaml"
     target.write_text("keep")
@@ -479,107 +378,6 @@ def test_mcp_openmetadata_marks_unverified_writes_as_errors(
     )
 
 
-@pytest.mark.parametrize("odps_version", ["4.1", "4.2"])
-def test_mcp_ontos_convert_native_product_to_reviewed_semver_version(
-    ontos, tmp_path, odps_version
-):
-    state, _ = ontos
-    state["products"][PRODUCT_ID] = {
-        "id": PRODUCT_ID,
-        "name": "Native product",
-        "version": "1.0.0",
-        "status": "draft",
-        "description": {"purpose": "Existing"},
-        "customProperties": [],
-    }
-    source = tmp_path / "draft.yaml"
-    envelope, result = call(
-        "catalog_export",
-        product_id=PRODUCT_ID,
-        output=str(source),
-        format="odps-draft",
-        odps_version=odps_version,
-        approved=True,
-    )
-    assert not envelope.get("isError") and "incomplete" in result["warning"]
-    draft = yaml.safe_load(source.read_text())
-    draft["product"]["details"]["en"].update(visibility="private", type="dataset")
-    source.write_text(yaml.safe_dump(draft, sort_keys=False))
-    args = {"product_id": PRODUCT_ID, "input": str(source), "bump": "minor"}
-    envelope, review = call("catalog_review_version", **args)
-    assert not envelope.get("isError") and review["new_version"] == "1.1.0"
-    envelope, _ = call(
-        "catalog_create_version", **args, reviewed_sha256="wrong", approved=True
-    )
-    assert envelope["isError"] is True and not state["writes"]
-    envelope, result = call(
-        "catalog_create_version",
-        **args,
-        reviewed_sha256=review["review_sha256"],
-        approved=True,
-    )
-    assert not envelope.get("isError") and result["status"] == "verified"
-    assert result["product_id"] != PRODUCT_ID and state["writes"] == ["create"]
-    from open_data_products.integrations._ontos_mapping import restore_odps
-
-    saved = restore_odps(state["products"][result["product_id"]])
-    assert saved["version"] == odps_version
-    assert saved["product"]["details"]["en"]["productVersion"] == "1.1.0"
-
-
-@pytest.mark.parametrize("version", ["4.1", "4.2"])
-def test_mcp_ontos_review_create_with_referenced_contract(ontos, tmp_path, version):
-    state, _ = ontos
-    fixture = Path(__file__).parents[1] / (
-        "examples/product.yaml"
-        if version == "4.1"
-        else "tests/fixtures/odps_v42_profiles.yaml"
-    )
-    product = yaml.safe_load(fixture.read_text())
-    binding = {
-        "id": "contract-example",
-        "type": "ODCS",
-        "contractVersion": "3.1.0",
-        "$ref": "contract.yaml",
-    }
-    product["product"]["contract"] = (
-        binding if version == "4.1" else {"default": binding}
-    )
-    if version == "4.2":
-        for item in product["product"].get("dataAccess", {}).values():
-            if isinstance(item, dict) and "contract" in item:
-                item["contract"] = {"$ref": "#/product/contract/default"}
-    source = tmp_path / "product.yaml"
-    source.write_text(yaml.safe_dump(product))
-    (tmp_path / "contract.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "apiVersion": "v3.1.0",
-                "kind": "DataContract",
-                "id": "contract-example",
-                "name": "Example",
-                "version": "1.0.0",
-                "status": "draft",
-                "schema": [{"name": "events"}],
-            }
-        )
-    )
-    args = {"action": "create", "input": str(source), "with_contract": True}
-    envelope, review = call("catalog_review", **args)
-    assert (
-        not envelope.get("isError") and review["contract"]["id"] == "contract-example"
-    )
-    assert str(tmp_path) not in json.dumps(review)
-    envelope, result = call(
-        "catalog_apply", **args, approved=True, reviewed_sha256=review["review_sha256"]
-    )
-    assert not envelope.get("isError") and result["contract_id"]
-    assert state["writes"] == ["contract", "create"]
-    from open_data_products.integrations._ontos_mapping import restore_odps
-
-    assert restore_odps(state["products"][PRODUCT_ID]) == product
-
-
 def test_mcp_catalog_environment_file_is_scoped_and_secrets_are_redacted(
     tmp_path, monkeypatch
 ):
@@ -601,48 +399,6 @@ def test_mcp_catalog_environment_file_is_scoped_and_secrets_are_redacted(
     assert "secret-test-12345" not in json.dumps(payload)
     assert "<redacted>" in payload["message"]
     assert "MCP_CATALOG_API_KEY" not in os.environ
-
-
-def test_mcp_ontos_review_and_create_directory_with_mixed_odps_versions(
-    ontos, tmp_path
-):
-    state, _ = ontos
-    folder = tmp_path / "products"
-    folder.mkdir()
-    one = yaml.safe_load(
-        (Path(__file__).parents[1] / "examples/product.yaml").read_text()
-    )
-    two = yaml.safe_load(
-        (Path(__file__).parent / "fixtures/odps_v42_profiles.yaml").read_text()
-    )
-    (folder / "one.yaml").write_text(yaml.safe_dump(one))
-    (folder / "two.yaml").write_text(yaml.safe_dump(two))
-    envelope, review = call("catalog_review_batch", input=str(folder))
-    assert not envelope.get("isError") and [
-        x["status"] for x in review["products"]
-    ] == ["eligible", "eligible"]
-    assert str(tmp_path) not in json.dumps(review)
-    assert not state["writes"]
-    envelope, _ = call(
-        "catalog_apply_batch", input=str(folder), approved=True, reviewed_sha256="wrong"
-    )
-    assert envelope["isError"] and not state["writes"]
-    envelope, result = call(
-        "catalog_apply_batch",
-        input=str(folder),
-        approved=True,
-        reviewed_sha256=review["review_sha256"],
-    )
-    assert not envelope.get("isError") and [
-        x["status"] for x in result["products"]
-    ] == ["created", "created"]
-    assert state["writes"] == ["create", "create"]
-    from open_data_products.integrations._ontos_mapping import restore_odps
-
-    assert {restore_odps(item)["version"] for item in state["products"].values()} == {
-        "4.1",
-        "4.2",
-    }
 
 
 def test_mcp_openmetadata_review_and_create_directory(openmetadata, tmp_path):
@@ -717,29 +473,6 @@ def test_mcp_openmetadata_batch_detects_duplicate_sources_and_changed_content(
     assert not state["writes"]
 
 
-def test_mcp_catalog_rejects_platform_specific_options_without_writes(ontos, tmp_path):
-    state, _ = ontos
-    source = tmp_path / "product.yaml"
-    source.write_text((Path(__file__).parents[1] / "examples/product.yaml").read_text())
-    result, payload = call(
-        "catalog_review", action="create", input=str(source), domain="Banking"
-    )
-    assert (
-        result["isError"] is True
-        and "only supported for OpenMetadata" in payload["message"]
-    )
-    result, payload = call(
-        "catalog_apply",
-        action="create",
-        input=str(source),
-        with_contract="false",
-        approved=True,
-        reviewed_sha256="x",
-    )
-    assert result["isError"] is True and "must be a boolean" in payload["message"]
-    assert not state["writes"]
-
-
 def test_mcp_openmetadata_review_import_get_and_export_contract(openmetadata, tmp_path):
     state, _ = openmetadata
     source = tmp_path / "contract.yaml"
@@ -796,58 +529,6 @@ def test_mcp_ontos_returns_linked_contract_identifiers(ontos):
         "catalog_review_contract", product_id=PRODUCT_ID, input="missing.yaml"
     )
     assert result["isError"] is True
-
-
-def test_mcp_ontos_directory_links_contract_without_creating_contract_as_product(
-    ontos, tmp_path
-):
-    state, _ = ontos
-    folder = tmp_path / "products"
-    folder.mkdir()
-    product = yaml.safe_load(
-        (Path(__file__).parents[1] / "examples/product.yaml").read_text()
-    )
-    product["product"]["contract"] = {
-        "id": "contract-example",
-        "type": "ODCS",
-        "contractVersion": "3.1.0",
-        "$ref": "contract.yaml",
-    }
-    (folder / "product.yaml").write_text(yaml.safe_dump(product))
-    (folder / "contract.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "apiVersion": "v3.1.0",
-                "kind": "DataContract",
-                "id": "contract-example",
-                "name": "Example",
-                "version": "1.0.0",
-                "status": "draft",
-                "schema": [{"name": "events"}],
-            }
-        )
-    )
-    args = {"input": str(folder), "with_contract": True}
-    result, review = call("catalog_review_batch", **args)
-    assert not result.get("isError")
-    assert {item["status"] for item in review["products"]} == {
-        "eligible",
-        "contract_source",
-    }
-    assert not state["writes"]
-    result, written = call(
-        "catalog_apply_batch",
-        **args,
-        approved=True,
-        reviewed_sha256=review["review_sha256"],
-    )
-    assert not result.get("isError")
-    assert {item["status"] for item in written["products"]} == {
-        "created",
-        "contract_source",
-    }
-    assert state["writes"] == ["contract", "create"]
-    assert str(tmp_path) not in json.dumps(written)
 
 
 @pytest.mark.parametrize(
@@ -1010,23 +691,6 @@ def test_mcp_rejects_contract_or_version_operations_for_wrong_platform(
     monkeypatch.setattr(_catalog, "_select", lambda *a: ("connections.yaml", profile))
     result, _ = call(tool, **kwargs)
     assert result["isError"] is True and not state["writes"]
-
-
-def test_mcp_rejects_reviewed_write_when_profile_becomes_read_only(ontos, tmp_path):
-    state, profile = ontos
-    source = tmp_path / "product.yaml"
-    source.write_text((Path(__file__).parents[1] / "examples/product.yaml").read_text())
-    args = {"action": "create", "input": str(source)}
-    _, review = call("catalog_review", **args)
-    profile.read_only = True
-    result, payload = call(
-        "catalog_apply", **args, approved=True, reviewed_sha256=review["review_sha256"]
-    )
-    assert (
-        result["isError"] is True
-        and "read-only" in payload["message"]
-        and not state["writes"]
-    )
 
 
 def test_mcp_openmetadata_compare_requires_domain_and_rejects_invalid_source(

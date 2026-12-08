@@ -403,6 +403,7 @@ def _workflows() -> List[Dict[str, Any]]:
         },
         {
             "id": "review-platform-product",
+            "requirements": "Databricks Ontos write operations require professional-databricks; use the shared SDK connection profile.",
             "title": "Review and apply a product create or update",
             "commands": [
                 "open-data-products openmetadata products create products/ --domain Banking",
@@ -417,6 +418,7 @@ def _workflows() -> List[Dict[str, Any]]:
         },
         {
             "id": "delete-platform-product",
+            "requirements": "Databricks Ontos write operations require professional-databricks; use the shared SDK connection profile.",
             "title": "Review and permanently delete a product",
             "commands": [
                 "open-data-products databricks ontos products delete --id PRODUCT_UUID"
@@ -425,6 +427,7 @@ def _workflows() -> List[Dict[str, Any]]:
         },
         {
             "id": "version-ontos-product",
+            "requirements": "Databricks Ontos write operations require professional-databricks; use the shared SDK connection profile.",
             "title": "Review and create an Ontos product version",
             "commands": [
                 "open-data-products databricks ontos products version create --id PRODUCT_UUID --input product.yaml --bump minor"

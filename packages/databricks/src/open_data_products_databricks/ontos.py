@@ -61,14 +61,14 @@ class OntosAdapter(PlatformAdapter):
         return {
             "list_products": "supported",
             "get_native": "supported",
-            "writes": "experimental",
+            "writes": "requires professional-databricks",
         }
 
     def _request(self, method, path, body=None):
         if self._closed:
             raise IntegrationError("Adapter is closed")
         if method != "GET":
-            self.require_write_access()
+            raise IntegrationError("Remote writes require professional-databricks")
         try:
             headers = self._auth.authenticate()
             if not headers.get("Authorization"):
@@ -92,30 +92,16 @@ class OntosAdapter(PlatformAdapter):
             ) as response:
                 raw = response.read(5 * 1024 * 1024 + 1)
             if len(raw) > 5 * 1024 * 1024:
-                message = "Ontos response exceeds the size limit"
-                if method != "GET":
-                    message += (
-                        "; write outcome may be unknown; inspect Ontos before retrying"
-                    )
-                raise IntegrationError(message)
+                raise IntegrationError("Ontos response exceeds the size limit")
             return json.loads(raw) if raw else None
         except error.HTTPError as exc:
             status = exc.code
             exc.close()
-            message = "Ontos returned HTTP " + str(status)
-            if method != "GET" and (status >= 500 or status in (408, 429)):
-                message += (
-                    "; write outcome may be unknown; inspect Ontos before retrying"
-                )
-            raise IntegrationError(message) from None
+            raise IntegrationError("Ontos returned HTTP " + str(status)) from None
         except IntegrationError:
             raise
         except Exception:
-            raise IntegrationError(
-                "Ontos request or authentication failed; write outcome may be unknown"
-                if method != "GET"
-                else "Ontos request or authentication failed"
-            ) from None
+            raise IntegrationError("Ontos request or authentication failed") from None
 
     def check_connection(self):
         """Check product-list access without modifying Ontos."""
@@ -163,21 +149,6 @@ class OntosAdapter(PlatformAdapter):
             raise IntegrationError("Ontos returned an unexpected product")
         return result
 
-    def import_odcs(self, document):
-        """Import one ODCS contract and return its Ontos identifier."""
-        result = self._request("POST", "data-contracts/odcs/import", document)
-        ids = result.get("created_ids") if isinstance(result, dict) else None
-        if not isinstance(ids, list) or len(ids) != 1 or result.get("created") != 1:
-            raise IntegrationError(
-                "Contract import did not confirm one creation; inspect Ontos before retrying"
-            )
-        try:
-            return str(UUID(ids[0]))
-        except (ValueError, TypeError, AttributeError):
-            raise IntegrationError(
-                "Contract import returned an invalid ID; inspect Ontos before retrying"
-            ) from None
-
     def get_product_contracts(self, product_id):
         """Retrieve contract IDs linked to a product's deliverables."""
         result = self._request(
@@ -196,19 +167,6 @@ class OntosAdapter(PlatformAdapter):
             raise IntegrationError("Ontos returned an unexpected version list")
         return result
 
-    def create_product_version(self, product_id, version):
-        """Create a new Ontos version of an existing product."""
-        result = self._request(
-            "POST",
-            "data-products/" + str(UUID(product_id)) + "/versions",
-            {"new_version": version},
-        )
-        if not isinstance(result, dict) or not result.get("id"):
-            raise IntegrationError(
-                "Version creation outcome is unknown; inspect Ontos before retrying"
-            )
-        return result
-
     def export_odps(self, product_id):
         """Return a validated ODPS 4.1 or 4.2 document preserved in Ontos."""
         from ._ontos_mapping import restore_odps
@@ -220,27 +178,3 @@ class OntosAdapter(PlatformAdapter):
         from ._ontos_comparison import compare_product_source
 
         return compare_product_source(self, source_yaml, product_id=product_id)
-
-    def create_product(self, payload):
-        """Create a native Ontos product."""
-        result = self._request("POST", "data-products", payload)
-        if not isinstance(result, dict) or not result.get("id"):
-            raise IntegrationError(
-                "Ontos create outcome is unknown; inspect the destination"
-            )
-        return result
-
-    def update_product(self, product_id, payload):
-        """Update a native Ontos product."""
-        if payload.get("id") != product_id:
-            raise IntegrationError("Ontos product ID does not match update")
-        result = self._request("PUT", "data-products/" + str(UUID(product_id)), payload)
-        if not isinstance(result, dict) or result.get("id") != product_id:
-            raise IntegrationError(
-                "Ontos update outcome is unknown; inspect the destination"
-            )
-        return result
-
-    def delete_product(self, product_id):
-        """Delete one native Ontos product."""
-        self._request("DELETE", "data-products/" + str(UUID(product_id)))

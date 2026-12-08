@@ -18,8 +18,20 @@ from ._handover import _guard
 from ._response import json_envelope
 
 
+def _load_professional_ontos():
+    try:
+        from professional_databricks.ontos import ProfessionalOntosAdapter
+    except ModuleNotFoundError as exc:
+        if exc.name != "professional_databricks":
+            raise
+        raise IntegrationError(
+            "Databricks write workflows require professional-databricks"
+        ) from None
+    return ProfessionalOntosAdapter
+
+
 @contextmanager
-def _connection(args, *, allow_aws=False):
+def _connection(args, *, allow_aws=False, professional=False):
     from .._guided_handoff import _default_env_file, _load_env_file
 
     previous_keys = set(os.environ)
@@ -39,7 +51,11 @@ def _connection(args, *, allow_aws=False):
             raise IntegrationError(
                 "The connection must use OpenMetadata or Databricks Ontos"
             )
-        with open_integration(profile) as adapter:
+        if professional and profile.platform == "databricks":
+            adapter_factory = _load_professional_ontos()
+        else:
+            adapter_factory = open_integration
+        with adapter_factory(profile) as adapter:
             yield profile, adapter
     except Exception as exc:
         message = str(exc)
@@ -374,10 +390,10 @@ def _review(args):
         raise ValueError("Unknown catalog operation")
     if action in ("update", "delete"):
         _product_id(args)
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from ..integrations._ontos_cli import _review as ontos_review
+            from professional_databricks._ontos_cli import _review as ontos_review
 
             if action != "delete":
                 _read_source(args)
@@ -445,12 +461,12 @@ def _apply(args, delete=False):
         raise ValueError("reviewed_sha256 from a prior review is required")
     if action != "create":
         _product_id(args)
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         if profile.read_only:
             raise IntegrationError("The connection is configured read-only")
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from ..integrations._ontos_cli import (
+            from professional_databricks._ontos_cli import (
                 _review as ontos_review,
                 _execute_create,
                 _verify_write,
@@ -556,12 +572,13 @@ def _version_args(args):
 
 
 def _version_review(args):
-    from ..integrations._ontos_cli import _version_review as review_version
 
     request = _version_args(args)
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         if profile.platform != "databricks":
             raise ValueError("Version creation is supported for Ontos connections")
+        from professional_databricks._ontos_cli import _version_review as review_version
+
         review = review_version(adapter, request)
         return json_envelope(
             {
@@ -579,12 +596,13 @@ def _version_create(args):
     _approved(args)
     if not args.get("reviewed_sha256"):
         raise ValueError("reviewed_sha256 from a prior review is required")
-    from ..integrations._ontos_cli import _create_odps_version
 
     request = _version_args(args)
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         if profile.platform != "databricks":
             raise ValueError("Version creation is supported for Ontos connections")
+        from professional_databricks._ontos_cli import _create_odps_version
+
         emitted = []
         code = _create_odps_version(
             adapter, request, emit=lambda value, structured: emitted.append(value)
@@ -613,7 +631,6 @@ def _batch_request(args):
 
 
 def _batch_review(adapter, profile, args):
-    from ..integrations._ontos_cli import _directory_review
     from ..integrations._serialization import _fingerprint
     from ..odpc.catalog import iter_catalog_input_files
 
@@ -622,6 +639,8 @@ def _batch_review(adapter, profile, args):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Input must be a regular source directory")
     if profile.platform == "databricks":
+        from professional_databricks._ontos_cli import _directory_review
+
         return _directory_review(adapter, _batch_request(args))
     if not args.get("domain"):
         raise ValueError("domain is required for OpenMetadata creation")
@@ -727,7 +746,7 @@ def _batch_summary(review, root):
 
 
 def _review_batch(args):
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         review = _batch_review(adapter, profile, args)
         result = _batch_summary(review, Path(args["input"]).expanduser().resolve())
         result["platform"] = profile.platform
@@ -739,12 +758,12 @@ def _apply_batch(args):
     _approved(args)
     if not args.get("reviewed_sha256"):
         raise ValueError("reviewed_sha256 from a prior review is required")
-    with _connection(args) as (profile, adapter):
+    with _connection(args, professional=True) as (profile, adapter):
         if profile.read_only:
             raise IntegrationError("The connection is configured read-only")
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from ..integrations._ontos_cli import _create_directory
+            from professional_databricks._ontos_cli import _create_directory
 
             output = []
             code = _create_directory(

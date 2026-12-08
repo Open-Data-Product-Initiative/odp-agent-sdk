@@ -3495,17 +3495,6 @@ def test_removed_cli_command_groups_are_not_registered(capsys):
             ],
         ),
         (
-            ["databricks", "ontos", "products"],
-            [
-                "search",
-                "compare",
-                "export",
-                "Retrieve a product",
-                "Review and create",
-                "version",
-            ],
-        ),
-        (
             ["databricks", "ontos", "products", "list"],
             ["ODPC catalog by default", "--format native --json"],
         ),
@@ -3520,38 +3509,6 @@ def test_removed_cli_command_groups_are_not_registered(capsys):
         (
             ["databricks", "ontos", "products", "compare"],
             ["without writing", "--source", "--id"],
-        ),
-        (
-            ["databricks", "ontos", "products", "create"],
-            [
-                "ODPS 4.1 or 4.2",
-                "agent mode executes without prompts",
-                "--mode {human,agent}",
-                "--with-contract",
-            ],
-        ),
-        (
-            ["databricks", "ontos", "products", "update"],
-            ["retrieval baseline", "--native-input", "--reviewed-sha256", "--mode"],
-        ),
-        (
-            ["databricks", "ontos", "products", "delete"],
-            [
-                "permanent product deletion",
-                "--confirm-permanent",
-                "--reviewed-sha256",
-                "--mode",
-            ],
-        ),
-        (
-            ["databricks", "ontos", "products", "version", "create"],
-            [
-                "retrieval baseline",
-                "MAJOR.MINOR.PATCH",
-                "--bump",
-                "--version",
-                "--mode",
-            ],
         ),
     ],
 )

@@ -5,7 +5,9 @@ existing `connections.yaml` profiles for OpenMetadata and Databricks Ontos.
 Use `config` and `connection` to select a profile; `env_file` is optional and
 otherwise defaults to `.env` when present. The server loads the file for the
 request without returning credential values. Ontos browser OAuth still requires
-Databricks authentication to be configured before connecting.
+Databricks authentication to be configured before connecting. Ontos write
+reviews and execution require the separately installed professional-databricks
+package; it uses the same SDK connection profile and read-only guard.
 
 ## Product catalog tools
 
@@ -68,7 +70,7 @@ version, source and provider settings. Draft creation fails if the returned
 ODPS version does not match the version reviewed.
 
 To verify the Ontos MCP linked-contract workflow on a disposable, writable
-workspace, run the opt-in live test below. It creates an ODPS 4.1 and an ODPS
+workspace, run the opt-in live test below from the professional-databricks repository, with the matching SDK installed and `ODPS_ONTOS_CONFIG` pointing to the shared connection file. It creates an ODPS 4.1 and an ODPS
 4.2 product with a referenced ODCS contract, verifies the link and preserved
 source after an edit, then requests deletion of the test products and contracts.
 If an import or creation has an uncertain outcome, inspect the identifiers in
