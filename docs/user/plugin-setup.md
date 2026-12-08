@@ -42,6 +42,17 @@ run plugins only from sources you trust. A failed setup entry point is reported
 without printing the exception's message; see the plugin's documentation for
 troubleshooting.
 
+The SDK provides `read_configuration_file`, `parse_configuration_mapping`,
+and `write_configuration_file` for plugins that share its reviewed configuration
+workflow. Read the original bytes before presenting a change, parse and validate
+the proposed configuration, then pass those original bytes to the write function
+after the user confirms. The write checks whether the file has changed since the
+read, rejects symbolic-link paths, and replaces the file using a temporary file.
+This check is not a lock or an atomic compare-and-swap for concurrent writers.
+These helpers do not prompt for approval, validate plugin-specific fields, or
+resolve credentials. Plugins supporting older SDK versions must handle the
+absence of this interface explicitly.
+
 This hook adds **configuration** options only. It does not automatically
 register CLI commands, platform adapters, MCP tools, or plugin functionality;
 those integration contracts must be provided separately. The SDK's built-in

@@ -255,8 +255,16 @@ from .odpr import (
 )
 from .results import Reference, Resource, ValidationResult
 from .summary import load_summary
+from .configuration import (
+    parse_configuration_mapping,
+    read_configuration_file,
+    write_configuration_file,
+)
 
 __all__ = [
+    "parse_configuration_mapping",
+    "read_configuration_file",
+    "write_configuration_file",
     "AWSDiscovery",
     "AWSDiscoveryError",
     "CatalogFacade",
