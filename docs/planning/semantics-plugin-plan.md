@@ -21,7 +21,7 @@ The plugin is general-purpose. A separate Health Data Interoperability plugin
 could later use its capabilities alongside domain-specific standards and
 profiles; healthcare transformation and conformance are not part of this plan.
 The plugin is also distinct from the proposed
-[virtual interoperability layer](virtual-interoperability-layer-plan.md), which
+virtual interoperability layer, which
 could eventually consume reviewed semantic information.
 
 ## First release: two workflows
