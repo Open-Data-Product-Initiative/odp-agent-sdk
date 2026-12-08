@@ -515,7 +515,14 @@ def run_setup(
         print(
             "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace  8) Semantics"
         )
+        from .plugins import list_connection_providers
+
+        providers = list_connection_providers()
+        for index, platform in enumerate(providers, start=9):
+            print("  " + str(index) + ") " + platform + " (installed provider)")
         selected = _prompt("Selection")
+        if selected.isdigit() and 9 <= int(selected) < 9 + len(providers):
+            return _setup_plugin_connection(providers[int(selected) - 9])
         if selected == "8":
             return _setup_semantics_connection()
         if selected in ("6", "7"):
@@ -547,6 +554,10 @@ def run_setup(
         ):
             return _setup_databricks_workspace(entry["service"], connection_name)
         if platform not in ("openmetadata", "datahub", "jira_cloud"):
+            from .plugins import list_connection_providers
+
+            if platform in list_connection_providers():
+                return _setup_plugin_connection(platform, connection_name)
             raise ValueError(
                 "Connection is missing or its platform is not supported for editing"
             )
@@ -1731,6 +1742,99 @@ def _setup_aws_connection(connection_name=None):
         return 0
     _write(path, yaml.safe_dump(root, sort_keys=False).encode(), previous)
     print("Saved. Run open-data-products connect " + name)
+    return 0
+
+
+def _setup_plugin_connection(platform, connection_name=None):
+    """Review and save a connection using a generic installed provider."""
+    from .plugins import _external_connection, load_connection_provider
+
+    provider = load_connection_provider(platform)
+    setup = getattr(provider, "setup", None)
+    if not callable(setup):
+        raise ValueError(
+            "This provider does not offer interactive setup; use its documented connection fields"
+        )
+    path = Path("connections.yaml")
+    previous = _read(path)
+    root = _mapping(previous, "connection configuration") or {
+        "version": 1,
+        "connections": {},
+    }
+    if (
+        type(root.get("version")) is not int
+        or root["version"] != 1
+        or not isinstance(root.get("connections"), dict)
+    ):
+        raise ValueError("Invalid connection configuration")
+    name = connection_name or _prompt("Connection name", platform)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or (
+        not connection_name and name in root["connections"]
+    ):
+        raise ValueError("Invalid or already configured connection name")
+    existing = root["connections"].get(name, {})
+    if existing and (
+        not isinstance(existing, dict) or existing.get("platform") != platform
+    ):
+        raise ValueError("Connection platform does not match the provider")
+    try:
+        settings = setup(existing.get("settings", {}))
+    except Exception:
+        raise ValueError("The selected connection provider setup failed") from None
+    if not isinstance(settings, dict):
+        raise ValueError("Provider setup must return a settings mapping")
+    mode = _prompt(
+        "Access mode (read-only or read-write)",
+        "read-only" if existing.get("read_only", True) else "read-write",
+    )
+    if mode not in ("read-only", "read-write"):
+        raise ValueError("Choose read-only or read-write")
+    auth = existing.get("auth")
+    current_source = (
+        auth.get("token", {}).get("source", "none")
+        if isinstance(auth, dict) and isinstance(auth.get("token"), dict)
+        else "none"
+    )
+    source = _prompt("Credential reference (none, env or keychain)", current_source)
+    if source == "none":
+        auth = None
+    elif source == "env":
+        token_name = _prompt(
+            "Credential environment variable",
+            auth.get("token", {}).get("name") if current_source == "env" else None,
+        )
+        auth = {"type": "bearer_token", "token": {"source": "env", "name": token_name}}
+    elif source == "keychain":
+        token = auth.get("token", {}) if current_source == "keychain" else {}
+        service = _prompt("Keychain service", token.get("service"))
+        account = _prompt("Keychain account", token.get("account"))
+        auth = {
+            "type": "bearer_token",
+            "token": {"source": "keychain", "service": service, "account": account},
+        }
+    else:
+        raise ValueError("Choose none, env or keychain")
+    profile = {
+        "platform": platform,
+        "read_only": mode == "read-only",
+        "settings": settings,
+    }
+    if auth is not None:
+        profile["auth"] = auth
+    if existing.get("service"):
+        profile["service"] = existing["service"]
+    _external_connection(name, profile)
+    root["connections"][name] = profile
+    root.setdefault("default_connection", name)
+    print("Connection: " + name + "; platform: " + platform + "; mode: " + mode)
+    print(
+        "YAML comments and formatting may change; no credential is stored in this file."
+    )
+    if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("No files changed.")
+        return 0
+    _write(path, yaml.safe_dump(root, sort_keys=False).encode(), previous)
+    print("Saved connection " + name + ".")
     return 0
 
 

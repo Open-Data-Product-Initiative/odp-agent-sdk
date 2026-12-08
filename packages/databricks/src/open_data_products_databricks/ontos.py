@@ -61,14 +61,14 @@ class OntosAdapter(PlatformAdapter):
         return {
             "list_products": "supported",
             "get_native": "supported",
-            "writes": "requires professional-databricks",
+            "writes": "unavailable",
         }
 
     def _request(self, method, path, body=None):
         if self._closed:
             raise IntegrationError("Adapter is closed")
         if method != "GET":
-            raise IntegrationError("Remote writes require professional-databricks")
+            raise IntegrationError("Remote writes are unavailable for this read-only integration")
         try:
             headers = self._auth.authenticate()
             if not headers.get("Authorization"):

@@ -15,6 +15,44 @@ family. Each standard lives in its own namespace:
 __version__ = "0.9.0"
 version = __version__
 
+from .plugins import (
+    PLUGIN_API_VERSION,
+    PluginError,
+    WorkspaceNotFoundError,
+    WorkspaceFormatError,
+    ConnectionNotSelectedError,
+    ConnectionTypeError,
+    ReadOnlyConnectionError,
+    CredentialError,
+    LLMConfigurationError,
+    ProviderError,
+    CompatibilityError,
+    Workspace,
+    PluginData,
+    PluginConnection,
+    ConnectionService,
+    LLMService,
+    PluginLLM,
+    CredentialHandle,
+    GenerationResult,
+    open_workspace,
+    list_connection_providers,
+    load_connection_provider,
+    load_yaml_document,
+    load_unambiguous_yaml,
+    resolve_product_contract,
+    check_json_keys,
+)
+
+from .cli_core import print_error_payload
+from .odpc.catalog import iter_catalog_input_files
+
+from .configuration import (
+    parse_configuration_mapping,
+    read_configuration_file,
+    write_configuration_file,
+)
+
 from . import odpc
 from . import odpg
 from . import odpr
@@ -257,6 +295,37 @@ from .results import Reference, Resource, ValidationResult
 from .summary import load_summary
 
 __all__ = [
+    "print_error_payload",
+    "iter_catalog_input_files",
+    "parse_configuration_mapping",
+    "read_configuration_file",
+    "write_configuration_file",
+    "PLUGIN_API_VERSION",
+    "PluginError",
+    "WorkspaceNotFoundError",
+    "WorkspaceFormatError",
+    "ConnectionNotSelectedError",
+    "ConnectionTypeError",
+    "ReadOnlyConnectionError",
+    "CredentialError",
+    "LLMConfigurationError",
+    "ProviderError",
+    "CompatibilityError",
+    "Workspace",
+    "PluginData",
+    "PluginConnection",
+    "ConnectionService",
+    "LLMService",
+    "PluginLLM",
+    "CredentialHandle",
+    "GenerationResult",
+    "open_workspace",
+    "list_connection_providers",
+    "load_connection_provider",
+    "load_yaml_document",
+    "load_unambiguous_yaml",
+    "resolve_product_contract",
+    "check_json_keys",
     "AWSDiscovery",
     "AWSDiscoveryError",
     "CatalogFacade",

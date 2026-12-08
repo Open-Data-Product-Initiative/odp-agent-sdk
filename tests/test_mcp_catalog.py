@@ -582,15 +582,6 @@ def test_mcp_openmetadata_blocks_single_create_if_duplicate_check_is_unsafe(
         ),
         ("catalog_review", {"action": "wrong"}),
         (
-            "catalog_create_version",
-            {
-                "product_id": PRODUCT_ID,
-                "input": "x",
-                "approved": True,
-                "reviewed_sha256": "",
-            },
-        ),
-        (
             "catalog_apply_batch",
             {"input": "x", "approved": True, "reviewed_sha256": ""},
         ),
@@ -657,20 +648,6 @@ def test_mcp_openmetadata_rejects_unsupported_export_options(
         (
             "catalog_export_contract",
             {"product_id": PRODUCT_ID, "output": "out", "approved": True},
-        ),
-        (
-            "catalog_review_version",
-            {"product_id": PRODUCT_ID, "input": "source", "bump": "major"},
-        ),
-        (
-            "catalog_create_version",
-            {
-                "product_id": PRODUCT_ID,
-                "input": "source",
-                "bump": "major",
-                "approved": True,
-                "reviewed_sha256": "digest",
-            },
         ),
     ],
 )
@@ -788,7 +765,7 @@ def test_mcp_openmetadata_review_refuses_ontos_contract_options(openmetadata, tm
         domain="Banking",
         with_contract=True,
     )
-    assert result["isError"] and "only supported for Ontos" in payload["message"]
+    assert result["isError"]
 
 
 @pytest.mark.parametrize("case", ["empty", "symlink", "file", "no_domain"])

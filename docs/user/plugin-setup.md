@@ -1,6 +1,6 @@
 # Plugin configuration setup
 
-For the proposed decoupled architecture and public services, see the [SDK plugin boundary and public API](sdk-plugin-api-boundary.md). That document describes planned behavior; the setup hook below describes what is implemented today.
+For the decoupled architecture and development API, see the [SDK plugin boundary and public API](sdk-plugin-api-boundary.md). The setup hook below is distinct from the generic connection-provider registration.
 
 An installed Python distribution can add a configuration option to the SDK's
 interactive `open-data-products config setup` menu. The SDK discovers setup

@@ -1,6 +1,8 @@
 # SDK plugin boundary and public API
 
-**Status: agreed direction and proposed API, not an implemented interface.** This document records the boundary discussed for the Open Data Products SDK and its plugins. Names, examples and signatures below define the intended first API; they are not commands or functions available today. Connection-provider method signatures and their entry-point group remain to be finalized with an implementation.
+**Status: development implementation, not a published release.** The workspace, connection and LLM services, generic connection-provider discovery, and independent Databricks CLI and MCP implementation are present on the accompanying development branches. They require compatible source builds. Commercial activation and release distribution remain unfinished.
+
+**Distribution direction:** Plugins are distributed as Python wheels and provide their own executable commands. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
 
 The SDK and each plugin are independently owned and distributed. A plugin may depend on public SDK services; the SDK must work without knowing that a particular plugin exists. The SDK owns shared workspace services, connections and LLM configuration. Each plugin owns its commands, workflows, platform-specific operations, MCP tools, distribution and licensing.
 
@@ -54,7 +56,7 @@ Databricks names in this document are examples, not reserved SDK commands or req
 6. Test the SDK without this plugin, the plugin with supported SDK versions, incompatible versions, and coexistence with another plugin. Installation of this plugin must not change another plugin's behavior.
 
 ```python
-# Illustrative second plugin; proposed SDK API, not implemented.
+# Illustrative second plugin.
 from open_data_products.plugins import open_workspace
 
 workspace = open_workspace(path=".")
@@ -66,14 +68,14 @@ connection.require_write_access()
 # The plugin owns its review, entitlement and remote operation.
 ```
 
-`acme-quality`, `quality-target` and `example-platform` are example identifiers. The SDK API accepts identifiers; it does not hardcode these values. A plugin that needs no connection or LLM simply does not call those services. A plugin using an already supported platform reuses the existing profile and does not register a duplicate provider. Generic connection-provider discovery is planned, not available through this proposed API yet.
+`acme-quality`, `quality-target` and `example-platform` are example identifiers. The SDK API accepts identifiers; it does not hardcode these values. A plugin that needs no connection or LLM simply does not call those services. A plugin using an already supported platform reuses the existing profile and does not register a duplicate provider. Generic provider selection uses the `open_data_products.connection_providers` entry-point group.
 
-## Proposed public API
+## Public API
 
-The SDK will expose a versioned plugin-facing namespace. In accordance with the SDK's public API convention, new public exports must be listed explicitly in `open_data_products/__init__.py`.
+The SDK exposes a versioned plugin-facing namespace. In accordance with the SDK's public API convention, new public exports must be listed explicitly in `open_data_products/__init__.py`.
 
 ```python
-# Proposed API: not implemented.
+# Development API: requires the accompanying SDK source build.
 from open_data_products.plugins import open_workspace
 
 workspace = open_workspace(path=".")
@@ -87,7 +89,7 @@ The workspace context provides services. Opening it does not discover, load or a
 ### Workspace
 
 ```python
-# Proposed API: not implemented.
+# Development API: requires the accompanying SDK source build.
 workspace = open_workspace(
     path=".",
     connections_file=None,
@@ -100,14 +102,14 @@ review_path = data.path("reviews", "review.json")
 
 - `path` is an explicit workspace directory, defaulting to the current directory. Opening an existing workspace does not create files, contact services, resolve credentials or load plugins.
 - An explicit configuration file override applies to that invocation and takes precedence over workspace defaults. Existing `connections.yaml` and `generation.config.yaml` conventions remain supported.
-- A missing workspace directory raises `WorkspaceNotFoundError`. Missing optional configuration is reported when the corresponding service is used.
+- A missing workspace directory raises `WorkspaceNotFoundError`. Missing optional configuration is reported when the corresponding service is used. Existing workspaces without a marker remain usable. If `.open-data-products/workspace.yaml` exists, its integer `version` must be `1`; unsupported or invalid metadata raises `WorkspaceFormatError` without modifying files. Opening does not create or migrate a marker.
 - Plugin identifiers use a documented restricted format and are unique. `data.path()` rejects absolute paths, parent traversal and escapes from the namespace; resolving a path does not create it.
 - The SDK provides safe shared-write operations with target validation and conflict detection. Absolute paths must not be emitted in public MCP tool responses.
 
 ### Connections
 
 ```python
-# Proposed API: not implemented.
+# Development API: requires the accompanying SDK source build.
 connection = workspace.connections.select(
     name="ontos",
     expected_platform="databricks",
@@ -122,10 +124,9 @@ credentials = workspace.connections.credentials(connection)
 - `require_write_access()` raises `ReadOnlyConnectionError` on a read-only profile. A plugin calls it before every remote mutation. It does not establish platform permissions or commercial entitlement, and it is a plugin contract rather than a sandbox.
 - `credentials()` returns an SDK-managed handle. Credential resolution occurs when authentication is requested; diagnostic output and string representations must not expose secrets. Existing environment-variable and Keychain references and Databricks browser OAuth must be supported.
 
-A proposed provider contract is:
+The provider contract is:
 
 ```python
-# Proposed API: exact signatures are not finalized.
 class ConnectionProvider:
     platform: str
 
@@ -136,12 +137,39 @@ class ConnectionProvider:
         """Optionally guide the user through platform-specific fields."""
 ```
 
-For a new platform, a plugin may provide a platform connection provider through generic distribution metadata. The SDK lists provider metadata without importing code and loads only the provider the user selects for setup or validation. A provider owns platform-specific fields; the SDK owns common profile fields, storage and credential references. Duplicate identifiers fail explicitly. If a provider is missing, preserve its profile data and report a clear error when it is used. Setup is optional when a valid profile already exists. The exact provider API and entry-point group remain to be finalized and tested with a real new platform.
+For a new platform, a plugin may provide a platform connection provider through generic distribution metadata. The SDK lists provider metadata without importing code and loads only the provider the user selects for setup or validation. A provider owns platform-specific fields; the SDK owns common profile fields, storage and credential references. Duplicate identifiers fail explicitly. If a provider is missing, preserve its profile data and report a clear error when it is used. Setup is optional when a valid profile already exists. Register a provider under the `open_data_products.connection_providers` entry-point group using its platform ID as the entry-point name. `validate(settings)` returns a validated non-secret settings mapping. New provider profiles use common `platform`, `service`, `read_only`, `settings` and optional bearer-token `auth` fields. Environment-variable and Keychain credential references remain SDK-managed. A provider may also implement `setup(current)` to return its platform-specific settings. `open-data-products config connections add` lists installed providers without importing them, loads only the selected provider, gathers the common name, read-only mode and optional credential reference, then reviews and saves the shared profile. Existing provider profiles can be edited through the same SDK setup flow. Providers without `setup` remain usable with a valid manually configured profile.
+
+For example, a new plugin registers its provider in its own `pyproject.toml`:
+
+```toml
+[project.entry-points."open_data_products.connection_providers"]
+example-platform = "example_plugin.connections:ExampleProvider"
+```
+
+A shared connection can then use its platform ID without SDK platform-specific code:
+
+```yaml
+version: 1
+default_connection: example
+connections:
+  example:
+    platform: example-platform
+    read_only: true
+    settings:
+      endpoint: https://example.test
+    auth:
+      type: bearer_token
+      token:
+        source: env
+        name: EXAMPLE_PLATFORM_TOKEN
+```
+
+The SDK returns the validated settings as an immutable view and resolves the referenced token only when requested. The provider validates its own fields without contacting the service. The SDK rejects credential-like keys in `settings`; credential references belong in `auth`.
 
 ### LLM configuration and generation
 
 ```python
-# Proposed API: not implemented.
+# Development API: requires the accompanying SDK source build.
 llm = workspace.llm.select(
     provider=None,
     model=None,
@@ -178,12 +206,12 @@ All plugin-facing errors inherit from `PluginError` and expose stable error code
 | `ProviderError` | The configured external provider failed. |
 | `CompatibilityError` | SDK and plugin API versions are incompatible. |
 
-The plugin-facing API has its own version, proposed as `PLUGIN_API_VERSION = "1.0"`, independent of the SDK package version. Additions are compatible within a major version; incompatible changes require a new major version and migration guidance. Each plugin declares supported SDK, API and Python versions. It reports incompatibility when its own command or server starts, without preventing SDK or other-plugin operation. Plugin CLI exit codes and presentation are plugin-owned; stable SDK error codes remain available to automation.
+The plugin-facing API has its own version, `PLUGIN_API_VERSION = "1.0"`, independent of the SDK package version. Additions are compatible within a major version; incompatible changes require a new major version and migration guidance. Each plugin declares supported SDK, API and Python versions. It reports incompatibility when its own command or server starts, without preventing SDK or other-plugin operation. Plugin CLI exit codes and presentation are plugin-owned; stable SDK error codes remain available to automation.
 
 ### Example workflow
 
 ```python
-# Proposed API: not implemented.
+# Development API: requires the accompanying SDK source build.
 from open_data_products.plugins import open_workspace
 
 workspace = open_workspace(path=".")
@@ -198,10 +226,8 @@ connection.require_write_access()
 
 ## Implementation sequence and verification
 
-1. Define the public interfaces and typed errors; add workspace opening and plugin-owned paths.
-2. Add shared connection selection, immutable profile views, read-only guard and credential handles sufficient for existing Databricks authentication.
-3. Add shared LLM selection and text-generation client access.
-4. Migrate Databricks to its own root command and MCP server, remove SDK imports of the plugin, and replace its private SDK imports with the public API. Align agent mode with the review-and-execute requirement.
-5. Add generic connection-provider registration when tested against a real new platform; it is not a prerequisite for using the existing Databricks profile.
+The current development branches implement workspace opening and plugin-owned paths; connection selection, read-only guard and credential handles; LLM selection and text generation; generic metadata-based connection-provider validation; and the Databricks plugin's independent CLI and MCP server. The SDK does not route to the plugin. Agent execution requires a reviewed digest.
+
+Before a commercial release, publish compatible, distinctly versioned SDK and plugin distributions; validate native wheels for each supported Python/OS/architecture; verify authentication and writes against a disposable Ontos deployment; and implement the separate commercial activation policy. Generic interactive setup supports no credential or bearer-token references in environment variables or Keychain; other platform-specific authentication types require a separately designed extension.
 
 Test the SDK without plugins; supported and incompatible SDK/plugin combinations; multiple plugins installed and removed; shared connection and LLM configuration; read-only and credential failures; and CLI/MCP review and write safeguards. Test installed distributions as well as source checkouts. Live platform tests require an authorized disposable environment. Local tests alone do not prove live compatibility or commercial readiness.

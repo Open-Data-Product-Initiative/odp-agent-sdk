@@ -13,7 +13,7 @@ from open_data_products_databricks import _ontos_cli
 def test_base_transport_rejects_writes_before_authentication():
     adapter = object.__new__(OntosAdapter)
     adapter._closed = False
-    with pytest.raises(IntegrationError, match="professional"):
+    with pytest.raises(IntegrationError, match="unavailable"):
         adapter._request("POST", "data-products", {})
 
 
@@ -50,3 +50,24 @@ def test_read_package_exposes_professional_api_version():
     import open_data_products_databricks
 
     assert open_data_products_databricks.PROFESSIONAL_ONTOS_API == 1
+
+
+def test_sdk_never_imports_professional_package(monkeypatch):
+    import argparse
+    import builtins
+    from open_data_products_databricks import _ontos_cli
+
+    original = builtins.__import__
+
+    def reject_plugin(name, *args, **kwargs):
+        if name.startswith("professional_databricks"):
+            pytest.fail("SDK attempted to import a plugin")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", reject_plugin)
+    parser = argparse.ArgumentParser()
+    _ontos_cli.add_ontos_parser(parser.add_subparsers(dest="command", required=True))
+    assert (
+        parser.parse_args(["databricks", "ontos", "products", "list"]).ontos_action
+        == "list"
+    )

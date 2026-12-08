@@ -36,7 +36,7 @@ def add_ontos_parser(subparsers):
         "products",
         help="Manage Ontos products",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog='Example: open-data-products databricks ontos products search "customer"\nRemote write commands require professional-databricks.',
+        epilog='Example: open-data-products databricks ontos products search "customer"\nRemote writes are not provided by this read integration.',
     )
     actions = products.add_subparsers(dest="ontos_action", required=True)
     for action in (
@@ -125,13 +125,6 @@ def add_ontos_parser(subparsers):
                 default="4.1",
                 help="ODPS version for an Ontos-native draft",
             )
-    try:
-        from professional_databricks._ontos_cli import add_ontos_write_commands
-    except ModuleNotFoundError as exc:
-        if exc.name != "professional_databricks":
-            raise
-    else:
-        add_ontos_write_commands(actions)
 
 
 def _add_mode_argument(parser):
@@ -185,12 +178,6 @@ def _native_odps_draft(product, version):
 
 def handle_ontos(args):
     """Review or perform an Ontos product operation."""
-    if args.ontos_action in ("create", "update", "delete", "version", "new-version"):
-        from professional_databricks._ontos_cli import (
-            handle_ontos as handle_professional,
-        )
-
-        return handle_professional(args)
     if args.mode == "agent":
         args.json = True
     try:

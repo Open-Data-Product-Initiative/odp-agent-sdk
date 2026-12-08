@@ -219,13 +219,11 @@ class TestMCPToolDefinitions:
             "catalog_get": "safe",
             "catalog_compare": "safe",
             "catalog_review": "safe",
-            "catalog_review_version": "safe",
             "catalog_review_batch": "safe",
             "catalog_get_contracts": "safe",
             "catalog_review_contract": "safe",
             "catalog_export": "state-changing",
             "catalog_apply": "state-changing",
-            "catalog_create_version": "state-changing",
             "catalog_apply_batch": "state-changing",
             "catalog_import_contract": "state-changing",
             "catalog_export_contract": "state-changing",
@@ -235,7 +233,6 @@ class TestMCPToolDefinitions:
             assert tools[name]["class"] == classification
         for name in (
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_delete",
@@ -282,9 +279,7 @@ class TestMCPToolDefinitions:
         workflows = {item["id"]: item for item in manifest["workflows"]}
         assert "catalog_review" in workflows["review-platform-product"]["mcp_tools"]
         assert "catalog_delete" in workflows["delete-platform-product"]["mcp_tools"]
-        assert (
-            "catalog_create_version" in workflows["version-ontos-product"]["mcp_tools"]
-        )
+        assert "version-ontos-product" not in workflows
 
     def test_portfolio_summary_distinguishes_pending_generation_from_validation(
         self, tmp_path
@@ -918,7 +913,6 @@ class TestAgentManifest:
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",
@@ -1183,36 +1177,13 @@ class TestMcpServerSecurityBoundary:
         )
 
 
-def test_ontos_mcp_write_adapter_requires_professional_plugin(monkeypatch):
-    """Remote Ontos writes must not fall back to the open-source adapter."""
-    from types import SimpleNamespace
+def test_sdk_mcp_never_imports_professional_plugin():
+    """The SDK MCP implementation must not depend on any professional plugin."""
+    import ast
     from open_data_products.mcp import _catalog
-    from open_data_products.integrations.config import IntegrationError
 
-    monkeypatch.setattr(
-        _catalog,
-        "_select",
-        lambda *args: (None, SimpleNamespace(platform="databricks")),
-    )
-    monkeypatch.setattr(
-        _catalog,
-        "_load_professional_ontos",
-        lambda: (_ for _ in ()).throw(IntegrationError("professional plugin required")),
-    )
-    with pytest.raises(IntegrationError, match="professional plugin required"):
-        with _catalog._connection({}, professional=True):
-            pass
-
-
-def test_manifest_identifies_professional_ontos_writes():
-    """Manifest makes the Databricks write dependency explicit."""
-    from open_data_products.mcp.manifest import generate_agent_manifest
-
-    manifest = generate_agent_manifest()
-    workflows = {item["id"]: item for item in manifest["workflows"]}
-    for name in (
-        "review-platform-product",
-        "delete-platform-product",
-        "version-ontos-product",
-    ):
-        assert "professional-databricks" in workflows[name]["requirements"]
+    tree = ast.parse(Path(_catalog.__file__).read_text())
+    imports = [
+        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+    ]
+    assert not any(name.startswith("professional_databricks") for name in imports)

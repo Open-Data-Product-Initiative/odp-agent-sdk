@@ -183,7 +183,6 @@ def test_mcp_manifest_is_json_serializable_and_preserves_tool_contracts() -> Non
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",

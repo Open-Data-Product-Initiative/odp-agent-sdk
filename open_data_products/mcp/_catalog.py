@@ -1,6 +1,5 @@
 """Reviewed MCP access to supported product catalogs."""
 
-from argparse import Namespace
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
@@ -18,20 +17,8 @@ from ._handover import _guard
 from ._response import json_envelope
 
 
-def _load_professional_ontos():
-    try:
-        from professional_databricks.ontos import ProfessionalOntosAdapter
-    except ModuleNotFoundError as exc:
-        if exc.name != "professional_databricks":
-            raise
-        raise IntegrationError(
-            "Databricks write workflows require professional-databricks"
-        ) from None
-    return ProfessionalOntosAdapter
-
-
 @contextmanager
-def _connection(args, *, allow_aws=False, professional=False):
+def _connection(args, *, allow_aws=False):
     from .._guided_handoff import _default_env_file, _load_env_file
 
     previous_keys = set(os.environ)
@@ -51,11 +38,7 @@ def _connection(args, *, allow_aws=False, professional=False):
             raise IntegrationError(
                 "The connection must use OpenMetadata or Databricks Ontos"
             )
-        if professional and profile.platform == "databricks":
-            adapter_factory = _load_professional_ontos()
-        else:
-            adapter_factory = open_integration
-        with adapter_factory(profile) as adapter:
+        with open_integration(profile) as adapter:
             yield profile, adapter
     except Exception as exc:
         message = str(exc)
@@ -98,18 +81,10 @@ def _approved(args):
 
 
 def _check_platform_options(profile, args):
-    if "with_contract" in args and not isinstance(args["with_contract"], bool):
-        raise ValueError("with_contract must be a boolean")
     if profile.platform == "databricks" and any(
         args.get(key) for key in ("domain", "owners", "tags")
     ):
         raise ValueError("domain, owners and tags are only supported for OpenMetadata")
-    if profile.platform == "openmetadata" and (
-        args.get("with_contract") or args.get("contract_profile")
-    ):
-        raise ValueError(
-            "with_contract and contract_profile are only supported for Ontos; OpenMetadata reviews linked contracts automatically"
-        )
 
 
 def _catalog_refs(document):
@@ -149,17 +124,6 @@ def _product_summary(data):
         )
         if key in data
     }
-
-
-def _namespace(args, action):
-    return Namespace(
-        ontos_action=action,
-        id=args.get("product_id"),
-        input=args.get("input"),
-        native_input=None,
-        with_contract=args.get("with_contract", False),
-        contract_profile=args.get("contract_profile", "default"),
-    )
 
 
 def _list(args):
@@ -390,35 +354,13 @@ def _review(args):
         raise ValueError("Unknown catalog operation")
     if action in ("update", "delete"):
         _product_id(args)
-    with _connection(args, professional=True) as (profile, adapter):
+    with _connection(args) as (profile, adapter):
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from professional_databricks._ontos_cli import _review as ontos_review
-
-            if action != "delete":
-                _read_source(args)
-            review = ontos_review(adapter, _namespace(args, action))
-            proposed = review.get("proposed") or {}
-            current = review.get("current") or {}
-            result = {
-                "action": action,
-                "platform": "databricks",
-                "product_id": args.get("product_id"),
-                "current": _product_summary(current) if current else None,
-                "proposed": _product_summary(proposed) if proposed else None,
-                "source_sha256": review.get("source_sha256"),
-                "review_sha256": review["review_sha256"],
-                "write_enabled": not profile.read_only,
-                "warnings": review.get("warnings", []),
-            }
-            if review.get("contract"):
-                contract = review["contract"]
-                result["contract"] = {
-                    "profile": contract["profile"],
-                    "source_sha256": contract["source_sha256"],
-                    "id": contract["document"]["id"],
-                }
-        elif action == "delete":
+            raise IntegrationError(
+                "Remote product changes are unavailable for this connection"
+            )
+        if action == "delete":
             result = adapter.review_delete(_product_id(args)).to_dict()
         elif action == "create":
             path, source = _read_source(args)
@@ -461,48 +403,14 @@ def _apply(args, delete=False):
         raise ValueError("reviewed_sha256 from a prior review is required")
     if action != "create":
         _product_id(args)
-    with _connection(args, professional=True) as (profile, adapter):
+    with _connection(args) as (profile, adapter):
         if profile.read_only:
             raise IntegrationError("The connection is configured read-only")
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from professional_databricks._ontos_cli import (
-                _review as ontos_review,
-                _execute_create,
-                _verify_write,
+            raise IntegrationError(
+                "Remote product changes are unavailable for this connection"
             )
-
-            if action != "delete":
-                _read_source(args)
-            request = _namespace(args, action)
-            review = ontos_review(adapter, request)
-            if review["review_sha256"] != args["reviewed_sha256"]:
-                raise IntegrationError("Review digest does not match; review again")
-            if (
-                ontos_review(adapter, request)["review_sha256"]
-                != review["review_sha256"]
-            ):
-                raise IntegrationError("Source or target changed; review again")
-            contract_id = None
-            if action == "create":
-                result, contract_id = _execute_create(adapter, review)
-            elif action == "update":
-                result = adapter.update_product(_product_id(args), review["proposed"])
-            else:
-                adapter.delete_product(_product_id(args))
-                return json_envelope(
-                    {
-                        "status": "delete_requested",
-                        "product_id": _product_id(args),
-                        "verification": "delete request succeeded",
-                    }
-                )
-            if not contract_id:
-                _verify_write(adapter, review["proposed"], result)
-            payload = {"status": "verified", "product_id": result.get("id")}
-            if contract_id:
-                payload["contract_id"] = contract_id
-            return json_envelope(payload)
         if delete:
             result = adapter.delete_product(
                 _product_id(args),
@@ -552,84 +460,6 @@ def _apply(args, delete=False):
         return envelope
 
 
-def _version_args(args):
-    if bool(args.get("version")) == bool(args.get("bump")):
-        raise ValueError("Provide exactly one of version or bump")
-    if args.get("bump") not in (None, "major", "minor", "patch"):
-        raise ValueError("bump must be major, minor or patch")
-    _read_source(args)
-    return Namespace(
-        id=_product_id(args),
-        input=args["input"],
-        version=args.get("version"),
-        bump=args.get("bump"),
-        resume_id=args.get("resume_id"),
-        execute=True,
-        reviewed_sha256=args.get("reviewed_sha256"),
-        mode="agent",
-        json=True,
-    )
-
-
-def _version_review(args):
-
-    request = _version_args(args)
-    with _connection(args, professional=True) as (profile, adapter):
-        if profile.platform != "databricks":
-            raise ValueError("Version creation is supported for Ontos connections")
-        from professional_databricks._ontos_cli import _version_review as review_version
-
-        review = review_version(adapter, request)
-        return json_envelope(
-            {
-                "source_product_id": review["source_product_id"],
-                "new_version": review["new_version"],
-                "review_sha256": review["review_sha256"],
-                "source_sha256": review["source_sha256"],
-                "write_enabled": not profile.read_only,
-                "warnings": review["warnings"],
-            }
-        )
-
-
-def _version_create(args):
-    _approved(args)
-    if not args.get("reviewed_sha256"):
-        raise ValueError("reviewed_sha256 from a prior review is required")
-
-    request = _version_args(args)
-    with _connection(args, professional=True) as (profile, adapter):
-        if profile.platform != "databricks":
-            raise ValueError("Version creation is supported for Ontos connections")
-        from professional_databricks._ontos_cli import _create_odps_version
-
-        emitted = []
-        code = _create_odps_version(
-            adapter, request, emit=lambda value, structured: emitted.append(value)
-        )
-        if code != 0 or not emitted:
-            raise IntegrationError(
-                "Version creation did not complete; inspect Ontos before retrying"
-            )
-        result = emitted[-1]["result"]
-        return json_envelope(
-            {
-                "status": "verified",
-                "product_id": result.get("id"),
-                "source_product_id": request.id,
-            }
-        )
-
-
-def _batch_request(args):
-    request = _namespace(args, "create")
-    request.mode = "agent"
-    request.json = True
-    request.execute = True
-    request.reviewed_sha256 = args.get("reviewed_sha256")
-    return request
-
-
 def _batch_review(adapter, profile, args):
     from ..integrations._serialization import _fingerprint
     from ..odpc.catalog import iter_catalog_input_files
@@ -639,9 +469,9 @@ def _batch_review(adapter, profile, args):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Input must be a regular source directory")
     if profile.platform == "databricks":
-        from professional_databricks._ontos_cli import _directory_review
-
-        return _directory_review(adapter, _batch_request(args))
+        raise IntegrationError(
+            "Remote product changes are unavailable for this connection"
+        )
     if not args.get("domain"):
         raise ValueError("domain is required for OpenMetadata creation")
     files = iter_catalog_input_files(root, recursive=True)
@@ -746,7 +576,7 @@ def _batch_summary(review, root):
 
 
 def _review_batch(args):
-    with _connection(args, professional=True) as (profile, adapter):
+    with _connection(args) as (profile, adapter):
         review = _batch_review(adapter, profile, args)
         result = _batch_summary(review, Path(args["input"]).expanduser().resolve())
         result["platform"] = profile.platform
@@ -758,20 +588,14 @@ def _apply_batch(args):
     _approved(args)
     if not args.get("reviewed_sha256"):
         raise ValueError("reviewed_sha256 from a prior review is required")
-    with _connection(args, professional=True) as (profile, adapter):
+    with _connection(args) as (profile, adapter):
         if profile.read_only:
             raise IntegrationError("The connection is configured read-only")
         _check_platform_options(profile, args)
         if profile.platform == "databricks":
-            from professional_databricks._ontos_cli import _create_directory
-
-            output = []
-            code = _create_directory(
-                adapter,
-                _batch_request(args),
-                emit=lambda value, structured: output.append(value),
+            raise IntegrationError(
+                "Remote product changes are unavailable for this connection"
             )
-            review = output[-1]
         else:
             review = _batch_review(adapter, profile, args)
             if review["review_sha256"] != args["reviewed_sha256"]:
@@ -880,7 +704,7 @@ def _review_contract(args):
     with _connection(args) as (profile, adapter):
         if profile.platform != "openmetadata":
             raise ValueError(
-                "Standalone contract import is supported for OpenMetadata; use with_contract during Ontos product creation"
+                "Standalone contract import is supported for OpenMetadata connections"
             )
         return json_envelope(
             adapter.review_contract_import(
@@ -898,7 +722,7 @@ def _import_contract(args):
     with _connection(args) as (profile, adapter):
         if profile.platform != "openmetadata":
             raise ValueError(
-                "Standalone contract import is supported for OpenMetadata; use with_contract during Ontos product creation"
+                "Standalone contract import is supported for OpenMetadata connections"
             )
         if profile.read_only:
             raise IntegrationError("The connection is configured read-only")
@@ -973,14 +797,6 @@ def tool_definitions(object_schema):
             "items": string,
             "description": "OpenMetadata tag FQNs.",
         },
-        "with_contract": {
-            "type": "boolean",
-            "description": "Import and link the referenced ODCS contract when creating in Ontos.",
-        },
-        "contract_profile": {
-            "type": "string",
-            "description": "ODPS 4.2 contract profile for Ontos; defaults to default.",
-        },
     }
     review = {
         "reviewed_sha256": {
@@ -1005,21 +821,6 @@ def tool_definitions(object_schema):
             "enum": ["create", "update"],
             "description": "Reviewed operation to execute.",
         }
-    }
-    version = {
-        "version": {
-            "type": "string",
-            "description": "Explicit Ontos product version; choose this or bump.",
-        },
-        "bump": {
-            "type": "string",
-            "enum": ["major", "minor", "patch"],
-            "description": "Semver increment; choose this or version.",
-        },
-        "resume_id": {
-            "type": "string",
-            "description": "Optional incomplete draft version to resume.",
-        },
     }
     definitions = [
         (
@@ -1106,22 +907,6 @@ def tool_definitions(object_schema):
             {**common, **product, **review, "confirm_permanent": {"type": "boolean"}},
             ["product_id", "reviewed_sha256", "approved", "confirm_permanent"],
             lambda args: _apply(args, delete=True),
-        ),
-        (
-            "catalog_review_version",
-            "Review creating an Ontos product version from an ODPS draft.",
-            "safe",
-            {**common, **product, **source, **version},
-            ["product_id", "input"],
-            _version_review,
-        ),
-        (
-            "catalog_create_version",
-            "Create or resume a reviewed Ontos version after explicit approval.",
-            "state-changing",
-            {**common, **product, **source, **version, **review},
-            ["product_id", "input", "reviewed_sha256", "approved"],
-            _version_create,
         ),
         (
             "catalog_review_batch",
