@@ -684,6 +684,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         required=True,
     )
 
+    from ._semantics_cli import add_semantics_parser
+
+    add_semantics_parser(subparsers)
+
     diagnostics_parser = subparsers.add_parser(
         "diagnostics", help="Inspect the local SDK installation offline"
     )
@@ -2030,6 +2034,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not diagnostics_invocation:
             _log_parse_failure(cli_argv, exit_code, parse_start_time)
         raise
+
+    if args.command == "semantics":
+        from ._semantics_cli import handle_semantics_command
+
+        return handle_semantics_command(args)
 
     if args.command == "diagnostics":
         try:

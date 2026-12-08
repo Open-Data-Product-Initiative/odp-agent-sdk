@@ -396,6 +396,7 @@ def _print_setup_overview(title="Current settings (local checks only):"):
         ("jira_cloud", "Jira"),
         ("databricks", "Databricks Ontos"),
         ("aws", "AWS"),
+        ("semantics", "Semantics"),
     ):
         connections = [
             item for item in status["connections"] if item.get("platform") == platform
@@ -1252,6 +1253,25 @@ def config_status(*, test=False, llm_test=False):
                                         else None
                                     ),
                                 )
+                    elif platform == "semantics":
+                        profile = _resolve_discovery_profile(str(path), name)
+                        item["endpoint_origin"] = _origin(profile.base_url)
+                        item["mode"] = "read-only"
+                        item["credential"] = (
+                            "not required"
+                            if profile.token_source == "none"
+                            else (
+                                "not checked (Keychain)"
+                                if profile.token_source == "keychain"
+                                else (
+                                    "present"
+                                    if os.environ.get(profile.token_env)
+                                    else "missing"
+                                )
+                            )
+                        )
+                        if test:
+                            item["connectivity"] = "not tested; use semantics search"
                     elif platform == "aws":
                         profile = _resolve_discovery_profile(str(path), name)
                         item["mode"] = "read-only"
@@ -1843,7 +1863,7 @@ def run_connections_list(*, as_json=False):
                 "name": name,
                 "platform": platform,
                 "supported": platform
-                in ("openmetadata", "datahub", "jira_cloud", "aws")
+                in ("openmetadata", "datahub", "jira_cloud", "aws", "semantics")
                 or (
                     platform == "databricks"
                     and entry.get("service")

@@ -1244,7 +1244,9 @@ def test_extensions_list_covers_declared_extras_and_reports_detection(
         item["name"]: item for item in json.loads(capsys.readouterr().out)["extensions"]
     }
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
-    assert set(found) == set(project["project"]["optional-dependencies"])
+    assert set(found) == set(project["project"]["optional-dependencies"]) | {
+        "semantics"
+    }
     assert found["databricks"]["status"] == "detected"
     assert found["databricks"]["distribution_version"] == "1.2.3"
     assert "contracts-all" not in found
@@ -1300,9 +1302,7 @@ def test_setup_extensions_menu_is_read_only(tmp_path, monkeypatch, capsys):
     assert main(["config", "setup"]) == 0
     output = capsys.readouterr().out
     assert "Optional extensions (local detection only; no installation)" in output
-    assert (
-        "contracts" in output and "llama-cpp" in output and "databricks" in output
-    )
+    assert "contracts" in output and "llama-cpp" in output and "databricks" in output
     assert "contracts-all" not in output
     assert not list(tmp_path.iterdir())
 
@@ -1484,6 +1484,8 @@ def test_setup_skips_broken_distribution_metadata(tmp_path, monkeypatch):
 
 
 def test_multiple_plugins_only_run_selected_option(tmp_path, monkeypatch, capsys):
+    from open_data_products import _optional_extensions as ext
+
     monkeypatch.chdir(tmp_path)
     site = _install_setup_plugin_metadata(tmp_path, monkeypatch)
     info = site / "zeta_commercial_plugin-2.0.dist-info"
@@ -1503,6 +1505,17 @@ def test_multiple_plugins_only_run_selected_option(tmp_path, monkeypatch, capsys
         encoding="utf-8",
     )
     monkeypatch.delitem(__import__("sys").modules, "zeta_plugin", raising=False)
+    original_distributions = ext.metadata.distributions
+    monkeypatch.setattr(
+        ext.metadata,
+        "distributions",
+        lambda: [
+            dist
+            for dist in original_distributions()
+            if dist.metadata.get("Name")
+            in ("example-commercial-plugin", "zeta-commercial-plugin")
+        ],
+    )
     _interactive(monkeypatch, ["11"], [])
     assert main(["config", "setup"]) == 0
     output = capsys.readouterr().out

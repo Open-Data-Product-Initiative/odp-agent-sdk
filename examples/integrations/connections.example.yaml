@@ -15,3 +15,13 @@ connections:
       verify_tls: true
       allow_insecure_http: false
       # ca_bundle: /path/to/company-ca.pem
+  # Optional, separately installed semantics extension:
+  # semantics:
+  #   platform: semantics
+  #   base_url: https://vocabulary.example.org
+  #   read_only: true
+  #   auth:  # Omit auth for an anonymous service.
+  #     type: bearer_token
+  #     token:
+  #       source: env
+  #       name: VOCABULARY_TOKEN
