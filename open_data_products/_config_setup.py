@@ -396,6 +396,7 @@ def _print_setup_overview(title="Current settings (local checks only):"):
         ("jira_cloud", "Jira"),
         ("databricks", "Databricks Ontos"),
         ("aws", "AWS"),
+        ("semantics", "Semantics"),
     ):
         connections = [
             item for item in status["connections"] if item.get("platform") == platform
@@ -512,9 +513,11 @@ def run_setup(
         choice = "1"
     elif connection_action == "add":
         print(
-            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace"
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace  8) Semantics"
         )
         selected = _prompt("Selection")
+        if selected == "8":
+            return _setup_semantics_connection()
         if selected in ("6", "7"):
             return _setup_databricks_workspace(
                 "unity-catalog" if selected == "6" else "marketplace"
@@ -532,6 +535,8 @@ def run_setup(
         entries = root.get("connections")
         entry = entries.get(connection_name) if isinstance(entries, dict) else None
         platform = entry.get("platform") if isinstance(entry, dict) else None
+        if platform == "semantics":
+            return _setup_semantics_connection(connection_name)
         if platform == "aws":
             return _setup_aws_connection(connection_name)
         if platform == "databricks" and entry.get("service") == "ontos":
@@ -1252,6 +1257,31 @@ def config_status(*, test=False, llm_test=False):
                                         else None
                                     ),
                                 )
+                    elif platform == "semantics":
+                        profile = _resolve_discovery_profile(str(path), name)
+                        item["endpoint_origin"] = _origin(profile.base_url)
+                        item["mode"] = "read-only"
+                        item["credential"] = (
+                            "not required"
+                            if profile.token_source == "none"
+                            else (
+                                "not checked (Keychain)"
+                                if profile.token_source == "keychain"
+                                else (
+                                    "present"
+                                    if os.environ.get(profile.token_env)
+                                    else (
+                                        "missing"
+                                        if profile.token_required
+                                        else "optional, not set"
+                                    )
+                                )
+                            )
+                        )
+                        if profile.token_source == "env":
+                            item["credential_variable"] = profile.token_env
+                        if test:
+                            item["connectivity"] = "not tested; use semantics search"
                     elif platform == "aws":
                         profile = _resolve_discovery_profile(str(path), name)
                         item["mode"] = "read-only"
@@ -1616,6 +1646,19 @@ def run_connections_add():
     return run_setup(connection_action="add")
 
 
+def _setup_semantics_connection(connection_name=None):
+    """Delegate semantics setup to the separately installed extension."""
+    try:
+        from open_data_products_semantics.setup import configure
+    except ModuleNotFoundError as exc:
+        if exc.name != "open_data_products_semantics":
+            raise ValueError("Semantics extension dependency is unavailable") from None
+        raise ValueError(
+            "Semantics extension is not installed; install it with python -m pip install ./plugins/semantics"
+        ) from None
+    return configure(connection_name)
+
+
 def _setup_aws_connection(connection_name=None):
     """Review and save an AWS credential-chain connection."""
     from .integrations.config import load_integration_config
@@ -1843,7 +1886,7 @@ def run_connections_list(*, as_json=False):
                 "name": name,
                 "platform": platform,
                 "supported": platform
-                in ("openmetadata", "datahub", "jira_cloud", "aws")
+                in ("openmetadata", "datahub", "jira_cloud", "aws", "semantics")
                 or (
                     platform == "databricks"
                     and entry.get("service")

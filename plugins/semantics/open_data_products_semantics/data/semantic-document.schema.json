@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Semantics plugin payload mappings 1.0",
+  "type": "object",
+  "required": [
+    "format_version",
+    "kind",
+    "scope",
+    "path_notation",
+    "service",
+    "generated_at",
+    "mappings",
+    "unresolved_paths"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format_version": {
+      "const": "1.0"
+    },
+    "kind": {
+      "const": "payload_semantic_mappings"
+    },
+    "scope": {
+      "const": "observed_sample_only"
+    },
+    "path_notation": {
+      "type": "string"
+    },
+    "service": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "structural_path",
+          "observed_pointer",
+          "concept_uri",
+          "evidence",
+          "decision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "structural_path": {
+            "type": "string"
+          },
+          "observed_pointer": {
+            "type": "string"
+          },
+          "concept_uri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            }
+          },
+          "decision": {
+            "enum": [
+              "accepted",
+              "proposed"
+            ]
+          },
+          "match_assessment": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "llm_assessment": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "unresolved_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    }
+  }
+}

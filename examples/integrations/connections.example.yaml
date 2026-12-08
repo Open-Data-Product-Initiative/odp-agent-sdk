@@ -15,3 +15,15 @@ connections:
       verify_tls: true
       allow_insecure_http: false
       # ca_bundle: /path/to/company-ca.pem
+  # Optional, separately installed semantics extension:
+  # semantics:
+  #   platform: semantics
+  #   base_url: https://vocabulary.example.org
+  #   sparql_url: https://vocabulary.example.org/sparql
+  #   read_only: true
+  #   auth:  # Optional until the service requires a token.
+  #     type: bearer_token
+  #     required: false
+  #     token:
+  #       source: env
+  #       name: SEMANTICS_API_TOKEN

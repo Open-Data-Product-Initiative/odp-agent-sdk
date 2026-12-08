@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-data-products-semantics"
+version = "0.1.0"
+description = "Vocabulary search and reviewed payload semantics for Open Data Products"
+requires-python = ">=3.8.1"
+dependencies = ["open-data-products>=0.9.0", "jsonschema>=4.0", "PyYAML>=6.0.2", "certifi>=2026.10.19", "rdflib>=7.1"]
+
+[tool.setuptools.package-data]
+open_data_products_semantics = ["data/*.json"]
+
+[project.entry-points."open_data_products.config_setup"]
+semantics = "open_data_products_semantics.setup:configure"
