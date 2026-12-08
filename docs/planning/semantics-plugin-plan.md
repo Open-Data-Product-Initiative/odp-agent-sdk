@@ -4,6 +4,11 @@
 - Date: 2026-12-08
 - Scope: optional SDK plugin, vocabulary search and JSON payload analysis
 
+This initial plan records earlier design choices and is not the current behavior
+contract. The implementation now supports automatic proposals, optional LLM
+assessment and multiple ODPS semantic document formats. For current commands,
+formats and limitations, see [Semantics extension](../user/semantics.md).
+
 ## Purpose and outcome
 
 Data product teams need a practical way to discover shared concepts and explain
@@ -47,7 +52,7 @@ ordering signal, not as a probability or a cross-service comparable score.
 
 ### 2. Analyze an example JSON payload
 
-Accept `--input <file.json>` and examine the observed JSON structure locally.
+Accept `--payload <file.json>` and examine the observed JSON structure locally.
 For each observed leaf attribute, derive a stable JSON Pointer (RFC 6901), its
 observed JSON types, and search terms from its property name. Preserve parent
 path as local review context. Split common camelCase, snake_case and kebab-case
@@ -96,8 +101,8 @@ The SDK exposes these commands when the separate extension is installed:
 
 ```sh
 open-data-products semantics search --term "wheat" --json
-open-data-products semantics analyze --input ./payload.json --json
-open-data-products semantics analyze --input ./payload.json --output ./semantics-report.json
+open-data-products semantics analyze --payload ./payload.json --json
+open-data-products semantics analyze --payload ./payload.json --output ./semantics-report.json
 open-data-products semantics export --report ./semantics-report.json --decisions ./review.json --artifact ./semantics/payload-semantics.json --snippet ./semantics/odps-snippet.yaml
 ```
 
@@ -275,8 +280,10 @@ operation exists or serves the described payload.
 
 - Direct Fuseki/SPARQL adapter, vocabulary editing, automatic vocabulary
   downloads, generic remote schema resolution, and a hosted vocabulary service.
-- LLM-based inference, multilingual translation, automatic concept approval,
-  automatic mapping, and automatic modifications to a source ODPS product.
+- Multilingual translation, automatic concept approval, automatic mapping, and
+  automatic modifications to a source ODPS product. The extension now offers
+  explicitly requested LLM candidate suggestions for ambiguous two-stage searches;
+  those suggestions are uncalibrated and require review.
 - Data transformation, FHIR/EHDS profiles or conformance claims; broad
   cross-standard alignment and operational data validation.
 - MCP registration, quality scoring, background processing and telemetry.

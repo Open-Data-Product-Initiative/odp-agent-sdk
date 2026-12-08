@@ -1,7 +1,7 @@
 # Semantics extension
 
 The separately installed Semantics extension searches a vocabulary service,
-analyzes attributes observed in a JSON example and exports reviewed mappings
+analyzes attributes observed in a JSON example and exports generated mappings
 with an ODPS 4.3 **development** snippet. The SDK command bridge does not
 install or load the extension automatically. From a checkout containing the
 extension, install it in the same Python environment as the SDK:
@@ -9,11 +9,13 @@ extension, install it in the same Python environment as the SDK:
 ```sh
 python -m pip install ./plugins/semantics
 open-data-products config extensions list
-open-data-products config setup
+open-data-products config connections add
 ```
 
-Select the installed `semantics` setup option. It adds a named read-only profile
-to `connections.yaml` after review, without changing other profiles. For example:
+Choose `Semantics` in `config connections add`. Setup asks for both endpoints and
+saves one named read-only profile in `connections.yaml` after
+review. Use `open-data-products config connections edit --name semantics` to
+change them. The extension also appears in the `config setup` menu. For example:
 
 ```yaml
 version: 1
@@ -21,41 +23,121 @@ connections:
   semantics:
     platform: semantics
     base_url: https://skosmosapi-git-skosmos.2.rahtiapp.fi
+    sparql_url: https://fuseki-skosmos.2.rahtiapp.fi/ds/sparql
     read_only: true
+    auth:
+      type: bearer_token
+      required: false
+      token:
+        source: env
+        name: SEMANTICS_API_TOKEN
 ```
 
 The URL comes from the supplied service example; its availability, permissions,
 terms, vocabulary versions and ranking behavior have not been verified. Use a
 service you are authorized to query. The API must expose `GET /search?term=`
-and return a JSON array of concept records. A service can alternatively require
-an environment-variable bearer token reference:
+and return a JSON array of concept records. Setup includes an optional API token
+reference even when the service currently accepts unauthenticated requests:
 
 ```yaml
     auth:
       type: bearer_token
+      required: false
       token:
         source: env
-        name: VOCABULARY_TOKEN
+        name: SEMANTICS_API_TOKEN
 ```
 
+With `required: false`, an unset environment variable means no token is sent; if
+the variable is set, its value is sent as a bearer token. Set `required: true`
+when authentication is mandatory. Use `open-data-products config credentials
+set --name SEMANTICS_API_TOKEN` to store the token through the SDK's existing
+credential workflow; do not put the value in `connections.yaml`.
+
+The same profile contains both endpoint URLs. A bearer token for the search API
+is not sent to the SPARQL endpoint; when SPARQL requires authentication, define
+`sparql_auth` using the same credential-reference format as `auth`.
 Keychain references follow the existing connection configuration format. Tokens
 are resolved only when making a request and must not be stored in YAML. TLS is
 verified by default; HTTP requires `http.allow_insecure_http: true` in the
-profile. The setup menu creates a new profile; edit the YAML to change one.
+profile. Use the connection edit command to update the profiles.
 
 ## Search and analyze
 
 ```sh
 open-data-products semantics search --term wheat --json
-open-data-products semantics analyze --input payload.json --output report.json
+open-data-products semantics analyze --payload payload.json --output report.json
 ```
+
+To produce an updated ODPS 4.3 development product in the same analysis, pass
+the existing ODPS document with `--product` and a new output path:
+
+```sh
+open-data-products semantics analyze --payload payload.json \
+  --product product.yaml --odps-output product-with-semantics.yaml \
+  --output report.json
+```
+
+Inline JSON semantics is the default. `--placement inline|external` selects
+where the semantic document goes; `--format` selects its ODPS media type.
+For example, to create an external Turtle document, add
+`--placement external --format text/turtle --artifact payload-semantics.ttl`.
+The original ODPS file is preserved. The updated file must be in the original
+file's directory so existing relative references keep their meaning; JSON
+output is selected by a `.json` extension, otherwise YAML is written. Both
+input and output are structurally checked against the bundled development
+schema without fetching external references. Existing default payload
+semantics or a referenced `product.semantics` object are not overwritten.
 
 Use `--connection NAME` and `--config PATH` to select a non-default profile or
 file. Both commands contact the configured service. Search sends the term;
 analysis sends normalized attribute names, which can themselves be sensitive.
-Payload values and full field paths are not sent. Reports contain local paths
-within the JSON structure, so handle them as potentially sensitive. No values
-or input document bodies are written to reports. The tool does not use an LLM.
+Payload values and full field paths are not sent to vocabulary services. Reports
+contain local paths within the JSON structure, so handle them as potentially
+sensitive. No values or input document bodies are written to reports.
+
+## Two-stage search and optional LLM assessment
+
+Use a SPARQL connection to check exact SKOS `prefLabel` values first. The
+default language is English; choose another language tag with `--language`.
+Only fields with no exact result use the broader `/search` endpoint:
+
+```sh
+open-data-products semantics analyze --payload payload.json \
+  --language en --output report.json
+```
+
+For each unique term, the first phase queries the configured SPARQL endpoint;
+the second phase calls `/search` only when no exact label was returned. If the
+SPARQL query fails, the broader search is attempted but the report is marked
+partial. Exact results can include multiple distinct concepts; a single exact
+label is still an automatically generated candidate, not an approved mapping. The
+exact phase searches preferred labels in the selected language only; a missing
+match in that language does not prove there is no matching concept.
+
+Add `--llm` to assess ambiguous exact results and broad-search results with the
+SDK's configured model. Supply `--context` or a `--product` containing product
+name, description or value proposition for domain/purpose context:
+
+```sh
+open-data-products semantics analyze --payload payload.json \
+  --llm \
+  --context "Weather station observations, including wind speed" \
+  --llm-config generation.config.yaml --output report.json
+```
+
+Without `--llm` the model is never called. With it, the explicit context,
+ambiguous field paths, names, types and bounded candidate labels, definitions
+and graph identifiers are sent to the configured provider. Input values and the
+full payload are not sent. Treat context and field paths as potentially
+sensitive; choose an appropriate provider. Requests contain at most ten fields
+and 50 candidates; definitions are bounded. Candidate and context content are
+untrusted. The model proposes a listed candidate or none and returns a reason
+and an uncalibrated 0–100 estimate for a selected candidate. This is not a
+measured probability or an approved mapping. A failed or invalid assessment is
+marked failed and makes the report partial. The resulting mappings can be exported automatically; model estimates and their
+uncalibrated status remain visible. An explicit decisions file is optional. No aggregate ODPS `mappingConfidence`
+is generated from model estimates.
 
 Each field has `needs_review`, `no_candidates`, `search_failed`, or
 `not_searched` status. Results carry the source graph, label, optional definition,
@@ -64,7 +146,7 @@ not probabilities or evidence of semantic equivalence. Duplicate concept URIs
 are grouped while retaining graph evidence. Empty containers and truncated
 analysis are reported; only fields observed in the sample are covered. Limits:
 2 MiB input and service response, 30 nesting levels, 100 elements per array,
-200 distinct fields, 20 candidate URIs per search, 10 seconds per request and
+200 distinct fields, 50 candidate URIs per search, 10 seconds per request and
 30 seconds before starting further searches. Search is sequential. A running
 request can extend the overall duration beyond 30 seconds. Failures or skipped
 searches produce a partial report and nonzero exit code; do not read a failed
@@ -84,8 +166,8 @@ measures spelling similarity, not a probability, calibrated accuracy, or
 contextual meaning. A score of 100 can apply to multiple concepts with different
 meanings. The service's original `score` stays separate. `semantic_confidence`
 is null with status `not_assessed`; no numeric semantic confidence is available
-in this version. Downstream rules must respect that status and require review
-rather than treating 100 as approval. The reviewed export preserves the match
+in this version. Downstream rules must respect that status rather than treating
+100 as semantic approval. The export preserves the match
 assessment when present. Earlier reports using the previous method remain valid.
 
 JSON Pointer identifies a representative observed field. `structural_path`
@@ -94,12 +176,52 @@ for literal `*` in object keys. Scalar arrays use the array property path and
 report element types; mixed element shapes are tracked independently. Arrays
 and one sample do not establish the complete production schema.
 
-## Review and export
+## Automatic ODPS output and optional decisions
 
-Create a review file from the report. Each accepted URI must appear in the
-reported candidates for that structural path. Unlisted, rejected and unresolved
-fields remain unresolved. Review is an explicit user decision; no match is
-approved automatically.
+Analysis includes `odps_semantics`, an ODPS 4.3 development semantics object
+in the selected format. The extension selects a single unambiguous exact match or a
+valid model-suggested candidate. It records these as `proposed`, not human
+approved. Multiple exact matches without a model selection, unsupported broad
+matches, failed assessments and missing matches remain in `unresolved_paths`.
+The output is usable as a draft semantic description without a review step; the
+report preserves candidate evidence and any uncalibrated model assessment.
+
+To save an external semantic document and a snippet with a relative `$ref`:
+
+```sh
+open-data-products semantics export --report report.json \
+  --placement external --artifact payload-semantics.json --snippet odps-snippet.yaml
+```
+
+For an inline `format: application/json` / `spec` snippet, use:
+
+```sh
+open-data-products semantics export --report report.json \
+  --placement inline --snippet odps-snippet.yaml
+```
+
+Pass `--product product.yaml` to write a new copy of an existing ODPS 4.3
+development product with this payload profile. `--snippet` must be in the same
+folder as the input product so existing relative references retain their base.
+The original file is not changed. An existing default payload profile or an
+external semantics object is not replaced; choose a different output workflow.
+Without `--product`, the output is a semantics snippet rather than a complete
+ODPS product. The output filename must not exist.
+
+The supported `--format` values match the ODPS 4.3 development draft:
+`text/turtle`, `application/rdf+xml`, `application/ld+json`,
+`application/n-triples`, `application/trig`, `application/n-quads`,
+`application/json` and `application/yaml`. JSON and YAML use the extension's
+mapping model; the six RDF serializations use the same field-to-concept mapping
+as an RDF graph. The RDF vocabulary is defined by the extension under
+`urn:odp-sdk:semantics:v1:`; it is not an ODPS-standardized mapping vocabulary.
+Field paths, concept URIs, provenance and unresolved paths are retained. Match
+and LLM assessment details are JSON literals in the RDF graph. Choose an
+artifact extension appropriate to the media type, because a standalone external
+`$ref` does not carry its media type.
+
+Optionally, supply `--decisions review.json` to replace automatic selection with
+explicit decisions. For example:
 
 ```json
 {
@@ -111,25 +233,86 @@ approved automatically.
 }
 ```
 
-```sh
-open-data-products semantics export --report report.json --decisions review.json \
-  --artifact payload-semantics.json --snippet odps-snippet.yaml
-```
-
-The command creates two separate files and refuses to overwrite existing files.
-The JSON file is a versioned extension-defined mapping representation, not a
-mapping format prescribed by ODPS. The YAML snippet references it from
-`product.semantics.payloads.default`; the reference is relative to the snippet's
-location. Copying the snippet to another location may require adjusting the
-reference. The user must decide how to merge it into a 4.3 development document,
-preserve any existing semantics and select any Data Access bindings. The
-extension does not alter or publish a product and does not infer bindings.
+Accepted URIs must appear in the field's reported candidates. Unlisted,
+rejected and unresolved fields remain unresolved. Explicitly accepted mappings
+are labeled `accepted`; automatically generated ones are labeled `proposed`.
+Neither syntax validation nor an automatic selection proves semantic correctness.
+The semantic document uses an extension-defined mapping representation, not a mapping
+format prescribed by ODPS. Relative references resolve from the output
+snippet's location. The extension does not publish a product or infer Data Access
+bindings.
 
 The snippet's semantics object is structurally checked against the bundled ODPS
 4.3 development schema from revision `8a5cd0d0c373ff023566b7b4b87f7878858ae03c`
-of the semantics source; the separate JSON mapping document is checked against
-the extension's own schema. Neither check proves semantic correctness, validates
-a complete ODPS product, verifies access operations, nor fetches references.
+of the semantics source; the internal mapping object is checked against the
+extension's own schema before serialization. When `--product` is supplied, its
+input and output are also checked against the pinned schema. These checks do not
+prove semantic correctness, verify access operations or fetch references.
 The draft may change. The plugin does not claim ODPS 4.2 compatibility, released
 4.3 conformance, completeness, assessed quality or human approval beyond the
 explicit decisions supplied by the user.
+
+## Persistent vocabulary cache
+
+Successful vocabulary searches are cached across SDK runs in a local JSON file.
+Results with candidates expire after seven days; successful empty results expire
+in one hour. Search failures and LLM assessments are never cached. The existing
+per-run deduplication remains in effect. Expired results are not used when the
+service fails. Expired entries remain on disk until replaced or cleared.
+
+The default location is `$XDG_CACHE_HOME/open-data-products/semantics/` or,
+if `XDG_CACHE_HOME` is unset, `~/.cache/open-data-products/semantics/`.
+Set `ODP_SEMANTICS_CACHE_DIR` or pass `--cache-dir PATH` to choose a directory.
+The file is `search-cache.json`; the directory and new files are private to the
+user where operating-system permissions support this.
+
+Both `search` and `analyze` accept `--cache-ttl SECONDS` (default 604800) and
+`--cache-empty-ttl SECONDS` (default 3600). Both must be positive and the empty
+result TTL must be shorter. These settings apply when reading entries, so a
+changed TTL also affects entries already saved.
+
+- `--no-cache` bypasses the persistent cache completely, without reading or
+  changing its files. `--refresh` fetches fresh results and updates the cache.
+- `--offline` uses only unexpired cached results, makes no vocabulary network
+  requests, and cannot be combined with `--llm`. Missing, expired, unavailable
+  and inaccessible entries are reported as unavailable, rather than as
+  successful empty searches. An incomplete analysis remains partial and exits
+  with a nonzero status.
+- `open-data-products semantics cache clear [--cache-dir PATH]` clears the
+  stored results. A search already in flight can subsequently repopulate them.
+
+The search report and analyzed fields include additive `cache` metadata:
+`source` identifies `service`, `cache`, or `offline`; `status` explains a hit,
+miss, bypass or disabled cache; and cache hits include the original `retrieved_at`
+and `age_seconds`. In the two-stage workflow, `exact_cache` reports the SPARQL
+stage separately from the final `cache` result. Cache failures are listed in
+`cache_warnings`; online searches continue even if the file is unreadable,
+invalid or unwritable. A damaged file is left intact until explicitly cleared.
+
+Keys distinguish the service URL, term, language, matching method, search stage,
+limit and transport settings. Cached vocabulary results can contain terms,
+labels and definitions, but never payload values or LLM selections. Credentials
+are not stored. Authenticated searches use a keyed HMAC-SHA-256
+cache key derived from the credential and search parameters; different tokens
+have separate entries, including for separately authenticated SPARQL searches.
+Use high-entropy credentials: someone able to read the cache could test guesses
+against the keyed hashes. The cache cannot detect a permission change or
+revocation affecting the same token; use `--refresh` or clear it after such a
+change. Offline cache hits do not revalidate credentials against the service.
+The same credential must still be available locally to identify its partition.
+
+Authenticated caching requires a cache directory and file owned by the current
+user with no group or other access, as checked on POSIX systems. If permissions
+cannot be verified, including on Windows, persistent caching of authenticated
+results is unavailable: online searches continue and report a cache warning;
+offline searches report a miss. Optional environment-token authentication is
+treated as anonymous only while its token is absent. Token rotation creates a
+new cache partition; old entries remain until cleared.
+The cache is not encrypted: access controls and filesystem ACLs must prevent
+other users from reading it. Separate people sharing one OS account can read
+each other's local cache file even though lookups use distinct token keys.
+
+Processes coordinate using an advisory lock and merge updates under that lock;
+writes use a temporary file and atomic replacement. Concurrent misses can still
+issue duplicate service requests, and all participating processes must honor
+the lock. The lock file remains after clearing to preserve coordination.

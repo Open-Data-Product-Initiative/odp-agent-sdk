@@ -19,8 +19,81 @@ def add_semantics_parser(subparsers):
         "analyze",
         help="Analyze a JSON sample; field names are sent to the vocabulary service",
     )
-    analyze.add_argument("--input", required=True)
+    analyze.add_argument(
+        "--payload",
+        dest="input",
+        required=True,
+        help="Example JSON payload",
+    )
+    analyze.add_argument("--product", help="ODPS 4.3 development product to update")
+    analyze.add_argument(
+        "--odps-output", help="Write the updated product as a new file"
+    )
+    analyze.add_argument(
+        "--placement",
+        choices=("inline", "external"),
+        default="inline",
+        help="Write payload semantics inline or in a separate document",
+    )
+    analyze.add_argument(
+        "--format",
+        choices=(
+            "text/turtle",
+            "application/rdf+xml",
+            "application/ld+json",
+            "application/n-triples",
+            "application/trig",
+            "application/n-quads",
+            "application/json",
+            "application/yaml",
+        ),
+        default="application/json",
+        help="ODPS semantic document media type",
+    )
+    analyze.add_argument("--artifact", help="External semantic document output path")
+    analyze.add_argument(
+        "--language",
+        default="en",
+        help="Language tag for exact preferred labels (default: en)",
+    )
+    analyze.add_argument(
+        "--llm",
+        action="store_true",
+        help="Send ambiguous fields, candidate definitions and context to the configured model",
+    )
+    analyze.add_argument(
+        "--context",
+        help="Data product domain and purpose, sent to the configured model",
+    )
+    analyze.add_argument(
+        "--llm-config",
+        default="generation.config.yaml",
+        help="SDK generation provider configuration",
+    )
     for action in (search, analyze):
+        modes = action.add_mutually_exclusive_group()
+        modes.add_argument(
+            "--no-cache", action="store_true", help="Bypass the persistent cache"
+        )
+        modes.add_argument(
+            "--refresh", action="store_true", help="Fetch fresh vocabulary results"
+        )
+        modes.add_argument(
+            "--offline", action="store_true", help="Use only unexpired cached results"
+        )
+        action.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
+        action.add_argument(
+            "--cache-ttl",
+            type=int,
+            default=604800,
+            help="Positive result TTL in seconds (default: 604800)",
+        )
+        action.add_argument(
+            "--cache-empty-ttl",
+            type=int,
+            default=3600,
+            help="Empty result TTL in seconds (default: 3600)",
+        )
         action.add_argument(
             "--method",
             dest="match_method",
@@ -40,13 +113,48 @@ def add_semantics_parser(subparsers):
         )
         action.add_argument("--json", action="store_true", help="Print JSON to stdout")
         action.add_argument("--output", help="Write JSON report without overwriting")
+    cache = actions.add_parser("cache", help="Manage the persistent vocabulary cache")
+    cache_actions = cache.add_subparsers(dest="cache_action", required=True)
+    clear = cache_actions.add_parser("clear", help="Clear vocabulary search results")
+    clear.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
     export = actions.add_parser(
         "export", help="Export reviewed mappings and ODPS 4.3 development snippet"
     )
     export.add_argument("--report", required=True)
-    export.add_argument("--decisions", required=True)
-    export.add_argument("--artifact", required=True)
+    export.add_argument(
+        "--decisions",
+        help="Optional explicit review decisions; omitted selects available suggestions automatically",
+    )
+    export.add_argument(
+        "--placement",
+        choices=("inline", "external"),
+        default="external",
+        help="Embed semantic JSON or reference a separate file",
+    )
+    export.add_argument(
+        "--format",
+        choices=(
+            "text/turtle",
+            "application/rdf+xml",
+            "application/ld+json",
+            "application/n-triples",
+            "application/trig",
+            "application/n-quads",
+            "application/json",
+            "application/yaml",
+        ),
+        default="application/json",
+        help="ODPS semantic document media type",
+    )
+    export.add_argument(
+        "--artifact",
+        help="Semantic document output path, required with --placement external",
+    )
     export.add_argument("--snippet", required=True)
+    export.add_argument(
+        "--product",
+        help="Existing ODPS 4.3 development document; write a new updated copy to --snippet",
+    )
 
 
 def handle_semantics_command(args):

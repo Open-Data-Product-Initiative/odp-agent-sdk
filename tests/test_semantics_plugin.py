@@ -18,6 +18,22 @@ from open_data_products.integrations.config import (
 from open_data_products.cli import main
 
 
+@pytest.fixture(autouse=True)
+def isolated_vocabulary_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "vocabulary-cache"))
+
+
+def _product_fixture(name, description=None):
+    source = Path(__file__).resolve().parent / "fixtures" / "odps_v42_profiles.yaml"
+    product = yaml.safe_load(source.read_text())
+    product["version"] = "4.3"
+    product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
+    product["product"]["details"]["en"]["name"] = name
+    if description:
+        product["product"]["details"]["en"]["description"] = description
+    return yaml.safe_dump(product, sort_keys=False)
+
+
 class Response:
     def __init__(self, rows):
         self.data = json.dumps(rows).encode()
@@ -180,7 +196,7 @@ def test_cli_end_to_end_export_and_overwrite(tmp_path, monkeypatch):
             [
                 "semantics",
                 "analyze",
-                "--input",
+                "--payload",
                 "sample.json",
                 "--output",
                 "report.json",
@@ -237,16 +253,27 @@ def test_semantics_setup_creates_profile_without_touching_existing(
     Path("connections.yaml").write_text(
         "version: 1\nconnections:\n  existing:\n    platform: jira_cloud\n"
     )
-    answers = iter(["semantics", "https://example.test", "", "yes"])
+    answers = iter(
+        [
+            "semantics",
+            "https://example.test",
+            "",
+            "https://example.test/sparql",
+            "",
+            "yes",
+        ]
+    )
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     assert configure() == 0
     root = yaml.safe_load(Path("connections.yaml").read_text())
     assert root["connections"]["existing"]["platform"] == "jira_cloud"
     assert root["connections"]["semantics"]["base_url"] == "https://example.test"
     assert (
-        load_integration_config("connections.yaml").select("semantics").token_source
-        == "none"
+        root["connections"]["semantics"]["sparql_url"] == "https://example.test/sparql"
     )
+    profile = load_integration_config("connections.yaml").select("semantics")
+    assert profile.token_env == "SEMANTICS_API_TOKEN"
+    assert profile.token_required is False
 
 
 def test_search_token_resolved_only_when_requested(tmp_path, monkeypatch):
@@ -345,3 +372,817 @@ def test_selectable_exact_method(monkeypatch):
         result["candidates"][0]["match_assessment"]["method"]
         == "normalized-exact-label-v1"
     )
+
+
+def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
+    from open_data_products_semantics.core import analyze_two_stage
+
+    def candidate(uri, label):
+        return {
+            "uri": uri,
+            "evidence": [
+                {
+                    "label": label,
+                    "graph": "g",
+                    "definition": "definition",
+                    "match_type": "exact",
+                }
+            ],
+        }
+
+    exact_calls, broad_calls, llm_fields = [], [], []
+
+    def exact(term):
+        exact_calls.append(term)
+        return {
+            "candidates": (
+                [candidate("urn:temp", "temperature")] if term == "temperature" else []
+            ),
+            "truncated": False,
+        }
+
+    def broad(term, endpoint):
+        broad_calls.append(term)
+        return {"candidates": [candidate("urn:wind", "wind speed")], "truncated": False}
+
+    def review(fields, context):
+        llm_fields.extend(f["structural_path"] for f in fields)
+        return {
+            "/wind": {
+                "candidate_uri": "urn:wind",
+                "reason": "Wind measurement",
+                "confidence": 75,
+            }
+        }
+
+    report = analyze_two_stage(
+        {"temperature": 21, "wind": 3},
+        "https://vocab.test",
+        exact,
+        broad,
+        review,
+        "Weather station",
+    )
+    fields = {f["structural_path"]: f for f in report["fields"]}
+    assert exact_calls == ["temperature", "wind"]
+    assert broad_calls == ["wind"]
+    assert llm_fields == ["/wind"]
+    assert fields["/temperature"]["search_stage"] == "exact"
+    assert fields["/temperature"]["status"] == "needs_review"
+    assert fields["/wind"]["llm_assessment"]["candidate_uri"] == "urn:wind"
+    assert fields["/wind"]["llm_assessment"]["calibrated"] is False
+
+
+def test_two_stage_no_candidates_and_provider_failure_are_explicit():
+    from open_data_products_semantics.core import analyze_two_stage
+
+    def fail(*args):
+        raise ValueError("failure")
+
+    report = analyze_two_stage({"x": 1}, "https://vocab.test", fail, fail, None, None)
+    assert report["partial"]
+    assert report["fields"][0]["status"] == "search_failed"
+    assert report["fields"][0]["exact_search_status"] == "failed"
+
+
+def test_llm_rejects_hallucinated_uri_and_invalid_confidence():
+    from open_data_products_semantics.llm import assess_fields
+
+    fields = [
+        {
+            "structural_path": "/x",
+            "query": "x",
+            "types": ["string"],
+            "candidates": [{"uri": "urn:x", "evidence": [{"label": "x"}]}],
+        }
+    ]
+
+    def hallucinate(prompt, model):
+        return '{"assessments":[{"field_id":"F1","candidate_id":"C99","confidence":90,"reason":"x"}]}'
+
+    result = assess_fields(fields, "test", hallucinate, "model")
+    assert result["/x"]["status"] == "failed"
+
+
+def test_sparql_exact_query_encodes_term_and_preserves_graphs(monkeypatch):
+    from open_data_products_semantics.sparql import search_exact
+    from open_data_products.integrations.config import ConnectionProfile
+
+    queries = []
+
+    class Opener:
+        def open(self, request, timeout):
+            queries.append(parse_qs(urlsplit(request.full_url).query)["query"][0])
+            return Response(
+                {
+                    "results": {
+                        "bindings": [
+                            {"uri": {"value": "urn:x"}, "graph": {"value": "urn:g1"}},
+                            {"uri": {"value": "urn:x"}, "graph": {"value": "urn:g2"}},
+                        ]
+                    }
+                }
+            )
+
+    monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
+    p = ConnectionProfile(
+        "vocab", "semantics", "https://example.test/sparql", "", token_source="none"
+    )
+    result = search_exact('a"b', p)
+    assert '\\"' in queries[0]
+    assert len(result["candidates"]) == 1
+    assert len(result["candidates"][0]["evidence"]) == 2
+    assert result["candidates"][0]["match_assessment"]["label_similarity"] == 100
+
+
+def test_llm_uses_untrusted_context_and_produces_auditable_suggestion():
+    from open_data_products_semantics.llm import assess_fields
+
+    fields = [
+        {
+            "structural_path": "/wind",
+            "query": "wind",
+            "types": ["number"],
+            "candidates": [
+                {
+                    "uri": "urn:wind",
+                    "evidence": [
+                        {"label": "wind speed", "definition": "Speed of wind"}
+                    ],
+                }
+            ],
+        }
+    ]
+    prompts = []
+
+    def model(prompt, model_name):
+        prompts.append(prompt)
+        return json.dumps(
+            {
+                "assessments": [
+                    {
+                        "field_id": "F1",
+                        "candidate_id": "C1",
+                        "confidence": 72,
+                        "reason": "Candidate describes wind measurement",
+                    }
+                ]
+            }
+        )
+
+    result = assess_fields(fields, "Weather station", model, "test-model")
+    assert result["/wind"]["candidate_uri"] == "urn:wind"
+    assert result["/wind"]["confidence"] == 72
+    assert result["/wind"]["calibrated"] is False
+    assert result["/wind"]["model"] == "test-model"
+    assert "untrusted data" in prompts[0] and "Weather station" in prompts[0]
+
+
+def test_sparql_error_falls_back_but_marks_report_partial():
+    from open_data_products_semantics.core import analyze_two_stage
+
+    def fail(term):
+        raise ValueError("not available")
+
+    def broad(term, endpoint):
+        return {"candidates": [], "truncated": False}
+
+    report = analyze_two_stage({"missing": 1}, "https://example.test", fail, broad)
+    assert report["partial"] is True
+    assert report["fields"][0]["exact_search_status"] == "failed"
+    assert report["fields"][0]["status"] == "no_candidates"
+
+
+def test_cli_llm_is_opt_in_and_uses_configured_provider(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from open_data_products import generation
+    from open_data_products_semantics import sparql
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"wind": "private-value"}')
+    Path("generation.config.yaml").write_text("provider: fake\n")
+    monkeypatch.setattr(
+        sparql,
+        "search_exact",
+        lambda *args, **kwargs: {
+            "candidates": [
+                {"uri": "urn:1", "evidence": [{"label": "wind", "definition": "wind"}]},
+                {
+                    "uri": "urn:2",
+                    "evidence": [{"label": "wind", "definition": "wind speed"}],
+                },
+            ]
+        },
+    )
+    prompts = []
+    monkeypatch.setattr(
+        generation,
+        "resolve_generation_settings",
+        lambda **kwargs: SimpleNamespace(model="configured-model"),
+    )
+
+    def client(settings):
+        def run_model(prompt, model):
+            prompts.append(prompt)
+            return json.dumps(
+                {
+                    "assessments": [
+                        {
+                            "field_id": "F1",
+                            "candidate_id": "C2",
+                            "confidence": 70,
+                            "reason": "weather context",
+                        }
+                    ]
+                }
+            )
+
+        return run_model
+
+    monkeypatch.setattr(generation, "create_generation_client", client)
+    args = [
+        "semantics",
+        "analyze",
+        "--payload",
+        "payload.json",
+        "--json",
+    ]
+    assert main(args) == 0
+    assert not prompts
+    capsys.readouterr()
+    assert main(args + ["--llm", "--context", "weather station"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["fields"][0]["llm_assessment"]["candidate_uri"] == "urn:2"
+    assert "private-value" not in prompts[0]
+    assert "weather station" in prompts[0]
+
+
+def test_automatic_inline_export_preserves_proposal_and_uncertainty():
+    report = core.analyze_payload(
+        {"temperature": 23, "wind": 3},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:" + term,
+                    "evidence": [{"label": term, "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    report["fields"][0].update(
+        {"search_stage": "exact", "exact_search_status": "completed"}
+    )
+    report["fields"][1].update(
+        {
+            "search_stage": "broad",
+            "llm_assessment": {
+                "status": "suggested",
+                "candidate_uri": "urn:wind",
+                "confidence": 70,
+                "calibrated": False,
+                "reason": "Wind",
+            },
+        }
+    )
+    artifact, snippet = core.export_semantics(report, None, None, inline=True)
+    profile = snippet["product"]["semantics"]["payloads"]["default"]
+    assert profile["format"] == "application/json"
+    assert json.loads(profile["spec"]) == artifact
+    assert [m["decision"] for m in artifact["mappings"]] == ["proposed", "proposed"]
+    assert artifact["mappings"][1]["llm_assessment"]["confidence"] == 70
+
+
+def test_automatic_export_does_not_choose_ambiguous_candidates():
+    report = core.analyze_payload(
+        {"id": 1},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {"uri": "urn:a", "evidence": [{"label": "id"}]},
+                {"uri": "urn:b", "evidence": [{"label": "id"}]},
+            ]
+        },
+    )
+    report["fields"][0].update(
+        {"search_stage": "exact", "exact_search_status": "completed"}
+    )
+    artifact, _ = core.export_semantics(report, None, "payload.json")
+    assert artifact["mappings"] == []
+    assert artifact["unresolved_paths"] == ["/id"]
+
+
+def test_cli_automatic_inline_export_updates_copy_of_odps(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    report = core.analyze_payload(
+        {"wheat": "x"},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    Path("report.json").write_text(json.dumps(report))
+    Path("product.yaml").write_text(_product_fixture("Wheat"))
+    args = [
+        "semantics",
+        "export",
+        "--report",
+        "report.json",
+        "--placement",
+        "inline",
+        "--product",
+        "product.yaml",
+        "--snippet",
+        "output.yaml",
+    ]
+    assert main(args) == 0
+    output = yaml.safe_load(Path("output.yaml").read_text())
+    profile = output["product"]["semantics"]["payloads"]["default"]
+    assert profile["format"] == "application/json"
+    assert json.loads(profile["spec"])["mappings"][0]["decision"] == "proposed"
+    assert output["product"]["details"]["en"]["name"] == "Wheat"
+    assert (
+        "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
+    )
+
+
+def test_automatic_export_respects_llm_rejection():
+    report = core.analyze_payload(
+        {"wind": 3},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:wind",
+                    "evidence": [{"label": "wind", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    report["fields"][0]["llm_assessment"] = {
+        "status": "no_suitable_candidate",
+        "candidate_uri": None,
+    }
+    artifact, _ = core.export_semantics(report, inline=True)
+    assert artifact["mappings"] == []
+    assert artifact["unresolved_paths"] == ["/wind"]
+
+
+def test_analyze_updates_odps_product_in_one_command(tmp_path, monkeypatch, capsys):
+    from open_data_products_semantics import sparql
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"wheat": "sample"}')
+    Path("product.yaml").write_text(_product_fixture("Grain"))
+    monkeypatch.setattr(
+        sparql,
+        "search_exact",
+        lambda *args, **kwargs: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "payload.json",
+                "--product",
+                "product.yaml",
+                "--odps-output",
+                "enriched.yaml",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    odps = yaml.safe_load(Path("enriched.yaml").read_text())
+    assert odps["product"]["details"]["en"]["name"] == "Grain"
+    content = json.loads(odps["product"]["semantics"]["payloads"]["default"]["spec"])
+    assert content["mappings"][0]["concept_uri"] == "urn:wheat"
+    assert result["odps_semantics"] == odps["product"]["semantics"]
+    assert (
+        "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
+    )
+
+
+def test_llm_can_use_product_context_without_payload_values(
+    tmp_path, monkeypatch, capsys
+):
+    from types import SimpleNamespace
+    from open_data_products import generation
+    from open_data_products_semantics import sparql
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"wind": "PRIVATE-PAYLOAD"}')
+    Path("product.yaml").write_text(
+        _product_fixture("Weather station", "Wind observations")
+    )
+    Path("generation.config.yaml").write_text("provider: example\n")
+    monkeypatch.setattr(
+        sparql,
+        "search_exact",
+        lambda *a, **k: {
+            "candidates": [
+                {
+                    "uri": "urn:a",
+                    "evidence": [{"label": "wind", "match_type": "exact"}],
+                },
+                {
+                    "uri": "urn:b",
+                    "evidence": [{"label": "wind", "match_type": "exact"}],
+                },
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        generation,
+        "resolve_generation_settings",
+        lambda **kwargs: SimpleNamespace(model="configured"),
+    )
+    prompts = []
+
+    def client(settings):
+        def run(prompt, model):
+            prompts.append(prompt)
+            return json.dumps(
+                {
+                    "assessments": [
+                        {
+                            "field_id": "F1",
+                            "candidate_id": "C1",
+                            "confidence": 80,
+                            "reason": "weather",
+                        }
+                    ]
+                }
+            )
+
+        return run
+
+    monkeypatch.setattr(generation, "create_generation_client", client)
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "payload.json",
+                "--product",
+                "product.yaml",
+                "--odps-output",
+                "result.json",
+                "--llm",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert "Weather station" in prompts[0] and "PRIVATE-PAYLOAD" not in prompts[0]
+    saved = json.loads(Path("result.json").read_text())
+    assert saved["product"]["semantics"] == report["odps_semantics"]
+
+
+def test_input_option_is_not_supported():
+    with pytest.raises(SystemExit) as exc:
+        main(["semantics", "analyze", "--input", "payload.json"])
+    assert exc.value.code == 2
+
+
+def test_analyze_writes_external_semantics_reference(tmp_path, monkeypatch, capsys):
+    from open_data_products_semantics import sparql
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"wheat":"sample"}')
+    Path("product.yaml").write_text(_product_fixture("Grain"))
+    monkeypatch.setattr(
+        sparql,
+        "search_exact",
+        lambda *args, **kwargs: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "payload.json",
+                "--product",
+                "product.yaml",
+                "--odps-output",
+                "updated.yaml",
+                "--placement",
+                "external",
+                "--artifact",
+                "semantics.json",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    result = yaml.safe_load(Path("updated.yaml").read_text())
+    assert result["product"]["semantics"]["payloads"]["default"] == {
+        "$ref": "semantics.json"
+    }
+    assert (
+        json.loads(Path("semantics.json").read_text())["mappings"][0]["concept_uri"]
+        == "urn:wheat"
+    )
+    assert json.loads(capsys.readouterr().out)["odps_semantics"]["payloads"][
+        "default"
+    ] == {"$ref": "semantics.json"}
+
+
+def test_export_inline_yaml_uses_odps_media_type():
+    report = core.analyze_payload(
+        {"wheat": "x"},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    artifact, snippet = core.export_semantics(
+        report, inline=True, format="application/yaml"
+    )
+    profile = snippet["product"]["semantics"]["payloads"]["default"]
+    assert profile["format"] == "application/yaml"
+    assert yaml.safe_load(profile["spec"]) == artifact
+
+
+def test_export_inline_turtle_links_field_and_concept():
+    import rdflib
+
+    report = core.analyze_payload(
+        {"wheat": "x"},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    _, snippet = core.export_semantics(report, inline=True, format="text/turtle")
+    profile = snippet["product"]["semantics"]["payloads"]["default"]
+    graph = rdflib.Graph().parse(data=profile["spec"], format="turtle")
+    assert profile["format"] == "text/turtle"
+    assert (
+        None,
+        rdflib.URIRef("urn:odp-sdk:semantics:v1:concept"),
+        rdflib.URIRef("urn:wheat"),
+    ) in graph
+
+
+@pytest.mark.parametrize(
+    "media,parser",
+    [
+        ("text/turtle", "turtle"),
+        ("application/rdf+xml", "xml"),
+        ("application/ld+json", "json-ld"),
+        ("application/n-triples", "nt"),
+        ("application/trig", "trig"),
+        ("application/n-quads", "nquads"),
+    ],
+)
+def test_rdf_format_contains_mapping_and_evidence(media, parser):
+    import rdflib
+
+    report = core.analyze_payload(
+        {"wheat": "sample"},
+        "https://example.test",
+        search=lambda term, endpoint: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [
+                        {
+                            "label": "wheat",
+                            "definition": "a grain",
+                            "graph": "urn:source",
+                            "match_type": "exact",
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    _, snippet = core.export_semantics(report, inline=True, format=media)
+    profile = snippet["product"]["semantics"]["payloads"]["default"]
+    assert profile["format"] == media
+    graph = rdflib.Dataset() if parser in ("trig", "nquads") else rdflib.Graph()
+    graph.parse(data=profile["spec"], format=parser)
+    if parser in ("trig", "nquads"):
+        graph.default_union = True
+    assert (
+        None,
+        rdflib.URIRef("urn:odp-sdk:semantics:v1:concept"),
+        rdflib.URIRef("urn:wheat"),
+    ) in graph
+    assert (
+        None,
+        rdflib.URIRef("urn:odp-sdk:semantics:v1:definition"),
+        rdflib.Literal("a grain"),
+    ) in graph
+
+
+def test_analyze_external_turtle_uses_separate_format_and_placement(
+    tmp_path, monkeypatch, capsys
+):
+    from open_data_products_semantics import sparql
+    import rdflib
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"wheat":"sample"}')
+    Path("product.yaml").write_text(_product_fixture("Grain"))
+    monkeypatch.setattr(
+        sparql,
+        "search_exact",
+        lambda *args, **kwargs: {
+            "candidates": [
+                {
+                    "uri": "urn:wheat",
+                    "evidence": [{"label": "wheat", "match_type": "exact"}],
+                }
+            ]
+        },
+    )
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "payload.json",
+                "--product",
+                "product.yaml",
+                "--odps-output",
+                "updated.yaml",
+                "--placement",
+                "external",
+                "--format",
+                "text/turtle",
+                "--artifact",
+                "semantics.ttl",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    output = yaml.safe_load(Path("updated.yaml").read_text())
+    assert output["product"]["semantics"]["payloads"]["default"] == {
+        "$ref": "semantics.ttl"
+    }
+    graph = rdflib.Graph().parse("semantics.ttl", format="turtle")
+    assert (
+        None,
+        rdflib.URIRef("urn:odp-sdk:semantics:v1:concept"),
+        rdflib.URIRef("urn:wheat"),
+    ) in graph
+    assert json.loads(capsys.readouterr().out)["odps_semantics"]["payloads"][
+        "default"
+    ] == {"$ref": "semantics.ttl"}
+
+
+def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    answers = iter(
+        [
+            "8",
+            "semantics",
+            "https://service.test",
+            "",
+            "https://fuseki.test/sparql",
+            "",
+            "yes",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    assert main(["config", "connections", "add"]) == 0
+    settings = load_integration_config("connections.yaml")
+    assert settings.select("semantics").sparql_url == "https://fuseki.test/sparql"
+    answers = iter(
+        ["https://new-service.test", "", "https://new-fuseki.test/sparql", "", "yes"]
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    assert main(["config", "connections", "edit", "--name", "semantics"]) == 0
+    settings = load_integration_config("connections.yaml")
+    assert settings.select("semantics").base_url == "https://new-service.test"
+    assert settings.select("semantics").sparql_url == "https://new-fuseki.test/sparql"
+
+
+def test_config_rejects_sparql_reference_on_other_platform(tmp_path):
+    path = tmp_path / "connections.yaml"
+    path.write_text(
+        "version: 1\nconnections:\n  x:\n    platform: openmetadata\n    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    with pytest.raises(ConfigurationError, match="SPARQL"):
+        load_integration_config(path)
+
+
+def test_one_profile_keeps_endpoint_credentials_separate(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://api.example.test\n    sparql_url: https://sparql.example.test/query\n    auth:\n      type: bearer_token\n      token:\n        source: env\n        name: API_TOKEN\n"
+    )
+    Path("payload.json").write_text('{"wheat":"sample"}')
+    monkeypatch.setenv("API_TOKEN", "must-not-reach-sparql")
+    requests = []
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append(dict(request.header_items()))
+            return Response(
+                {
+                    "results": {
+                        "bindings": [
+                            {
+                                "uri": {"value": "urn:wheat"},
+                                "graph": {"value": "urn:graph"},
+                            }
+                        ]
+                    }
+                }
+            )
+
+    monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
+    assert main(["semantics", "analyze", "--payload", "payload.json", "--json"]) == 0
+    assert "Authorization" not in requests[0]
+    assert json.loads(capsys.readouterr().out)["fields"][0]["search_stage"] == "exact"
+
+
+def test_one_profile_supports_separate_sparql_token_reference(tmp_path):
+    path = tmp_path / "connections.yaml"
+    path.write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://api.example.test\n    sparql_url: https://sparql.example.test/query\n    sparql_auth:\n      type: bearer_token\n      token:\n        source: env\n        name: SPARQL_TOKEN\n"
+    )
+    profile = load_integration_config(path).select("semantics")
+    assert profile.sparql_url == "https://sparql.example.test/query"
+    assert profile.sparql_token_source == "env"
+    assert profile.sparql_token_env == "SPARQL_TOKEN"
+    assert profile.token_source == "none"
+
+
+def test_optional_api_token_is_used_when_present(tmp_path, monkeypatch):
+    path = tmp_path / "connections.yaml"
+    path.write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://api.example.test\n    auth:\n      type: bearer_token\n      required: false\n      token:\n        source: env\n        name: TEST_OPTIONAL_SEMANTICS_TOKEN\n"
+    )
+    profile = load_integration_config(path).select("semantics")
+    observed = []
+
+    class Opener:
+        def open(self, request, timeout):
+            observed.append(dict(request.header_items()))
+            return Response([])
+
+    monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
+    monkeypatch.delenv("TEST_OPTIONAL_SEMANTICS_TOKEN", raising=False)
+    core.search_concepts("wheat", profile.base_url, profile=profile)
+    assert "Authorization" not in observed[-1]
+    monkeypatch.setenv("TEST_OPTIONAL_SEMANTICS_TOKEN", "test-token")
+    core.search_concepts("wheat", profile.base_url, profile=profile)
+    assert observed[-1]["Authorization"] == "Bearer test-token"

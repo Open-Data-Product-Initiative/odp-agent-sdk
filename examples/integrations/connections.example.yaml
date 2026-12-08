@@ -19,9 +19,11 @@ connections:
   # semantics:
   #   platform: semantics
   #   base_url: https://vocabulary.example.org
+  #   sparql_url: https://vocabulary.example.org/sparql
   #   read_only: true
-  #   auth:  # Omit auth for an anonymous service.
+  #   auth:  # Optional until the service requires a token.
   #     type: bearer_token
+  #     required: false
   #     token:
   #       source: env
-  #       name: VOCABULARY_TOKEN
+  #       name: SEMANTICS_API_TOKEN
