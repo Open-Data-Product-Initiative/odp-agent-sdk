@@ -75,6 +75,12 @@ class ConnectionProfile:
     aws_sso_region: Optional[str] = None
     aws_sso_account_id: Optional[str] = None
     aws_sso_role_name: Optional[str] = None
+    sparql_url: Optional[str] = None
+    sparql_token_source: str = "none"
+    sparql_token_env: str = ""
+    sparql_keychain_service: Optional[str] = None
+    sparql_keychain_account: Optional[str] = None
+    token_required: bool = True
 
     def token(self) -> str:
         """Resolve the bearer token only when making a request."""
@@ -309,16 +315,35 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             )
             continue
         raw = _object(
-            raw, {"platform", "base_url", "read_only", "auth", "http"}, "connection"
+            raw,
+            {
+                "platform",
+                "base_url",
+                "read_only",
+                "auth",
+                "http",
+                "sparql_url",
+                "sparql_auth",
+            },
+            "connection",
         )
         if raw.get("platform") not in ("openmetadata", "datahub", "semantics"):
             raise ConfigurationError("Connection adapter is unavailable")
+        if raw.get("platform") != "semantics" and (
+            "sparql_url" in raw or "sparql_auth" in raw
+        ):
+            raise ConfigurationError("SPARQL settings require a semantics connection")
         anonymous = raw.get("platform") == "semantics" and raw.get("auth") is None
         auth = _object(
             raw.get("auth") if not anonymous else {"type": "none"},
-            {"type", "token"},
+            (
+                {"type", "token", "required"}
+                if raw.get("platform") == "semantics"
+                else {"type", "token"}
+            ),
             "authentication",
         )
+        token_required = _boolean(auth.get("required", True), "authentication required")
         token = _object(
             auth.get("token") if not anonymous else {},
             {"source", "name", "service", "account"},
@@ -349,6 +374,10 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 for v in (service, account)
             ):
                 raise ConfigurationError("Invalid Keychain service or account")
+        if not token_required and source != "env":
+            raise ConfigurationError(
+                "Optional authentication requires an environment variable reference"
+            )
         http = _object(
             raw.get("http", {}),
             {"timeout_seconds", "verify_tls", "allow_insecure_http", "ca_bundle"},
@@ -394,6 +423,79 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         normalized = urlunsplit(
             (parts.scheme, parts.netloc, parts.path.rstrip("/"), "", "")
         )
+        sparql_url = raw.get("sparql_url")
+        if sparql_url is not None:
+            if not isinstance(sparql_url, str) or any(
+                c.isspace() or ord(c) < 32 for c in sparql_url
+            ):
+                raise ConfigurationError("Invalid SPARQL URL")
+            try:
+                sparql_parts = urlsplit(sparql_url)
+                _ = sparql_parts.port
+            except ValueError:
+                raise ConfigurationError("Invalid SPARQL URL") from None
+            if (
+                sparql_parts.scheme not in ("http", "https")
+                or not sparql_parts.hostname
+                or sparql_parts.username
+                or sparql_parts.password
+                or sparql_parts.query
+                or sparql_parts.fragment
+                or (sparql_parts.scheme == "http" and not insecure)
+            ):
+                raise ConfigurationError("Invalid or disallowed SPARQL URL")
+            sparql_url = urlunsplit(
+                (
+                    sparql_parts.scheme,
+                    sparql_parts.netloc,
+                    sparql_parts.path.rstrip("/"),
+                    "",
+                    "",
+                )
+            )
+        sparql_source, sparql_env, sparql_service, sparql_account = (
+            "none",
+            "",
+            None,
+            None,
+        )
+        if raw.get("sparql_auth") is not None:
+            if not sparql_url:
+                raise ConfigurationError("SPARQL authentication requires a SPARQL URL")
+            sparql_auth = _object(
+                raw["sparql_auth"], {"type", "token"}, "SPARQL authentication"
+            )
+            sparql_token = _object(
+                sparql_auth.get("token"),
+                {"source", "name", "service", "account"},
+                "SPARQL credential reference",
+            )
+            sparql_source = sparql_token.get("source")
+            if sparql_auth.get("type") != "bearer_token" or sparql_source not in (
+                "env",
+                "keychain",
+            ):
+                raise ConfigurationError("Unsupported SPARQL credential reference")
+            if sparql_source == "env":
+                sparql_env = sparql_token.get("name")
+                if (
+                    set(sparql_token) != {"source", "name"}
+                    or not isinstance(sparql_env, str)
+                    or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", sparql_env)
+                ):
+                    raise ConfigurationError(
+                        "Invalid SPARQL credential environment variable"
+                    )
+            else:
+                sparql_service, sparql_account = sparql_token.get(
+                    "service"
+                ), sparql_token.get("account")
+                if set(sparql_token) != {"source", "service", "account"} or any(
+                    not isinstance(v, str)
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}", v)
+                    for v in (sparql_service, sparql_account)
+                ):
+                    raise ConfigurationError("Invalid SPARQL Keychain reference")
         profiles[name] = ConnectionProfile(
             name,
             raw["platform"],
@@ -407,6 +509,12 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             source,
             service,
             account,
+            sparql_url=sparql_url,
+            sparql_token_source=sparql_source,
+            sparql_token_env=sparql_env,
+            sparql_keychain_service=sparql_service,
+            sparql_keychain_account=sparql_account,
+            token_required=token_required,
         )
     if not profiles:
         raise ConfigurationError("No platform connections configured")

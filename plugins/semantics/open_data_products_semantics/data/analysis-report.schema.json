@@ -23,7 +23,7 @@
     },
     "fields": {
       "type": "array",
-      "maxItems": 200,
+      "maxItems": 500,
       "items": {
         "type": "object",
         "required": [
@@ -49,7 +49,7 @@
           },
           "candidates": {
             "type": "array",
-            "maxItems": 20,
+            "maxItems": 50,
             "items": {
               "type": "object",
               "required": [

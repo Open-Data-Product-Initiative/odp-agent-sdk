@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 import re
 import ssl
 import time
@@ -13,6 +14,8 @@ from pathlib import Path
 
 import jsonschema
 import certifi
+import yaml
+from .cache import OfflineCacheMiss
 
 SCHEMA_REVISION = "8a5cd0d0c373ff023566b7b4b87f7878858ae03c"
 MAX_INPUT = 2 * 1024 * 1024
@@ -20,7 +23,17 @@ MAX_RESPONSE = 2 * 1024 * 1024
 MAX_DEPTH = 30
 MAX_ARRAY = 100
 MAX_FIELDS = 200
-MAX_CANDIDATES = 20
+MAX_CANDIDATES = 50
+SEMANTIC_FORMATS = (
+    "text/turtle",
+    "application/rdf+xml",
+    "application/ld+json",
+    "application/n-triples",
+    "application/trig",
+    "application/n-quads",
+    "application/json",
+    "application/yaml",
+)
 TIMEOUT = 10
 
 
@@ -123,7 +136,7 @@ def search_concepts(
     if not isinstance(term, str) or not term.strip() or len(term) > 200:
         raise ValueError("Search term must contain 1–200 characters")
     if not isinstance(limit, int) or not 1 <= limit <= MAX_CANDIDATES:
-        raise ValueError("Candidate limit must be between 1 and 20")
+        raise ValueError("Candidate limit must be between 1 and 50")
     if match_method not in ("exact", "normalized-levenshtein"):
         raise ValueError("Unsupported label matching method")
     parsed = urllib.parse.urlsplit(endpoint)
@@ -148,7 +161,15 @@ def search_concepts(
         + urllib.parse.urlencode({"term": term.strip()})
     )
     headers = {"Accept": "application/json"}
-    if profile is not None and profile.token_source != "none":
+    if (
+        profile is not None
+        and profile.token_source != "none"
+        and not (
+            profile.token_source == "env"
+            and not profile.token_required
+            and not os.environ.get(profile.token_env)
+        )
+    ):
         headers["Authorization"] = "Bearer " + profile.token()
     request = urllib.request.Request(url, headers=headers)
     context = ssl.create_default_context(
@@ -343,18 +364,27 @@ def analyze_payload(payload, endpoint, search=search_concepts):
         if term not in cache:
             try:
                 cache[term] = (search(term, endpoint), None)
+            except OfflineCacheMiss as exc:
+                cache[term] = (None, exc)
             except (ValueError, OSError):
                 cache[term] = (None, "Vocabulary search failed")
         result, error = cache[term]
         if error:
-            field["status"] = "search_failed"
-            field["error"] = error
+            if isinstance(error, OfflineCacheMiss):
+                field["status"] = "not_searched"
+                field["error"] = str(error)
+                field["cache"] = error.cache_info
+            else:
+                field["status"] = "search_failed"
+                field["error"] = error
         else:
             field["candidates"] = result["candidates"]
             field["status"] = (
                 "needs_review" if result["candidates"] else "no_candidates"
             )
             field["retrieved_at"] = result.get("retrieved_at")
+            if "cache" in result:
+                field["cache"] = result["cache"]
             field["search_truncated"] = result.get("truncated", False)
             if field["search_truncated"]:
                 limitations.add("candidate limit reached")
@@ -380,21 +410,166 @@ def analyze_payload(payload, endpoint, search=search_concepts):
     }
 
 
-def export_semantics(report, decisions, artifact_reference):
-    """Produce a reviewed JSON semantic document and ODPS 4.3 draft snippet."""
+def analyze_two_stage(
+    payload, endpoint, exact_search, broad_search, review=None, context=None
+):
+    """Search exact labels before fallback, then assess only ambiguous fields."""
+    stages = {}
+
+    def search(term, base_url):
+        try:
+            exact = exact_search(term)
+            exact_status = "truncated" if exact.get("truncated") else "completed"
+            exact_cache = exact.get("cache")
+        except OfflineCacheMiss as exc:
+            exact, exact_status = {"candidates": [], "truncated": False}, "offline_miss"
+            exact_cache = exc.cache_info
+        except (ValueError, OSError):
+            exact, exact_status = {"candidates": [], "truncated": False}, "failed"
+            exact_cache = None
+        if exact.get("candidates", []):
+            stages[term] = {
+                "search_stage": "exact",
+                "exact_search_status": exact_status,
+            }
+            if exact_cache:
+                stages[term]["exact_cache"] = exact_cache
+            return exact
+        stages[term] = {"search_stage": "broad", "exact_search_status": exact_status}
+        if exact_cache:
+            stages[term]["exact_cache"] = exact_cache
+        return broad_search(term, base_url)
+
+    report = analyze_payload(payload, endpoint, search=search)
+    pending = []
+    for field in report["fields"]:
+        stage = stages.get(field["query"])
+        if not stage:
+            continue
+        field.update(stage)
+        if stage["exact_search_status"] in ("failed", "offline_miss"):
+            report["partial"] = True
+            limitation = (
+                "exact search unavailable offline"
+                if stage["exact_search_status"] == "offline_miss"
+                else "exact search failed"
+            )
+            if limitation not in report["limitations"]:
+                report["limitations"].append(limitation)
+        if field["status"] == "needs_review" and (
+            stage["search_stage"] == "broad"
+            or len(field["candidates"]) != 1
+            or stage["exact_search_status"] != "completed"
+        ):
+            pending.append(field)
+    if review and pending:
+        try:
+            assessments = review(pending, context)
+        except Exception:
+            assessments = {}
+        for field in pending:
+            result = assessments.get(field["structural_path"], {"status": "failed"})
+            if result.get("status") == "failed":
+                report["partial"] = True
+                if "LLM assessment failed" not in report["limitations"]:
+                    report["limitations"].append("LLM assessment failed")
+            else:
+                result = dict(
+                    result, status=result.get("status", "suggested"), calibrated=False
+                )
+            field["llm_assessment"] = result
+    report["workflow"] = "exact_then_broad"
+    report["llm_requested"] = bool(review)
+    return report
+
+
+def serialize_semantics(artifact, format):
+    """Serialize the extension's payload mapping model in an ODPS format."""
+    if format == "application/json":
+        return json.dumps(artifact, ensure_ascii=False, indent=2) + "\n"
+    if format == "application/yaml":
+        return yaml.safe_dump(artifact, sort_keys=False, allow_unicode=True)
+    serializers = {
+        "text/turtle": "turtle",
+        "application/rdf+xml": "xml",
+        "application/ld+json": "json-ld",
+        "application/n-triples": "nt",
+        "application/trig": "trig",
+        "application/n-quads": "nquads",
+    }
+    if format not in serializers:
+        raise ValueError("Unsupported semantic document format")
+    from rdflib import BNode, Dataset, Graph, Literal, Namespace, RDF, URIRef
+
+    vocab = Namespace("urn:odp-sdk:semantics:v1:")
+    dataset = (
+        Dataset() if format in ("application/trig", "application/n-quads") else None
+    )
+    graph = dataset.default_context if dataset is not None else Graph()
+    graph.bind("odpsem", vocab)
+    root = BNode()
+    graph.add((root, RDF.type, vocab.PayloadSemantics))
+    for key in ("format_version", "scope", "path_notation", "service", "generated_at"):
+        value = artifact.get(key)
+        if value is not None:
+            graph.add((root, vocab[key], Literal(value)))
+    for path in artifact["unresolved_paths"]:
+        graph.add((root, vocab.unresolvedPath, Literal(path)))
+    for mapping in artifact["mappings"]:
+        node = BNode()
+        graph.add((root, vocab.mapping, node))
+        graph.add((node, RDF.type, vocab.FieldMapping))
+        if not urllib.parse.urlsplit(mapping["concept_uri"]).scheme or any(
+            c.isspace() for c in mapping["concept_uri"]
+        ):
+            raise ValueError("RDF mapping requires an absolute concept URI")
+        graph.add((node, vocab.concept, URIRef(mapping["concept_uri"])))
+        for key in ("structural_path", "observed_pointer", "decision"):
+            graph.add((node, vocab[key], Literal(mapping[key])))
+        for key in ("match_assessment", "llm_assessment"):
+            if mapping.get(key) is not None:
+                graph.add(
+                    (
+                        node,
+                        vocab[key],
+                        Literal(
+                            json.dumps(mapping[key], ensure_ascii=False, sort_keys=True)
+                        ),
+                    )
+                )
+        for item in mapping["evidence"]:
+            evidence = BNode()
+            graph.add((node, vocab.evidence, evidence))
+            for key, value in item.items():
+                if value is not None and isinstance(value, (str, int, float, bool)):
+                    graph.add((evidence, vocab[key], Literal(value)))
+    return (dataset if dataset is not None else graph).serialize(
+        format=serializers[format]
+    )
+
+
+def export_semantics(
+    report,
+    decisions=None,
+    artifact_reference=None,
+    *,
+    inline=False,
+    format="application/json",
+):
+    """Produce a semantic document and an ODPS 4.3 development snippet."""
     if (
         report.get("report_version") != "1.0"
         or report.get("operation") != "analyze"
         or not isinstance(report.get("fields"), list)
     ):
         raise ValueError("Expected an analysis report version 1.0")
-    if (
+    if decisions is not None and (
         not isinstance(decisions, dict)
         or decisions.get("version") != "1.0"
         or not isinstance(decisions.get("decisions"), list)
     ):
         raise ValueError("Expected review decisions version 1.0")
-    if (
+    if not inline and (
         not isinstance(artifact_reference, str)
         or not artifact_reference
         or "#" in artifact_reference
@@ -404,10 +579,10 @@ def export_semantics(report, decisions, artifact_reference):
         raise ValueError(
             "Artifact reference must be a relative path without a fragment"
         )
-    for filename, instance in (
-        ("analysis-report.schema.json", report),
-        ("review-decisions.schema.json", decisions),
-    ):
+    contracts = [("analysis-report.schema.json", report)]
+    if decisions is not None:
+        contracts.append(("review-decisions.schema.json", decisions))
+    for filename, instance in contracts:
         contract = json.loads(
             (Path(__file__).parent / "data" / filename).read_text(encoding="utf-8")
         )
@@ -421,8 +596,34 @@ def export_semantics(report, decisions, artifact_reference):
         if not isinstance(path, str) or path in by_path:
             raise ValueError("Invalid or duplicate report field")
         by_path[path] = field
+    automatic = decisions is None
+    if automatic:
+        entries = []
+        for path, field in by_path.items():
+            candidates = field.get("candidates", [])
+            llm = field.get("llm_assessment") or {}
+            uri = llm.get("candidate_uri") if llm.get("status") == "suggested" else None
+            exact = [
+                item
+                for item in candidates
+                if any(e.get("match_type") == "exact" for e in item.get("evidence", []))
+            ]
+            if (
+                uri is None
+                and not llm
+                and len(exact) == 1
+                and not field.get("search_truncated")
+                and field.get("exact_search_status") not in ("failed", "offline_miss")
+            ):
+                uri = exact[0]["uri"]
+            if uri is not None:
+                entries.append(
+                    {"structural_path": path, "decision": "accept", "uri": uri}
+                )
+    else:
+        entries = decisions["decisions"]
     mappings, seen = [], set()
-    for decision in decisions["decisions"]:
+    for decision in entries:
         if not isinstance(decision, dict):
             raise ValueError("Invalid review decision")
         path, status = decision.get("structural_path"), decision.get("decision")
@@ -449,7 +650,16 @@ def export_semantics(report, decisions, artifact_reference):
                     "concept_uri": uri,
                     "evidence": matches[0]["evidence"],
                     "match_assessment": matches[0].get("match_assessment"),
-                    "decision": "accepted",
+                    "decision": "proposed" if automatic else "accepted",
+                    "llm_assessment": (
+                        by_path[path].get("llm_assessment")
+                        if automatic
+                        and (by_path[path].get("llm_assessment") or {}).get(
+                            "candidate_uri"
+                        )
+                        == uri
+                        else None
+                    ),
                 }
             )
     unresolved = sorted(set(by_path) - {m["structural_path"] for m in mappings})
@@ -469,11 +679,17 @@ def export_semantics(report, decisions, artifact_reference):
         )
     )
     jsonschema.Draft202012Validator(artifact_schema).validate(artifact)
-    snippet = {
-        "product": {
-            "semantics": {"payloads": {"default": {"$ref": artifact_reference}}}
+    if format not in SEMANTIC_FORMATS:
+        raise ValueError("Unsupported semantic document format")
+    profile = (
+        {
+            "format": format,
+            "spec": serialize_semantics(artifact, format),
         }
-    }
+        if inline
+        else {"$ref": artifact_reference}
+    )
+    snippet = {"product": {"semantics": {"payloads": {"default": profile}}}}
     schema = json.loads(
         (Path(__file__).parent / "data" / "odps-4.3-development.json").read_text(
             encoding="utf-8"

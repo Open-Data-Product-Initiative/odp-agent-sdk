@@ -1,0 +1,260 @@
+"""Persistent, best-effort cache for vocabulary searches."""
+
+import contextlib
+import datetime
+import hashlib
+import hmac
+import json
+import math
+import os
+import tempfile
+import time
+import stat
+from pathlib import Path
+
+
+class OfflineCacheMiss(ValueError):
+    """A required search is unavailable without network access."""
+
+    def __init__(self, status):
+        super().__init__("Offline vocabulary search: " + status)
+        self.cache_info = {"source": "offline", "status": status}
+
+
+def authenticated(profile):
+    """Conservatively identify connections that may send credentials."""
+    if profile.token_source == "none":
+        return False
+    if profile.token_source == "env" and not profile.token_required:
+        return bool(os.environ.get(profile.token_env))
+    return True
+
+
+class CredentialSnapshot:
+    """Resolve a credential once so the cache key and request use the same value."""
+
+    def __init__(self, profile):
+        self.profile = profile
+        self._token = None
+        self.token_source = profile.token_source
+        self.token_required = profile.token_required
+        if profile.token_source == "env" and not profile.token_required:
+            if os.environ.get(profile.token_env):
+                self.token_required = True
+            else:
+                self.token_source = "none"
+
+    def __getattr__(self, name):
+        return getattr(self.profile, name)
+
+    def token(self):
+        if self._token is None:
+            self._token = self.profile.token()
+        return self._token
+
+
+def default_directory():
+    return Path(
+        os.environ.get("ODP_SEMANTICS_CACHE_DIR")
+        or (
+            Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+            / "open-data-products"
+            / "semantics"
+        )
+    )
+
+
+class VocabularyCache:
+    """Cache successful vocabulary responses, never credentials or payload values."""
+
+    def __init__(self, directory=None, ttl=604800, empty_ttl=3600, mode="normal"):
+        if ttl <= 0 or empty_ttl <= 0 or empty_ttl >= ttl:
+            raise ValueError(
+                "Cache TTLs must be positive and empty TTL must be shorter"
+            )
+        self.directory = Path(directory) if directory else default_directory()
+        self.path = self.directory / "search-cache.json"
+        self.ttl = ttl
+        self.empty_ttl = empty_ttl
+        self.mode = mode
+        self.warnings = []
+
+    def _warning(self):
+        message = "Persistent vocabulary cache unavailable or invalid"
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    @contextlib.contextmanager
+    def _lock(self, private=False):
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if private:
+            self._require_private(self.directory, directory=True)
+            if self.path.exists():
+                self._require_private(self.path)
+        fd = os.open(
+            str(self.directory / "search-cache.lock"), os.O_RDWR | os.O_CREAT, 0o600
+        )
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    @staticmethod
+    def _require_private(path, directory=False):
+        if os.name != "posix":
+            raise OSError("Cannot verify private cache permissions")
+        info = path.lstat()
+        if (
+            info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+            or not (
+                stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
+            )
+        ):
+            raise OSError("Cache is not private to the current user")
+
+    def _read(self):
+        try:
+            with self.path.open(encoding="utf-8") as handle:
+                data = json.load(handle)
+        except FileNotFoundError:
+            return {"version": 1, "entries": {}}
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != 1
+            or not isinstance(data.get("entries"), dict)
+        ):
+            raise ValueError("Invalid cache format")
+        for entry in data["entries"].values():
+            if (
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("stored_at"), (int, float))
+                or not math.isfinite(entry["stored_at"])
+                or not isinstance(entry.get("response"), dict)
+                or not isinstance(entry["response"].get("candidates"), list)
+            ):
+                raise ValueError("Invalid cache entry")
+        return data
+
+    def _write(self, data):
+        name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=str(self.directory), delete=False
+            ) as handle:
+                name = handle.name
+                json.dump(
+                    data,
+                    handle,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(name, self.path)
+        finally:
+            if name and os.path.exists(name):
+                os.unlink(name)
+
+    def clear(self):
+        with self._lock():
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+
+    def search(self, term, profile, language, method, kind, fetch, limit=50):
+        private = authenticated(profile)
+        key_data = [
+            1,
+            kind,
+            profile.base_url,
+            term,
+            language,
+            method,
+            limit,
+            profile.verify_tls,
+            profile.allow_insecure_http,
+            profile.ca_bundle,
+        ]
+        key_bytes = json.dumps(
+            key_data, ensure_ascii=False, separators=(",", ":")
+        ).encode()
+        key = None
+        if self.mode != "bypass":
+            key = (
+                hmac.new(
+                    profile.token().encode(), key_bytes, hashlib.sha256
+                ).hexdigest()
+                if private
+                else hashlib.sha256(key_bytes).hexdigest()
+            )
+        status = "bypassed" if self.mode == "bypass" else "miss"
+        if self.mode not in ("bypass", "refresh"):
+            try:
+                with self._lock(private=private):
+                    entry = self._read()["entries"].get(key)
+                if entry:
+                    age = max(0, time.time() - entry["stored_at"])
+                    ttl = (
+                        self.ttl if entry["response"]["candidates"] else self.empty_ttl
+                    )
+                    if age < ttl:
+                        response = dict(entry["response"])
+                        response["cache"] = {
+                            "source": "cache",
+                            "status": "hit",
+                            "retrieved_at": response.get("retrieved_at"),
+                            "age_seconds": int(age),
+                        }
+                        return response
+                    status = "expired"
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                status = "unavailable"
+                self._warning()
+        if self.mode == "offline":
+            raise OfflineCacheMiss(status)
+        response = dict(fetch())
+        if not isinstance(response.get("candidates"), list):
+            raise ValueError("Invalid vocabulary response")
+        response.setdefault(
+            "retrieved_at", datetime.datetime.now(datetime.timezone.utc).isoformat()
+        )
+        if self.mode != "bypass":
+            try:
+                with self._lock(private=private):
+                    data = self._read()
+                    data["entries"][key] = {
+                        "stored_at": time.time(),
+                        "response": response,
+                    }
+                    self._write(data)
+                status = "stored"
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                status = "unavailable"
+                self._warning()
+        response["cache"] = {
+            "source": "service",
+            "status": status,
+            "retrieved_at": response["retrieved_at"],
+        }
+        return response

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Semantics plugin reviewed payload mappings 1.0",
+  "title": "Semantics plugin payload mappings 1.0",
   "type": "object",
   "required": [
     "format_version",
@@ -66,9 +66,18 @@
             }
           },
           "decision": {
-            "const": "accepted"
+            "enum": [
+              "accepted",
+              "proposed"
+            ]
           },
           "match_assessment": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "llm_assessment": {
             "type": [
               "object",
               "null"

@@ -513,9 +513,11 @@ def run_setup(
         choice = "1"
     elif connection_action == "add":
         print(
-            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace"
+            "Connection type: 1) OpenMetadata  2) Jira Cloud  3) Databricks Ontos  4) AWS  5) DataHub  6) Unity Catalog  7) Databricks Marketplace  8) Semantics"
         )
         selected = _prompt("Selection")
+        if selected == "8":
+            return _setup_semantics_connection()
         if selected in ("6", "7"):
             return _setup_databricks_workspace(
                 "unity-catalog" if selected == "6" else "marketplace"
@@ -533,6 +535,8 @@ def run_setup(
         entries = root.get("connections")
         entry = entries.get(connection_name) if isinstance(entries, dict) else None
         platform = entry.get("platform") if isinstance(entry, dict) else None
+        if platform == "semantics":
+            return _setup_semantics_connection(connection_name)
         if platform == "aws":
             return _setup_aws_connection(connection_name)
         if platform == "databricks" and entry.get("service") == "ontos":
@@ -1266,10 +1270,16 @@ def config_status(*, test=False, llm_test=False):
                                 else (
                                     "present"
                                     if os.environ.get(profile.token_env)
-                                    else "missing"
+                                    else (
+                                        "missing"
+                                        if profile.token_required
+                                        else "optional, not set"
+                                    )
                                 )
                             )
                         )
+                        if profile.token_source == "env":
+                            item["credential_variable"] = profile.token_env
                         if test:
                             item["connectivity"] = "not tested; use semantics search"
                     elif platform == "aws":
@@ -1634,6 +1644,19 @@ def run_llm_edit(name):
 def run_connections_add():
     """Add a named connection using a supported platform type."""
     return run_setup(connection_action="add")
+
+
+def _setup_semantics_connection(connection_name=None):
+    """Delegate semantics setup to the separately installed extension."""
+    try:
+        from open_data_products_semantics.setup import configure
+    except ModuleNotFoundError as exc:
+        if exc.name != "open_data_products_semantics":
+            raise ValueError("Semantics extension dependency is unavailable") from None
+        raise ValueError(
+            "Semantics extension is not installed; install it with python -m pip install ./plugins/semantics"
+        ) from None
+    return configure(connection_name)
 
 
 def _setup_aws_connection(connection_name=None):
