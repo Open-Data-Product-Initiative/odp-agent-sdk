@@ -311,16 +311,23 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         raw = _object(
             raw, {"platform", "base_url", "read_only", "auth", "http"}, "connection"
         )
-        if raw.get("platform") not in ("openmetadata", "datahub"):
+        if raw.get("platform") not in ("openmetadata", "datahub", "semantics"):
             raise ConfigurationError("Connection adapter is unavailable")
-        auth = _object(raw.get("auth"), {"type", "token"}, "authentication")
+        anonymous = raw.get("platform") == "semantics" and raw.get("auth") is None
+        auth = _object(
+            raw.get("auth") if not anonymous else {"type": "none"},
+            {"type", "token"},
+            "authentication",
+        )
         token = _object(
-            auth.get("token"),
+            auth.get("token") if not anonymous else {},
             {"source", "name", "service", "account"},
             "credential reference",
         )
-        source = token.get("source")
-        if auth.get("type") != "bearer_token" or source not in ("env", "keychain"):
+        source = "none" if anonymous else token.get("source")
+        if not anonymous and (
+            auth.get("type") != "bearer_token" or source not in ("env", "keychain")
+        ):
             raise ConfigurationError(
                 "Only environment or Keychain bearer token references are supported"
             )
@@ -334,7 +341,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env)
             ):
                 raise ConfigurationError("Invalid credential environment variable name")
-        else:
+        elif source == "keychain":
             service, account = token.get("service"), token.get("account")
             if set(token) != {"source", "service", "account"} or any(
                 not isinstance(v, str)
@@ -361,6 +368,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             http.get("allow_insecure_http", False), "allow_insecure_http"
         )
         read_only = _boolean(raw.get("read_only", True), "read_only")
+        if raw["platform"] == "semantics" and not read_only:
+            raise ConfigurationError("Semantics connections must be read-only")
         ca = http.get("ca_bundle")
         if ca is not None and (not isinstance(ca, str) or not ca or not verify):
             raise ConfigurationError("A CA bundle requires TLS verification")

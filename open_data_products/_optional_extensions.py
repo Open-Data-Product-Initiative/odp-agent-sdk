@@ -9,6 +9,11 @@ import sys
 from .cli_core import color_status
 
 _EXTENSIONS = (
+    (
+        "semantics",
+        "Vocabulary search and payload semantics",
+        "open-data-products-semantics",
+    ),
     ("aws", "AWS DataZone discovery", "open-data-products-aws"),
     ("openmetadata", "OpenMetadata integration", "open-data-products-openmetadata"),
     ("jira", "Jira Cloud integration", "open-data-products-jira"),
@@ -84,15 +89,9 @@ def extension_status():
     for extra, description, distribution in _EXTENSIONS:
         version = _distribution_version(distribution) if distribution else None
         executable = (
-            bool(shutil.which("datacontract"))
-            if extra == "contracts"
-            else False
+            bool(shutil.which("datacontract")) if extra == "contracts" else False
         )
-        module = (
-            _contract_module_present()
-            if extra == "contracts"
-            else False
-        )
+        module = _contract_module_present() if extra == "contracts" else False
         detected = bool(version or executable or module)
         if extra == "databricks":
             detected = bool(version and _distribution_version("databricks-sdk"))
@@ -142,6 +141,8 @@ def extension_status():
             "install": "python -m pip install 'open-data-products[" + extra + "]'",
             "note": note,
         }
+        if extra == "semantics":
+            item["install"] = "python -m pip install ./plugins/semantics"
         if version:
             item["distribution_version"] = version
         results.append(item)

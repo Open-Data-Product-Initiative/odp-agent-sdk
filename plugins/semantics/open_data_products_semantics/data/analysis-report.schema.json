@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "report_version",
+    "operation",
+    "scope",
+    "service",
+    "fields"
+  ],
+  "properties": {
+    "report_version": {
+      "const": "1.0"
+    },
+    "operation": {
+      "const": "analyze"
+    },
+    "scope": {
+      "const": "observed_sample_only"
+    },
+    "service": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "pointer",
+          "structural_path",
+          "status",
+          "candidates"
+        ],
+        "properties": {
+          "pointer": {
+            "type": "string"
+          },
+          "structural_path": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "needs_review",
+              "no_candidates",
+              "not_searched",
+              "search_failed"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": [
+                "uri",
+                "evidence"
+              ],
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "evidence": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "match_assessment": {
+                  "type": "object",
+                  "required": [
+                    "label_similarity",
+                    "scale",
+                    "method",
+                    "semantic_confidence",
+                    "semantic_confidence_status"
+                  ],
+                  "properties": {
+                    "label_similarity": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "scale": {
+                      "const": "0-100"
+                    },
+                    "method": {
+                      "enum": ["normalized-label-sequence-matcher-v1", "normalized-levenshtein-similarity-v1", "normalized-exact-label-v1"]
+                    },
+                    "semantic_confidence": {
+                      "type": "null"
+                    },
+                    "semantic_confidence_status": {
+                      "const": "not_assessed"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

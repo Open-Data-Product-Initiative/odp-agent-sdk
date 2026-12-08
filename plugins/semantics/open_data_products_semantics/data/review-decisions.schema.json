@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "decisions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": "1.0"},
+    "decisions": {"type": "array", "maxItems": 200, "items": {
+      "type": "object", "required": ["structural_path", "decision"],
+      "additionalProperties": false,
+      "properties": {"structural_path": {"type": "string"}, "decision": {"enum": ["accept", "reject", "unresolved"]}, "uri": {"type": "string", "minLength": 1}},
+      "allOf": [{"if": {"properties": {"decision": {"const": "accept"}}}, "then": {"required": ["uri"]}}]
+    }}
+  }
+}
