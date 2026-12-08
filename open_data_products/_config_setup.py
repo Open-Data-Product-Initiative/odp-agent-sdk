@@ -1,7 +1,6 @@
 """Guided local configuration and secret-free status reporting."""
 
 import getpass
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,21 +15,15 @@ from urllib.parse import urlsplit, urlunsplit
 import yaml
 
 from .cli_core import color_status
+from .configuration import (
+    parse_configuration_mapping as _mapping,
+    read_configuration_file as _read,
+    write_configuration_file as _write,
+)
 from ._guided_handoff import _load_env_file, _resolve_discovery_profile
 from .generation import BUILT_IN_PROVIDERS, resolve_generation_settings
 from .integrations.adapter import open_integration
-from .integrations.config import _UniqueLoader
 from .integrations.jira import JiraCloudAdapter, JiraConnection, load_jira_connection
-
-
-def _read(path):
-    if path.is_symlink():
-        raise ValueError("Configuration paths cannot be symbolic links")
-    if not path.exists():
-        return b""
-    if not path.is_file() or path.stat().st_size > 1024 * 1024:
-        raise ValueError("Configuration must be a regular file at most 1 MiB")
-    return path.read_bytes()
 
 
 def require_llm_configuration(
@@ -62,18 +55,6 @@ def require_llm_configuration(
                 "LLM credential reference is invalid. Run 'open-data-products config setup'."
             )
     return str(path)
-
-
-def _mapping(data, label):
-    if not data:
-        return {}
-    try:
-        result = yaml.load(data.decode("utf-8"), Loader=_UniqueLoader)
-    except (UnicodeError, yaml.YAMLError):
-        raise ValueError("Cannot parse " + label) from None
-    if not isinstance(result, dict):
-        raise ValueError(label + " must be a YAML mapping")
-    return result
 
 
 def _prompt(label, default=None):
@@ -338,25 +319,6 @@ def _ignored_env():
         )
     except OSError:
         return False
-
-
-def _write(path, data, previous):
-    if hashlib.sha256(_read(path)).digest() != hashlib.sha256(previous).digest():
-        raise ValueError(str(path) + " changed since review; no further files written")
-    fd, name = tempfile.mkstemp(prefix=".odp-config-", dir=str(path.parent))
-    try:
-        mode = (
-            0o600
-            if path.name == ".env"
-            else (path.stat().st_mode & 0o777 if path.exists() else 0o644)
-        )
-        os.fchmod(fd, mode)
-        with os.fdopen(fd, "wb") as out:
-            out.write(data)
-        os.replace(name, path)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
 
 
 def _print_setup_overview(title="Current settings (local checks only):"):

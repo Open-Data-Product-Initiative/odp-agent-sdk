@@ -1,6 +1,7 @@
 """Semantics extension workflows and connection isolation."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -274,6 +275,39 @@ def test_semantics_setup_creates_profile_without_touching_existing(
     profile = load_integration_config("connections.yaml").select("semantics")
     assert profile.token_env == "SEMANTICS_API_TOKEN"
     assert profile.token_required is False
+
+
+def test_semantics_setup_keeps_compatibility_with_older_sdk():
+    script = """
+import builtins
+import open_data_products._config_setup as legacy
+
+sentinel = object()
+legacy._read = sentinel
+original_import = builtins.__import__
+def import_without_configuration(name, *args, **kwargs):
+    if name == 'open_data_products.configuration':
+        raise ModuleNotFoundError(name=name)
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = import_without_configuration
+from open_data_products_semantics import setup
+assert setup._read is sentinel
+"""
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, "
+            + repr(str(root / "plugins" / "semantics"))
+            + ");\n"
+            + script,
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_search_token_resolved_only_when_requested(tmp_path, monkeypatch):

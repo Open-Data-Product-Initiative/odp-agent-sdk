@@ -5,7 +5,18 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from open_data_products._config_setup import _mapping, _read, _write
+
+try:
+    from open_data_products.configuration import (
+        parse_configuration_mapping as _mapping,
+        read_configuration_file as _read,
+        write_configuration_file as _write,
+    )
+except ModuleNotFoundError as exc:
+    if exc.name != "open_data_products.configuration":
+        raise
+    # SDK 0.9 installations predate the public configuration interface.
+    from open_data_products._config_setup import _mapping, _read, _write
 from open_data_products.integrations.config import load_integration_config
 
 
