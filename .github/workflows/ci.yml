@@ -32,7 +32,7 @@ jobs:
       - name: Install and test on Python 3.8
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata 'databricks-sdk==0.60.0'
+          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata -e plugins/semantics 'databricks-sdk==0.60.0'
           python -m pip install --no-deps -e packages/databricks
           python -m pip install --no-deps -e packages/jira
           python -m pytest -q
@@ -62,7 +62,7 @@ jobs:
       - name: Install and test the SDK with the Databricks extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata 'databricks-sdk>=0.60'
+          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata -e plugins/semantics 'databricks-sdk>=0.60'
           python -m pip install --no-deps -e packages/databricks
           python -m pip install --no-deps -e packages/jira
           python -m pytest -q
@@ -108,7 +108,8 @@ jobs:
           python -m build --quiet packages/databricks --outdir dist-databricks
           python -m build --quiet packages/aws --outdir dist-aws
           python -m build --quiet packages/openmetadata --outdir dist-openmetadata
-          python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/*
+          python -m build --quiet plugins/semantics --outdir dist-semantics
+          python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/* dist-semantics/*
           python - <<'PY'
           from pathlib import Path
           import tarfile
@@ -254,6 +255,24 @@ jobs:
           assert any(tool["name"] == "get_resource" for tool in responses[1]["result"]["tools"])
           assert responses[2]["result"].get("isError") is not True
           PY
+
+      - name: Smoke test the semantics plugin from the built wheel
+        run: |
+          /tmp/open-data-products-wheel/bin/pip install dist-semantics/*.whl
+          cd /tmp
+          /tmp/open-data-products-wheel/bin/python - <<'PY'
+          from importlib import resources
+          from open_data_products._optional_extensions import discover_setup_plugins
+          import open_data_products_semantics
+
+          plugins = [entry for entry in discover_setup_plugins() if entry[0] == "semantics"]
+          assert len(plugins) == 1
+          assert callable(plugins[0][3].load())
+          assert resources.files(open_data_products_semantics).joinpath(
+              "data/semantic-document.schema.json"
+          ).is_file()
+          PY
+          /tmp/open-data-products-wheel/bin/open-data-products semantics --help > /dev/null
 
       - name: Smoke test the AWS extra from the built wheel
         run: |
