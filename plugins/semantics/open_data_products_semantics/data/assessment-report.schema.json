@@ -1,0 +1,1089 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ODPS semantic assessment report profile - development draft",
+  "description": "Optional interoperable report profile. Unreleased and subject to change.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reportType",
+    "reportVersion",
+    "profileSchema",
+    "artifact",
+    "scope",
+    "assessment",
+    "process",
+    "fields",
+    "metrics"
+  ],
+  "properties": {
+    "reportType": {
+      "const": "odps-semantic-assessment-report"
+    },
+    "reportVersion": {
+      "const": "1.0-draft"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference"
+      ],
+      "properties": {
+        "reference": {
+          "$ref": "#/$defs/uri"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "description",
+        "pathNotation"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "observedSample",
+            "completeSchema",
+            "declaredSet"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pathNotation": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "assessedAt"
+      ],
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/uri"
+        },
+        "assessedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "candidateCoverage": {
+          "$ref": "#/$defs/metric"
+        },
+        "mappingCoverage": {
+          "$ref": "#/$defs/metric"
+        },
+        "acceptedCoverage": {
+          "$ref": "#/$defs/metric"
+        }
+      }
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "context",
+        "phases"
+      ],
+      "properties": {
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sourcesStatus",
+            "payloadValuesSent",
+            "fieldPathsStatus"
+          ],
+          "properties": {
+            "sources": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "payloadStructure",
+                  "productMetadata",
+                  "userProvided",
+                  "vocabulary",
+                  "other"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "payloadValuesSent": {
+              "enum": [
+                "yes",
+                "no",
+                "unknown"
+              ]
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fieldPathsStatus": {
+              "enum": [
+                "recorded",
+                "redacted",
+                "unavailable"
+              ]
+            },
+            "fieldPaths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            },
+            "method": {
+              "$ref": "#/$defs/uri"
+            },
+            "pathNotation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sourcesStatus": {
+              "enum": [
+                "recorded",
+                "redacted",
+                "unavailable"
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "fieldPathsStatus": {
+                    "const": "recorded"
+                  }
+                },
+                "required": [
+                  "fieldPathsStatus"
+                ]
+              },
+              "then": {
+                "required": [
+                  "fieldPaths"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "fieldPathsStatus": {
+                    "enum": [
+                      "redacted",
+                      "unavailable"
+                    ]
+                  }
+                },
+                "required": [
+                  "fieldPathsStatus"
+                ]
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "fieldPaths"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourcesStatus": {
+                    "const": "recorded"
+                  }
+                },
+                "required": [
+                  "sourcesStatus"
+                ]
+              },
+              "then": {
+                "required": [
+                  "sources"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourcesStatus": {
+                    "enum": [
+                      "redacted",
+                      "unavailable"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourcesStatus"
+                ]
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "sources"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/phase"
+          }
+        }
+      }
+    },
+    "profileSchema": {
+      "$ref": "#/$defs/uri"
+    }
+  },
+  "$defs": {
+    "uri": {
+      "type": "string",
+      "format": "uri-reference",
+      "minLength": 1
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "numerator",
+        "denominator",
+        "value"
+      ],
+      "properties": {
+        "method": {
+          "const": "odps-field-coverage-v1-draft"
+        },
+        "numerator": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed",
+            "notSearched"
+          ]
+        },
+        "candidateCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "candidateCount"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "failed",
+                  "notSearched"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "candidateCount"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queryOrigin",
+        "searchMethod"
+      ],
+      "properties": {
+        "queryOrigin": {
+          "enum": [
+            "original",
+            "llmSuggested",
+            "manual",
+            "other"
+          ]
+        },
+        "searchMethod": {
+          "enum": [
+            "exactLabel",
+            "broad",
+            "other"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "$ref": "#/$defs/uri"
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "retrievedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value",
+        "scale",
+        "method",
+        "calibrated"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "lexicalSimilarity",
+            "modelEstimate",
+            "semanticEstimate",
+            "other"
+          ]
+        },
+        "value": {
+          "type": "number"
+        },
+        "scale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum",
+            "maximum"
+          ],
+          "properties": {
+            "minimum": {
+              "type": "number"
+            },
+            "maximum": {
+              "type": "number"
+            }
+          }
+        },
+        "method": {
+          "$ref": "#/$defs/uri"
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "calibration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "referenceSet"
+          ],
+          "properties": {
+            "method": {
+              "$ref": "#/$defs/uri"
+            },
+            "referenceSet": {
+              "$ref": "#/$defs/uri"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "calibrated": {
+                "const": true
+              }
+            },
+            "required": [
+              "calibrated"
+            ]
+          },
+          "then": {
+            "required": [
+              "calibration"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "lexicalSimilarity"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "calibrated": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conceptUri"
+      ],
+      "properties": {
+        "conceptUri": {
+          "$ref": "#/$defs/uri"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discovery": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/discovery"
+          }
+        },
+        "scores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/score"
+          }
+        }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "proposed",
+            "accepted",
+            "rejected",
+            "unresolved",
+            "notEvaluated"
+          ]
+        },
+        "conceptUri": {
+          "$ref": "#/$defs/uri"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "proposed",
+                  "accepted"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "conceptUri"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unresolved",
+                  "notEvaluated"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "conceptUri"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "reviewed",
+            "notReviewed",
+            "unknown"
+          ]
+        },
+        "actorType": {
+          "enum": [
+            "human",
+            "agent",
+            "system",
+            "other"
+          ]
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "search",
+        "mapping"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "search": {
+          "$ref": "#/$defs/search"
+        },
+        "mapping": {
+          "$ref": "#/$defs/mapping"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "review": {
+          "$ref": "#/$defs/review"
+        },
+        "dataTypes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "observed": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "declared": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            }
+          },
+          "minProperties": 1
+        }
+      }
+    },
+    "disclosedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "included",
+            "redacted",
+            "unavailable"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "included"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "redacted",
+                  "unavailable"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "phaseSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queryOrigin",
+        "searchMethod",
+        "query",
+        "status"
+      ],
+      "properties": {
+        "queryOrigin": {
+          "enum": [
+            "original",
+            "llmSuggested",
+            "manual",
+            "other"
+          ]
+        },
+        "searchMethod": {
+          "enum": [
+            "exactLabel",
+            "broad",
+            "other"
+          ]
+        },
+        "query": {
+          "$ref": "#/$defs/disclosedText"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed",
+            "notRun"
+          ]
+        },
+        "candidateCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidateUris": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uri"
+          },
+          "uniqueItems": true
+        },
+        "resultSource": {
+          "enum": [
+            "service",
+            "cache",
+            "mixed",
+            "unknown"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/uri"
+        },
+        "retrievedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "error": {
+          "$ref": "#/$defs/processError"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "candidateCount"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "failed",
+                  "notRun"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "candidateCount"
+                  ]
+                },
+                {
+                  "required": [
+                    "candidateUris"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "phaseFieldResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed",
+            "notRun"
+          ]
+        },
+        "inputQuery": {
+          "$ref": "#/$defs/disclosedText"
+        },
+        "suggestedTerms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/disclosedText"
+          }
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/phaseSearch"
+          }
+        },
+        "candidateUris": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uri"
+          },
+          "uniqueItems": true
+        },
+        "outcome": {
+          "$ref": "#/$defs/mapping"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error": {
+          "$ref": "#/$defs/processError"
+        }
+      }
+    },
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "status",
+        "resultsStatus"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "exactSearch",
+            "broadSearch",
+            "querySuggestion",
+            "candidateAssessment",
+            "humanReview",
+            "other"
+          ]
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed",
+            "notRun"
+          ]
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "method": {
+          "$ref": "#/$defs/uri"
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "resultsStatus": {
+          "enum": [
+            "recorded",
+            "redacted",
+            "unavailable"
+          ]
+        },
+        "fieldResults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/phaseFieldResult"
+          }
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "error": {
+          "$ref": "#/$defs/processError"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "resultsStatus": {
+                "const": "recorded"
+              }
+            },
+            "required": [
+              "resultsStatus"
+            ]
+          },
+          "then": {
+            "required": [
+              "fieldResults"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resultsStatus": {
+                "enum": [
+                  "redacted",
+                  "unavailable"
+                ]
+              }
+            },
+            "required": [
+              "resultsStatus"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "fieldResults"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "processError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "code"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "vocabulary",
+            "model",
+            "local",
+            "other",
+            "unknown"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

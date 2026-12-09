@@ -204,23 +204,27 @@ def test_cli_across_runs_and_offline_report(tmp_path, monkeypatch, capsys):
         str(config),
         "--json",
     ]
-    assert main(args) == 0
+    assert main(args + ["--output", str(tmp_path / "first.json")]) == 0
     assert (
-        json.loads(capsys.readouterr().out)["fields"][0]["cache"]["source"] == "service"
+        json.loads(capsys.readouterr().out)["process"]["phases"][0]["fieldResults"][0][
+            "searches"
+        ][0]["resultSource"]
+        == "service"
     )
-    assert main(args) == 0
+    assert main(args + ["--output", str(tmp_path / "second.json")]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["fields"][0]["cache"]["source"] == "cache"
-    assert report["fields"][0]["retrieved_at"] == "2026-01-01T00:00:00Z"
+    search = report["process"]["phases"][0]["fieldResults"][0]["searches"][0]
+    assert search["resultSource"] == "cache"
+    assert search["retrievedAt"] == "2026-01-01T00:00:00Z"
     assert calls == ["temperature"]
     assert (
         "private payload value"
         not in (tmp_path / "cache" / "search-cache.json").read_text()
     )
     payload.write_text('{"missing": 42}')
-    assert main(args + ["--offline"]) == 1
+    assert main(args + ["--offline", "--output", str(tmp_path / "offline.json")]) == 1
     report = json.loads(capsys.readouterr().out)
-    assert report["partial"] and report["fields"][0]["status"] == "not_searched"
+    assert report["fields"][0]["search"]["status"] == "notSearched"
     assert calls == ["temperature"]
     assert (
         main(["semantics", "cache", "clear", "--cache-dir", str(tmp_path / "cache")])

@@ -11,6 +11,13 @@ dist/
 /examples/integrations/connections.yaml
 /generation.config.yaml
 /connections.yaml
+# Local Semantics test reports, caches, and connection settings.
+/output/semantics-weather-*/**/*.json
+/output/semantics-weather-*/cache/
+/output/semantics-weather-*/connections.yaml
+/output/semantics-weather-*/run.log
+/output/semantics-erilliset-*/**/*.json
+/output/semantics-erilliset-*/run.log
 /tests/fixtures/openmetadata_banking_poc/live-results.local.json
 /tests/fixtures/openmetadata_banking_poc/banking-results.local.json
 /tests/fixtures/openmetadata_banking_poc/comparison.local.json

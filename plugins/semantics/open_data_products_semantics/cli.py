@@ -5,7 +5,7 @@ import os
 import sys
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import yaml
 import jsonschema
@@ -17,6 +17,9 @@ from .core import (
     load_json,
     search_concepts,
     serialize_semantics,
+    _semantic_snippet,
+    _semantic_document,
+    _now,
 )
 from .cache import CredentialSnapshot, OfflineCacheMiss, VocabularyCache
 from open_data_products.integrations.config import (
@@ -81,8 +84,151 @@ def _serialize_odps(path, value):
     return yaml.safe_dump(value, sort_keys=False, allow_unicode=True)
 
 
+def _check_product_semantics(product):
+    """Check that a default payload profile can be added safely."""
+    semantics = product["product"].get("semantics", {})
+    if not isinstance(semantics, dict) or "$ref" in semantics:
+        raise ValueError(
+            "Existing semantics reference cannot be modified automatically"
+        )
+    payloads = semantics.get("payloads", {})
+    if not isinstance(payloads, dict) or "default" in payloads:
+        raise ValueError(
+            "Existing default payload semantics cannot be replaced automatically"
+        )
+
+
+def _assessed_artifact(report, report_path, decisions):
+    """Load the assessed document and apply only explicit review decisions."""
+    from .assessment import FORMAT_CHECKER
+
+    schema = json.loads(
+        (Path(__file__).parent / "data" / "assessment-report.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    jsonschema.Draft202012Validator(schema, format_checker=FORMAT_CHECKER).validate(
+        report
+    )
+    ref = urlsplit(report["artifact"]["reference"])
+    if ref.scheme or ref.netloc or ref.query or ref.fragment:
+        raise ValueError("Export requires a local JSON semantic artifact reference")
+    artifact_path = (Path(report_path).resolve().parent / unquote(ref.path)).resolve()
+    if artifact_path.suffix.lower() != ".json":
+        raise ValueError("Export from an assessment requires a JSON semantic artifact")
+    artifact = load_json(artifact_path)
+    schema = json.loads(
+        (Path(__file__).parent / "data" / "semantic-document.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    jsonschema.Draft202012Validator(schema).validate(artifact)
+    if decisions is None:
+        return artifact, artifact_path
+    schema = json.loads(
+        (Path(__file__).parent / "data" / "review-decisions.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    jsonschema.Draft202012Validator(schema).validate(decisions)
+    fields = {field["path"]: field for field in report["fields"]}
+    if len(fields) != len(report["fields"]):
+        raise ValueError("Duplicate assessment field path")
+    original = {item["structural_path"]: item for item in artifact["mappings"]}
+    if len(original) != len(artifact["mappings"]):
+        raise ValueError("Duplicate semantic mapping path")
+    mappings, seen = [], set()
+    for decision in decisions["decisions"]:
+        path, status = decision["structural_path"], decision["decision"]
+        if path not in fields or path in seen:
+            raise ValueError("Review decision has an unknown or duplicate path")
+        seen.add(path)
+        if status != "accept":
+            continue
+        matches = [
+            c
+            for c in fields[path].get("candidates", [])
+            if c["conceptUri"] == decision["uri"]
+        ]
+        if len(matches) != 1:
+            raise ValueError("Accepted URI must identify a reported candidate")
+        previous = original.get(path)
+        if previous is None and "*" in path.split("/"):
+            raise ValueError(
+                "Cannot recover an observed array pointer for this new decision"
+            )
+        candidate = matches[0]
+        if previous and previous["concept_uri"] == decision["uri"]:
+            mapping = dict(previous)
+            mapping["decision"] = "accepted"
+            mapping["llm_assessment"] = None
+        else:
+            evidence = {
+                key: candidate[key]
+                for key in ("label", "definition")
+                if candidate.get(key)
+            }
+            discoveries = []
+            for entry in candidate.get("discovery", []):
+                if (
+                    entry.get("query")
+                    and entry["queryOrigin"] in ("original", "llmSuggested")
+                    and entry["searchMethod"] in ("exactLabel", "broad")
+                ):
+                    discoveries.append(
+                        {
+                            "method": (
+                                "direct_"
+                                if entry["queryOrigin"] == "original"
+                                else "llm_suggested_"
+                            )
+                            + (
+                                "exact"
+                                if entry["searchMethod"] == "exactLabel"
+                                else "broad"
+                            ),
+                            "query": entry["query"],
+                        }
+                    )
+            evidence["match_type"] = (
+                "exact"
+                if any(d["method"] == "direct_exact" for d in discoveries)
+                else "other"
+            )
+            mapping = {
+                "structural_path": path,
+                "observed_pointer": (
+                    previous["observed_pointer"]
+                    if previous
+                    else path.replace("~2", "*")
+                ),
+                "concept_uri": decision["uri"],
+                "evidence": [evidence],
+                "match_assessment": None,
+                "llm_assessment": None,
+                "decision": "accepted",
+            }
+            if discoveries:
+                mapping["discovery"] = discoveries
+        mappings.append(mapping)
+    artifact["mappings"] = mappings
+    artifact["unresolved_paths"] = sorted(
+        set(fields) - {m["structural_path"] for m in mappings}
+    )
+    artifact["generated_at"] = _now()
+    return artifact, artifact_path
+
+
 def _write_odps(
-    report, decisions, args, output_path, input_paths, expected_product=None
+    report,
+    decisions,
+    args,
+    output_path,
+    input_paths,
+    expected_product=None,
+    assessment_reference=None,
+    document=None,
+    serialized_document=None,
 ):
     """Write an ODPS development output without changing its source."""
     snippet = Path(output_path).resolve()
@@ -103,9 +249,24 @@ def _write_odps(
     if artifact:
         ref = os.path.relpath(artifact, snippet.parent).replace(os.sep, "/")
         ref = "/".join(quote(part, safe="-._~") for part in ref.split("/"))
-    document, odps = export_semantics(
-        report, decisions, ref, inline=inline, format=args.format
-    )
+    if document is None:
+        document, odps = export_semantics(
+            report,
+            decisions,
+            ref,
+            inline=inline,
+            format=args.format,
+        )
+    else:
+        odps = _semantic_snippet(
+            document, ref, inline, args.format, serialized_document
+        )
+    if assessment_reference:
+        payloads = odps["product"]["semantics"]["payloads"]
+        payloads["default"] = {
+            "artifact": payloads["default"],
+            "report": {"$ref": assessment_reference},
+        }
     if args.product:
         product_path = Path(args.product).resolve()
         if product_path.parent != snippet.parent:
@@ -117,16 +278,9 @@ def _write_odps(
             raise ValueError(
                 "ODPS product changed during analysis; run the command again"
             )
+        _check_product_semantics(product)
         semantics = product["product"].setdefault("semantics", {})
-        if not isinstance(semantics, dict) or "$ref" in semantics:
-            raise ValueError(
-                "Existing semantics reference cannot be modified automatically"
-            )
         payloads = semantics.setdefault("payloads", {})
-        if not isinstance(payloads, dict) or "default" in payloads:
-            raise ValueError(
-                "Existing default payload semantics cannot be replaced automatically"
-            )
         payloads["default"] = odps["product"]["semantics"]["payloads"]["default"]
         _validate_product(product)
         odps = product
@@ -138,7 +292,11 @@ def _write_odps(
         try:
             with open(snippet, "x", encoding="utf-8") as snippet_file:
                 try:
-                    artifact_file.write(serialize_semantics(document, args.format))
+                    artifact_file.write(
+                        serialized_document
+                        if serialized_document is not None
+                        else serialize_semantics(document, args.format)
+                    )
                     snippet_file.write(_serialize_odps(snippet, odps))
                 except Exception:
                     snippet.unlink(missing_ok=True)
@@ -234,37 +392,70 @@ def run(args):
                         )
                     if output_file.exists():
                         raise ValueError("ODPS output already exists")
-                    semantics = source_product["product"].get("semantics", {})
-                    if not isinstance(semantics, dict) or "$ref" in semantics:
-                        raise ValueError(
-                            "Existing semantics reference cannot be modified automatically"
-                        )
-                    payloads = semantics.get("payloads", {})
-                    if not isinstance(payloads, dict) or "default" in payloads:
-                        raise ValueError(
-                            "Existing default payload semantics cannot be replaced automatically"
-                        )
+                    _check_product_semantics(source_product)
                 if args.artifact and not args.product:
                     raise ValueError("--artifact requires --product and --odps-output")
                 if args.output and Path(args.output).exists():
                     raise ValueError("Report output already exists")
-                if args.product and args.placement == "external" and not args.artifact:
-                    raise ValueError("--artifact is required with --placement external")
+                assessment_path = args.output
+                if assessment_path:
+                    assessment_file = Path(assessment_path).resolve()
+                    other_paths = [
+                        args.input,
+                        args.product,
+                        args.odps_output,
+                        args.artifact,
+                    ]
+                    if assessment_file in {Path(p).resolve() for p in other_paths if p}:
+                        raise ValueError(
+                            "Report path must be distinct from input and output paths"
+                        )
                 if args.artifact and args.placement == "inline":
                     raise ValueError(
                         "--artifact is only used with --placement external"
                     )
                 if args.artifact and Path(args.artifact).exists():
                     raise ValueError("Semantic artifact output already exists")
+                extensions = {
+                    "application/json": "json",
+                    "application/yaml": "yaml",
+                    "text/turtle": "ttl",
+                    "application/rdf+xml": "rdf",
+                    "application/ld+json": "jsonld",
+                    "application/n-triples": "nt",
+                    "application/trig": "trig",
+                    "application/n-quads": "nq",
+                }
+                profile_file = (
+                    Path(args.artifact).resolve()
+                    if args.artifact
+                    else assessment_file.with_name(
+                        assessment_file.stem + ".semantics." + extensions[args.format]
+                    )
+                )
+                protected = {
+                    Path(p).resolve()
+                    for p in (args.input, args.product, args.odps_output, args.output)
+                    if p
+                }
+                if profile_file in protected:
+                    raise ValueError(
+                        "Semantic profile path must be distinct from inputs and other outputs"
+                    )
+                if profile_file.exists():
+                    raise ValueError("Semantic profile output already exists")
+                if args.product and args.placement == "external" and not args.artifact:
+                    args.artifact = str(profile_file)
                 context = args.context or (
                     _product_context(source_product)
                     if args.llm and source_product
                     else None
                 )
-                if args.llm and (not profile.sparql_url or not context):
+                if args.llm and not profile.sparql_url:
                     raise ValueError(
-                        "--llm requires sparql_url in the semantics connection and --context or product details"
+                        "--llm requires sparql_url in the semantics connection"
                     )
+                model_used = []
                 if profile.sparql_url:
                     from .sparql import search_exact
 
@@ -278,31 +469,38 @@ def run(args):
                         token_required=True,
                     )
                     review = None
+                    suggest = None
                     if args.llm:
+                        llm_client = []
+
+                        def configured_model():
+                            if not llm_client:
+                                from open_data_products.generation import (
+                                    create_generation_client,
+                                    resolve_generation_settings,
+                                )
+
+                                if not Path(args.llm_config).is_file():
+                                    raise ValueError("LLM configuration not found")
+                                settings = resolve_generation_settings(
+                                    config_path=args.llm_config
+                                )
+                                client = create_generation_client(settings)
+                                model_used[:] = [settings.model]
+                                llm_client.append((client, settings.model))
+                            return llm_client[0]
 
                         def review(fields, context):
-                            from open_data_products.generation import (
-                                create_generation_client,
-                                resolve_generation_settings,
-                            )
-                            from open_data_products._guided_handoff import (
-                                _default_env_file,
-                                _load_env_file,
-                            )
                             from .llm import assess_fields
 
-                            if not Path(args.llm_config).is_file():
-                                raise ValueError("LLM configuration not found")
-                            _load_env_file(_default_env_file(None))
-                            settings = resolve_generation_settings(
-                                config_path=args.llm_config
-                            )
-                            return assess_fields(
-                                fields,
-                                context,
-                                create_generation_client(settings),
-                                settings.model,
-                            )
+                            client, model = configured_model()
+                            return assess_fields(fields, context, client, model)
+
+                        def suggest(fields, context):
+                            from .llm import suggest_search_terms
+
+                            client, model = configured_model()
+                            return suggest_search_terms(fields, context, client, model)
 
                     def exact(term):
                         search_profile = CredentialSnapshot(sparql_profile)
@@ -327,25 +525,86 @@ def run(args):
                         broad,
                         review,
                         context,
+                        suggest=suggest,
+                        record_trace=True,
+                        search_time_limit=getattr(args, "search_time_limit", 60),
                     )
                     result["exact_service"] = sparql_profile.base_url
                     result["exact_language"] = args.language
                 else:
                     result = analyze_payload(
-                        load_json(args.input), endpoint, search=broad
+                        load_json(args.input),
+                        endpoint,
+                        search=broad,
+                        record_trace=True,
+                        search_time_limit=getattr(args, "search_time_limit", 60),
                     )
-                _, draft = export_semantics(result, inline=True, format=args.format)
-                result["odps_semantics"] = draft["product"]["semantics"]
-                if args.product:
-                    updated = _write_odps(
-                        result,
-                        None,
-                        args,
-                        args.odps_output,
-                        [args.input, args.product, args.output],
-                        expected_product=source_product,
+                document = _semantic_document(result, generated_at=result["timestamp"])
+                from .assessment import build_assessment
+
+                def relative(target, base):
+                    relative_path = os.path.relpath(
+                        Path(target).resolve(), base
+                    ).replace(os.sep, "/")
+                    return "/".join(
+                        quote(part, safe="-._~") for part in relative_path.split("/")
                     )
-                    result["odps_semantics"] = updated["product"]["semantics"]
+
+                assessment = build_assessment(
+                    result,
+                    relative(profile_file, assessment_file.parent),
+                    context_source=(
+                        "userProvided" if args.context else "productMetadata"
+                    ),
+                    model=model_used[0] if model_used else None,
+                    artifact=document,
+                )
+                report_text = (
+                    json.dumps(assessment, indent=2, ensure_ascii=False) + "\n"
+                )
+                profile_text = serialize_semantics(document, args.format)
+                product_created = False
+                profile_created = False
+                with open(assessment_file, "x", encoding="utf-8") as report_handle:
+                    try:
+                        if not (args.product and args.placement == "external"):
+                            with open(
+                                profile_file, "x", encoding="utf-8"
+                            ) as profile_handle:
+                                profile_created = True
+                                profile_handle.write(profile_text)
+                        if args.product:
+                            assessment_reference = relative(
+                                assessment_file, Path(args.odps_output).resolve().parent
+                            )
+                            _write_odps(
+                                result,
+                                None,
+                                args,
+                                args.odps_output,
+                                [args.input, args.product, args.output],
+                                expected_product=source_product,
+                                assessment_reference=assessment_reference,
+                                document=document,
+                                serialized_document=profile_text,
+                            )
+                            product_created = True
+                            if args.placement == "external":
+                                profile_created = True
+                        report_handle.write(report_text)
+                    except Exception:
+                        if profile_created:
+                            profile_file.unlink(missing_ok=True)
+                        if product_created:
+                            Path(args.odps_output).unlink(missing_ok=True)
+                        assessment_file.unlink(missing_ok=True)
+                        raise
+                if cache.warnings:
+                    for warning in cache.warnings:
+                        print("semantics: " + warning, file=sys.stderr)
+                if args.json:
+                    print(report_text, end="")
+                return 1 if result.get("partial") else 0
             if cache.warnings:
                 result["cache_warnings"] = cache.warnings
             output = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
@@ -356,12 +615,19 @@ def run(args):
             return 1 if result.get("partial") else 0
         report = load_json(args.report)
         decisions = load_json(args.decisions) if args.decisions else None
+        document = None
+        source_artifact = None
+        if report.get("reportType") == "odps-semantic-assessment-report":
+            document, source_artifact = _assessed_artifact(
+                report, args.report, decisions
+            )
         _write_odps(
             report,
             decisions,
             args,
             args.snippet,
-            [args.report, args.decisions, args.product],
+            [args.report, args.decisions, args.product, source_artifact],
+            document=document,
         )
         return 0
     except jsonschema.ValidationError:
