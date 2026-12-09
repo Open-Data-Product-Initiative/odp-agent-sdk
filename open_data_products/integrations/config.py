@@ -383,7 +383,9 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             {"timeout_seconds", "verify_tls", "allow_insecure_http", "ca_bundle"},
             "HTTP settings",
         )
-        timeout = http.get("timeout_seconds", 30)
+        timeout = http.get(
+            "timeout_seconds", 60 if raw["platform"] == "semantics" else 30
+        )
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))

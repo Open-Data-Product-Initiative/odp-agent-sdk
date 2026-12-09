@@ -644,12 +644,17 @@ def test_cli_llm_is_opt_in_and_uses_configured_provider(tmp_path, monkeypatch, c
         "payload.json",
         "--json",
     ]
-    assert main(args) == 0
+    assert main(args + ["--output", "first.json"]) == 0
     assert not prompts
     capsys.readouterr()
-    assert main(args + ["--llm", "--context", "weather station"]) == 0
+    assert (
+        main(
+            args + ["--output", "second.json", "--llm", "--context", "weather station"]
+        )
+        == 0
+    )
     report = json.loads(capsys.readouterr().out)
-    assert report["fields"][0]["llm_assessment"]["candidate_uri"] == "urn:2"
+    assert report["fields"][0]["mapping"]["conceptUri"] == "urn:2"
     assert "private-value" not in prompts[0]
     assert "weather station" in prompts[0]
 
@@ -802,6 +807,8 @@ def test_analyze_updates_odps_product_in_one_command(tmp_path, monkeypatch, caps
                 "product.yaml",
                 "--odps-output",
                 "enriched.yaml",
+                "--output",
+                "report.json",
                 "--json",
             ]
         )
@@ -810,9 +817,14 @@ def test_analyze_updates_odps_product_in_one_command(tmp_path, monkeypatch, caps
     result = json.loads(capsys.readouterr().out)
     odps = yaml.safe_load(Path("enriched.yaml").read_text())
     assert odps["product"]["details"]["en"]["name"] == "Grain"
-    content = json.loads(odps["product"]["semantics"]["payloads"]["default"]["spec"])
+    content = json.loads(
+        odps["product"]["semantics"]["payloads"]["default"]["artifact"]["spec"]
+    )
     assert content["mappings"][0]["concept_uri"] == "urn:wheat"
-    assert result["odps_semantics"] == odps["product"]["semantics"]
+    assert result["artifact"]["reference"] == "report.semantics.json"
+    assert odps["product"]["semantics"]["payloads"]["default"]["report"] == {
+        "$ref": "report.json"
+    }
     assert (
         "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
     )
@@ -887,6 +899,8 @@ def test_llm_can_use_product_context_without_payload_values(
                 "product.yaml",
                 "--odps-output",
                 "result.json",
+                "--output",
+                "report.json",
                 "--llm",
                 "--json",
             ]
@@ -896,7 +910,14 @@ def test_llm_can_use_product_context_without_payload_values(
     report = json.loads(capsys.readouterr().out)
     assert "Weather station" in prompts[0] and "PRIVATE-PAYLOAD" not in prompts[0]
     saved = json.loads(Path("result.json").read_text())
-    assert saved["product"]["semantics"] == report["odps_semantics"]
+    assert saved["product"]["semantics"]["payloads"]["default"]["report"] == {
+        "$ref": "report.json"
+    }
+    assert report["process"]["context"]["sources"] == [
+        "payloadStructure",
+        "productMetadata",
+        "vocabulary",
+    ]
 
 
 def test_input_option_is_not_supported():
@@ -941,6 +962,8 @@ def test_analyze_writes_external_semantics_reference(tmp_path, monkeypatch, caps
                 "external",
                 "--artifact",
                 "semantics.json",
+                "--output",
+                "report.json",
                 "--json",
             ]
         )
@@ -948,15 +971,16 @@ def test_analyze_writes_external_semantics_reference(tmp_path, monkeypatch, caps
     )
     result = yaml.safe_load(Path("updated.yaml").read_text())
     assert result["product"]["semantics"]["payloads"]["default"] == {
-        "$ref": "semantics.json"
+        "artifact": {"$ref": "semantics.json"},
+        "report": {"$ref": "report.json"},
     }
     assert (
         json.loads(Path("semantics.json").read_text())["mappings"][0]["concept_uri"]
         == "urn:wheat"
     )
-    assert json.loads(capsys.readouterr().out)["odps_semantics"]["payloads"][
-        "default"
-    ] == {"$ref": "semantics.json"}
+    assert (
+        json.loads(capsys.readouterr().out)["artifact"]["reference"] == "semantics.json"
+    )
 
 
 def test_export_inline_yaml_uses_odps_media_type():
@@ -1099,6 +1123,8 @@ def test_analyze_external_turtle_uses_separate_format_and_placement(
                 "text/turtle",
                 "--artifact",
                 "semantics.ttl",
+                "--output",
+                "report.json",
                 "--json",
             ]
         )
@@ -1106,7 +1132,8 @@ def test_analyze_external_turtle_uses_separate_format_and_placement(
     )
     output = yaml.safe_load(Path("updated.yaml").read_text())
     assert output["product"]["semantics"]["payloads"]["default"] == {
-        "$ref": "semantics.ttl"
+        "artifact": {"$ref": "semantics.ttl"},
+        "report": {"$ref": "report.json"},
     }
     graph = rdflib.Graph().parse("semantics.ttl", format="turtle")
     assert (
@@ -1114,9 +1141,9 @@ def test_analyze_external_turtle_uses_separate_format_and_placement(
         rdflib.URIRef("urn:odp-sdk:semantics:v1:concept"),
         rdflib.URIRef("urn:wheat"),
     ) in graph
-    assert json.loads(capsys.readouterr().out)["odps_semantics"]["payloads"][
-        "default"
-    ] == {"$ref": "semantics.ttl"}
+    assert (
+        json.loads(capsys.readouterr().out)["artifact"]["reference"] == "semantics.ttl"
+    )
 
 
 def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch):
@@ -1183,9 +1210,25 @@ def test_one_profile_keeps_endpoint_credentials_separate(tmp_path, monkeypatch, 
             )
 
     monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
-    assert main(["semantics", "analyze", "--payload", "payload.json", "--json"]) == 0
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "payload.json",
+                "--output",
+                "report.json",
+                "--json",
+            ]
+        )
+        == 0
+    )
     assert "Authorization" not in requests[0]
-    assert json.loads(capsys.readouterr().out)["fields"][0]["search_stage"] == "exact"
+    assert (
+        json.loads(capsys.readouterr().out)["process"]["phases"][0]["kind"]
+        == "exactSearch"
+    )
 
 
 def test_one_profile_supports_separate_sparql_token_reference(tmp_path):
@@ -1220,3 +1263,219 @@ def test_optional_api_token_is_used_when_present(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_OPTIONAL_SEMANTICS_TOKEN", "test-token")
     core.search_concepts("wheat", profile.base_url, profile=profile)
     assert observed[-1]["Authorization"] == "Bearer test-token"
+
+
+@pytest.mark.parametrize("configured,expected", [(None, 60), (17, 17), (90, 60)])
+def test_semantics_search_timeout_is_one_minute_or_configured_lower(
+    tmp_path, monkeypatch, configured, expected
+):
+    from open_data_products_semantics.sparql import search_exact
+
+    raw = {
+        "version": 1,
+        "connections": {
+            "semantics": {
+                "platform": "semantics",
+                "base_url": "https://example.test",
+            }
+        },
+    }
+    if configured is not None:
+        raw["connections"]["semantics"]["http"] = {"timeout_seconds": configured}
+    path = tmp_path / "connections.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    profile = load_integration_config(path).select("semantics")
+    observed = []
+
+    class Opener:
+        def open(self, request, timeout):
+            observed.append(timeout)
+            if "query=" in request.full_url:
+                return Response({"results": {"bindings": []}})
+            return Response([])
+
+    monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
+    core.search_concepts("wind", profile.base_url, profile=profile)
+    search_exact("wind", profile)
+    assert observed == [expected, expected]
+
+
+def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
+    elapsed = [0]
+    monkeypatch.setattr(core.time, "monotonic", lambda: elapsed[0])
+    terms = []
+
+    def search(term, endpoint):
+        terms.append(term)
+        elapsed[0] += 31
+        return {"candidates": []}
+
+    report = core.analyze_payload({"a": 1, "b": 2}, "https://example.test", search)
+    assert terms == ["a", "b"]
+    assert report["summary"]["not_searched"] == 0
+
+
+@pytest.mark.parametrize(
+    "bad_items",
+    [
+        [
+            {
+                "field_id": "F2",
+                "candidate_id": None,
+                "confidence": 95,
+                "reason": "None found",
+            }
+        ],
+        [
+            {
+                "field_id": "F2",
+                "candidate_id": "C99",
+                "confidence": 90,
+                "reason": "Unknown",
+            }
+        ],
+        [
+            {"field_id": "F2", "candidate_id": "C1", "confidence": 90, "reason": "One"},
+            {
+                "field_id": "F2",
+                "candidate_id": "C1",
+                "confidence": 90,
+                "reason": "Duplicate",
+            },
+        ],
+        [],
+        [
+            {
+                "field_id": "F2",
+                "candidate_id": ["C1"],
+                "confidence": 90,
+                "reason": "Invalid",
+            }
+        ],
+    ],
+)
+def test_llm_invalid_field_does_not_discard_other_fields(bad_items):
+    from open_data_products_semantics.llm import assess_fields
+
+    fields = [
+        {
+            "structural_path": "/" + name,
+            "query": name,
+            "types": ["number"],
+            "candidates": [{"uri": "urn:" + name, "evidence": [{"label": name}]}],
+        }
+        for name in ("first", "bad", "last")
+    ]
+    response = {
+        "assessments": [
+            {
+                "field_id": "F1",
+                "candidate_id": "C1",
+                "confidence": 80,
+                "reason": "First",
+            },
+            *bad_items,
+            {
+                "field_id": "F3",
+                "candidate_id": "C1",
+                "confidence": 90,
+                "reason": "Last",
+            },
+        ]
+    }
+    result = assess_fields(
+        fields, "weather", lambda prompt, model: json.dumps(response), "model"
+    )
+    assert result["/first"]["status"] == "suggested"
+    assert result["/first"]["candidate_uri"] == "urn:first"
+    assert result["/bad"]["status"] == "failed"
+    assert result["/last"]["status"] == "suggested"
+    assert result["/last"]["candidate_uri"] == "urn:last"
+
+
+def test_llm_one_invalid_field_marks_partial_and_keeps_valid_suggestions():
+    from open_data_products_semantics.core import analyze_two_stage
+    from open_data_products_semantics.llm import assess_fields
+
+    response = {
+        "assessments": [
+            {
+                "field_id": "F1",
+                "candidate_id": "C1",
+                "confidence": 80,
+                "reason": "First",
+            },
+            {
+                "field_id": "F2",
+                "candidate_id": None,
+                "confidence": 95,
+                "reason": "Invalid",
+            },
+            {
+                "field_id": "F3",
+                "candidate_id": "C1",
+                "confidence": 90,
+                "reason": "Last",
+            },
+        ]
+    }
+
+    def broad(term, endpoint):
+        return {"candidates": [{"uri": "urn:" + term, "evidence": [{"label": term}]}]}
+
+    def review(fields, context):
+        return assess_fields(
+            fields, context, lambda prompt, model: json.dumps(response), "model"
+        )
+
+    report = analyze_two_stage(
+        {"first": 1, "bad": 2, "last": 3},
+        "https://example.test",
+        lambda term: {"candidates": []},
+        broad,
+        review,
+        "weather",
+    )
+    fields = {f["query"]: f for f in report["fields"]}
+    assert report["partial"] and "LLM assessment failed" in report["limitations"]
+    assert fields["bad"]["llm_assessment"]["status"] == "failed"
+    assert fields["first"]["llm_assessment"]["candidate_uri"] == "urn:first"
+    assert fields["last"]["llm_assessment"]["candidate_uri"] == "urn:last"
+
+
+def test_analyze_and_export_accept_odps_semantic_formats():
+    import argparse
+    from open_data_products._semantics_cli import add_semantics_parser
+
+    schema_path = Path(core.__file__).parent / "data" / "odps-4.3-development.json"
+    formats = json.loads(schema_path.read_text())["$defs"]["SemanticDocument"][
+        "properties"
+    ]["format"]["enum"]
+    parser = argparse.ArgumentParser()
+    add_semantics_parser(parser.add_subparsers(dest="command", required=True))
+    for media_type in formats:
+        analyze = parser.parse_args(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "p.json",
+                "--output",
+                "r.json",
+                "--format",
+                media_type,
+            ]
+        )
+        export = parser.parse_args(
+            [
+                "semantics",
+                "export",
+                "--report",
+                "r.json",
+                "--snippet",
+                "s.json",
+                "--format",
+                media_type,
+            ]
+        )
+        assert analyze.format == export.format == media_type
