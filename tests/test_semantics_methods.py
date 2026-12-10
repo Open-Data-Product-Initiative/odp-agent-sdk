@@ -1,6 +1,8 @@
 """Confidence methods use original field names and remain lexical scores."""
 
 import pytest
+import sys
+from types import SimpleNamespace
 
 from open_data_products_semantics import core
 from open_data_products_semantics.assessment import build_assessment
@@ -13,10 +15,6 @@ from open_data_products.cli import main
         ("exact", "Wind Speed", "wind speed", 100),
         ("exact", "wind", "wind speed", 0),
         ("normalized-levenshtein", "kitten", "sitting", 57),
-        ("jaro-winkler", "MARTHA", "MARHTA", 96),
-        ("jaro-winkler", "DWAYNE", "DUANE", 84),
-        ("jaccard", "soil temperature", "air temperature", 33),
-        ("jaccard", "temperature soil", "soil temperature", 100),
     ],
 )
 def test_known_similarity_examples(method, term, label, expected):
@@ -28,7 +26,13 @@ def test_known_similarity_examples(method, term, label, expected):
 @pytest.mark.parametrize(
     "method", ["exact", "normalized-levenshtein", "jaro-winkler", "jaccard"]
 )
-def test_profile_report_and_llm_search_use_original_field_name(method):
+def test_profile_report_and_llm_search_use_original_field_name(method, monkeypatch):
+    fake = SimpleNamespace(
+        get_scorer=lambda name: lambda left, right: 100 if left == right else 25,
+        clear_authorization=lambda: None,
+    )
+    monkeypatch.setitem(sys.modules, "professional_semantics", fake)
+
     def exact(term):
         label = {
             "wind speed": "wind speed",
@@ -101,3 +105,24 @@ def test_cli_accepts_four_methods():
         "jaro-winkler",
         "jaccard",
     }
+
+
+@pytest.mark.parametrize("method", ["jaro-winkler", "jaccard"])
+def test_missing_professional_extension_fails_before_network(
+    method, monkeypatch, capsys
+):
+    monkeypatch.setitem(sys.modules, "professional_semantics", None)
+    assert main(["semantics", "search", "--term", "wind", "--method", method]) == 1
+    assert "requires the professional-semantics extension" in capsys.readouterr().err
+
+
+def test_denied_professional_method_fails_before_network(monkeypatch, capsys):
+    from open_data_products import IntegrationError
+
+    def denied(method):
+        raise IntegrationError("denied")
+
+    fake = SimpleNamespace(get_scorer=denied, clear_authorization=lambda: None)
+    monkeypatch.setitem(sys.modules, "professional_semantics", fake)
+    assert main(["semantics", "search", "--term", "wind", "--method", "jaccard"]) == 1
+    assert "denied" in capsys.readouterr().err

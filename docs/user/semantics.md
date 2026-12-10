@@ -200,7 +200,8 @@ searches produce a partial report and nonzero exit code; do not read a failed
 search as evidence that a concept does not exist.
 
 Choose `--method` for search or analysis: `exact`, `normalized-levenshtein`
-(the default), `jaro-winkler`, or `jaccard`. The first compares normalized
+(the default), `jaro-winkler`, or `jaccard`. The latter two require the
+separately installed, activated [professional Semantics extension](https://github.com/Maysano/professional-semantics). The first compares normalized
 labels for equality, the next two measure character similarity, and Jaccard
 measures overlap between distinct whitespace-separated tokens. All produce
 integer scores from 0 to 100 using the definitions in the

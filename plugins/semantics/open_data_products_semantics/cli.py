@@ -21,6 +21,7 @@ from .core import (
     _semantic_snippet,
     _semantic_document,
     _now,
+    _professional_scorer,
 )
 from .cache import CredentialSnapshot, OfflineCacheMiss, VocabularyCache
 from open_data_products.integrations.config import (
@@ -318,6 +319,8 @@ def run(args):
             print("Vocabulary cache cleared")
             return 0
         if args.semantics_action in ("search", "analyze"):
+            if args.match_method in ("jaro-winkler", "jaccard"):
+                _professional_scorer(args.match_method, fresh=True)
             from open_data_products._guided_handoff import (
                 _default_env_file,
                 _load_env_file,

@@ -11,7 +11,13 @@ import certifi
 
 from ._retry import retry_once
 
-from .core import MAX_CANDIDATES, MAX_RESPONSE, _NoRedirect, _match_assessment
+from .core import (
+    MAX_CANDIDATES,
+    MAX_RESPONSE,
+    _NoRedirect,
+    _match_assessment,
+    _professional_scorer,
+)
 
 
 def _validate(term, language):
@@ -158,6 +164,8 @@ def _search_exact_batch_once(
 
 def search_exact(term, profile, language="en", match_method="normalized-levenshtein"):
     """Query an exact label with one retry for service errors."""
+    if match_method in ("jaro-winkler", "jaccard"):
+        _professional_scorer(match_method)
     return retry_once(
         lambda: _search_exact_once(term, profile, language, match_method),
         getattr(profile, "retry_delay_seconds", 1),
@@ -169,6 +177,8 @@ def search_exact_batch(
     terms, profile, language="en", match_method="normalized-levenshtein"
 ):
     """Query exact labels together with one retry for service errors."""
+    if match_method in ("jaro-winkler", "jaccard"):
+        _professional_scorer(match_method)
     return retry_once(
         lambda: _search_exact_batch_once(terms, profile, language, match_method),
         getattr(profile, "retry_delay_seconds", 1),

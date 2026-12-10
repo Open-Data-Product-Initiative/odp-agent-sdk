@@ -114,7 +114,7 @@ def add_semantics_parser(subparsers):
             dest="match_method",
             choices=_METHODS,
             default="normalized-levenshtein",
-            help="Label matching method; not semantic confidence",
+            help="Label matching method; jaro-winkler and jaccard require professional-semantics",
         )
         action.add_argument(
             "--config",

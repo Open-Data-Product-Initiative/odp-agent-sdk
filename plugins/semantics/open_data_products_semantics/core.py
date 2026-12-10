@@ -83,42 +83,21 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 CONFIDENCE_METHODS = ("exact", "normalized-levenshtein", "jaro-winkler", "jaccard")
 
 
-def _jaro_winkler(left, right):
-    if left == right:
-        return 100
-    if not left or not right:
-        return 0
-    window = max(0, max(len(left), len(right)) // 2 - 1)
-    left_matches = [False] * len(left)
-    right_matches = [False] * len(right)
-    for i, char in enumerate(left):
-        for j in range(max(0, i - window), min(i + window + 1, len(right))):
-            if not right_matches[j] and char == right[j]:
-                left_matches[i] = True
-                right_matches[j] = True
-                break
-    matched = sum(left_matches)
-    if not matched:
-        return 0
-    left_chars = [c for c, matched_flag in zip(left, left_matches) if matched_flag]
-    right_chars = [c for c, matched_flag in zip(right, right_matches) if matched_flag]
-    transpositions = sum(a != b for a, b in zip(left_chars, right_chars)) / 2
-    jaro = (
-        matched / len(left)
-        + matched / len(right)
-        + (matched - transpositions) / matched
-    ) / 3
-    prefix = 0
-    for a, b in zip(left[:4], right[:4]):
-        if a != b:
-            break
-        prefix += 1
-    return round(100 * (jaro + prefix * 0.1 * (1 - jaro) if jaro > 0.7 else jaro))
-
-
-def _jaccard(left, right):
-    a, b = set(left.split()), set(right.split())
-    return round(100 * len(a & b) / len(a | b)) if a or b else 100
+def _professional_scorer(method, fresh=False):
+    """Load and authorize the separately installed professional method."""
+    try:
+        import professional_semantics
+    except ImportError as exc:
+        if exc.name == "professional_semantics":
+            raise ValueError(
+                "Method %s requires the professional-semantics extension" % method
+            ) from None
+        raise ValueError(
+            "Cannot load professional-semantics; check its installation and dependencies"
+        ) from None
+    if fresh:
+        professional_semantics.clear_authorization()
+    return professional_semantics.get_scorer(method)
 
 
 def _match_assessment(term, evidence, method="normalized-levenshtein"):
@@ -156,10 +135,9 @@ def _match_assessment(term, evidence, method="normalized-levenshtein"):
         score = max((100 if query == label else 0 for label in labels), default=None)
     elif method == "normalized-levenshtein":
         score = max((similarity(label) for label in labels), default=None)
-    elif method == "jaro-winkler":
-        score = max((_jaro_winkler(query, label) for label in labels), default=None)
-    elif method == "jaccard":
-        score = max((_jaccard(query, label) for label in labels), default=None)
+    elif method in ("jaro-winkler", "jaccard"):
+        scorer = _professional_scorer(method)
+        score = max((scorer(query, label) for label in labels), default=None)
     else:
         raise ValueError("Unsupported label matching method")
     method_id = {
@@ -191,6 +169,8 @@ def _search_concepts_once(
         raise ValueError("Candidate limit must be between 1 and 50")
     if match_method not in CONFIDENCE_METHODS:
         raise ValueError("Unsupported label matching method")
+    if match_method in ("jaro-winkler", "jaccard"):
+        _professional_scorer(match_method)
     parsed = urllib.parse.urlsplit(endpoint)
     if (
         parsed.scheme not in ("https", "http")
@@ -378,6 +358,8 @@ def analyze_payload(
     """Analyze observed JSON fields without transmitting example values or paths."""
     if match_method not in CONFIDENCE_METHODS:
         raise ValueError("Unsupported label matching method")
+    if match_method in ("jaro-winkler", "jaccard"):
+        _professional_scorer(match_method)
     if not isinstance(payload, (dict, list)):
         raise ValueError("Payload root must be an object or array")
     if search_time_limit is not None and (
@@ -518,7 +500,7 @@ def analyze_payload(
         "report_version": "1.0",
         "operation": "analyze",
         "confidence_method": match_method,
-        "plugin_version": "0.1.0",
+        "plugin_version": "0.1.1.dev0",
         "timestamp": _now(),
         "scope": "observed_sample_only",
         "service": endpoint.rstrip("/"),
