@@ -81,6 +81,8 @@ class ConnectionProfile:
     sparql_keychain_service: Optional[str] = None
     sparql_keychain_account: Optional[str] = None
     token_required: bool = True
+    search_time_limit_seconds: Optional[int] = None
+    retry_delay_seconds: float = 1
 
     def token(self) -> str:
         """Resolve the bearer token only when making a request."""
@@ -324,6 +326,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 "http",
                 "sparql_url",
                 "sparql_auth",
+                "search_time_limit_seconds",
             },
             "connection",
         )
@@ -333,6 +336,15 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             "sparql_url" in raw or "sparql_auth" in raw
         ):
             raise ConfigurationError("SPARQL settings require a semantics connection")
+        if raw.get("platform") != "semantics" and "search_time_limit_seconds" in raw:
+            raise ConfigurationError(
+                "Search time limit requires a semantics connection"
+            )
+        search_time_limit = raw.get("search_time_limit_seconds")
+        if search_time_limit is not None and (
+            type(search_time_limit) is not int or search_time_limit <= 0
+        ):
+            raise ConfigurationError("Search time limit must be a positive integer")
         anonymous = raw.get("platform") == "semantics" and raw.get("auth") is None
         auth = _object(
             raw.get("auth") if not anonymous else {"type": "none"},
@@ -380,7 +392,13 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             )
         http = _object(
             raw.get("http", {}),
-            {"timeout_seconds", "verify_tls", "allow_insecure_http", "ca_bundle"},
+            {
+                "timeout_seconds",
+                "verify_tls",
+                "allow_insecure_http",
+                "ca_bundle",
+                "retry_delay_seconds",
+            },
             "HTTP settings",
         )
         timeout = http.get(
@@ -394,6 +412,15 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             raise ConfigurationError(
                 "HTTP timeout must be greater than 0 and at most 300 seconds"
             )
+        if raw["platform"] != "semantics" and "retry_delay_seconds" in http:
+            raise ConfigurationError("Retry delay requires a semantics connection")
+        retry_delay = http.get("retry_delay_seconds", 1)
+        if (
+            isinstance(retry_delay, bool)
+            or not isinstance(retry_delay, (int, float))
+            or not 0 <= retry_delay <= 300
+        ):
+            raise ConfigurationError("Retry delay must be between 0 and 300 seconds")
         verify = _boolean(http.get("verify_tls", True), "verify_tls")
         insecure = _boolean(
             http.get("allow_insecure_http", False), "allow_insecure_http"
@@ -517,6 +544,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             sparql_keychain_service=sparql_service,
             sparql_keychain_account=sparql_account,
             token_required=token_required,
+            search_time_limit_seconds=search_time_limit,
+            retry_delay_seconds=float(retry_delay),
         )
     if not profiles:
         raise ConfigurationError("No platform connections configured")

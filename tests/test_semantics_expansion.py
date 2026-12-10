@@ -341,7 +341,7 @@ def test_rejected_candidates_trigger_expansion_and_keep_both_discovery_paths():
     ]
     artifact, _ = core.export_semantics(report, inline=True)
     assert artifact["mappings"][0]["discovery"] == [
-        {"method": "llm_suggested_exact", "query": "air pressure"}
+        {"method": "llm_suggested_exact"}
     ]
 
 
@@ -575,7 +575,14 @@ def test_each_discovery_preserves_matching_query_score():
     assert entries[0]["match_assessment"]["label_similarity"] < 100
     assert entries[1]["match_assessment"]["label_similarity"] == 100
     artifact, _ = core.export_semantics(report, inline=True)
-    assert artifact["mappings"][0]["discovery"] == entries
+    assert artifact["mappings"][0]["discovery"] == [
+        {"method": entry["method"]} for entry in entries
+    ]
+    from open_data_products_semantics.assessment import build_assessment
+    detailed = build_assessment(report, "semantics.json", artifact)
+    discoveries = detailed["fields"][0]["candidates"][0]["discovery"]
+    assert discoveries[0]["labelSimilarity"] < 100
+    assert discoveries[1]["labelSimilarity"] == 100
 
 
 def test_single_stage_records_direct_broad_discovery():

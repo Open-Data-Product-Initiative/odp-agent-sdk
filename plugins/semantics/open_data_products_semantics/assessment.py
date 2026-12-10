@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 import jsonschema
 
+from .core import _match_assessment
+
 PROFILE_SCHEMA = "https://opendataproducts.org/semantics/schema/assessment-report.json"
 METHOD = "urn:odp-sdk:semantics:field-coverage-v1-draft"
 PATH_NOTATION = (
@@ -304,7 +306,11 @@ def build_assessment(
         mapping = mappings.get(path)
         llm = f.get("llm_assessment") or {}
         if mapping:
-            decision = {"status": "proposed", "conceptUri": mapping["concept_uri"]}
+            decision = {
+                "status": "proposed",
+                "conceptUri": mapping["concept_uri"],
+                "confidence": mapping["confidence"],
+            }
         elif (
             state in ("partial", "failed", "notSearched")
             or llm.get("status") == "failed"
@@ -316,8 +322,14 @@ def build_assessment(
             decision = {"status": "unresolved"}
         candidates = []
         for c in f["candidates"]:
-            item = {"conceptUri": c["uri"]}
             evidence = c.get("evidence") or []
+            item = {
+                "conceptUri": c["uri"],
+                "evidence": evidence,
+                "confidence": _match_assessment(
+                    query, evidence, artifact["confidenceMethod"]
+                )["label_similarity"],
+            }
             if evidence:
                 for key in ("label", "definition"):
                     if evidence[0].get(key):
@@ -342,6 +354,9 @@ def build_assessment(
                 )
                 if source:
                     entry["source"] = source
+                similarity = (d.get("match_assessment") or {}).get("label_similarity")
+                if similarity is not None:
+                    entry["labelSimilarity"] = similarity
                 discovery.append(entry)
             if discovery:
                 item["discovery"] = discovery
@@ -524,6 +539,12 @@ def build_assessment(
     result = {
         "reportType": "odps-semantic-assessment-report",
         "reportVersion": "1.0-draft",
+        "confidenceMethod": artifact["confidenceMethod"],
+        "confidenceNormalization": (
+            "Field names: split ASCII camel-case boundaries, replace underscores "
+            "and hyphens with spaces, strip and lowercase; then apply Unicode "
+            "NFKC, case folding and whitespace collapsing to query and labels."
+        ),
         "profileSchema": PROFILE_SCHEMA,
         "artifact": {"reference": artifact_reference, "version": "1.0"},
         "scope": {

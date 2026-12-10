@@ -1,0 +1,12 @@
+*
+!.gitignore
+!summary.json
+!report.md
+!review-evidence.json
+!comparison-summary.json
+!comparison.md
+!comparison-evidence.json
+!service-investigation.md
+!healthy-summary.json
+!healthy-evidence.json
+!healthy-comparison.md

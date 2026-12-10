@@ -1,0 +1,628 @@
+{
+  "weather-no-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 872.155,
+      "exit_code": 0,
+      "llm_enabled": false,
+      "vocabulary_exact": 66,
+      "vocabulary_broad": 60,
+      "llm_http": 0,
+      "other_http": 0,
+      "llm_calls": 0,
+      "llm_failed_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "usage_responses": 0
+    },
+    "observed_fields": 68,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 68
+    },
+    "candidate_count": {
+      "sum_per_field": 163,
+      "max_per_field": 50,
+      "fields_at_least_one": 8
+    },
+    "proposed_mappings_all_fields": 1,
+    "reference_selected": 1,
+    "reference_unselected": 5,
+    "reference_selected_judged": 1,
+    "reference_selected_correct": 1,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 0,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/*/wind_speed",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/*/wind_dir",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/*/solar_rad",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/*/dew_point",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_f3609849",
+        "judgment": "correct"
+      },
+      {
+        "path": "/*/heat_index",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/*/wind_chill",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      }
+    ]
+  },
+  "weather-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 1579.745,
+      "exit_code": 1,
+      "llm_enabled": true,
+      "vocabulary_exact": 125,
+      "vocabulary_broad": 164,
+      "llm_http": 14,
+      "other_http": 0,
+      "llm_calls": 14,
+      "llm_failed_calls": 0,
+      "input_tokens": 32534,
+      "output_tokens": 1887,
+      "usage_responses": 14
+    },
+    "observed_fields": 68,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 66,
+      "partial": 2
+    },
+    "candidate_count": {
+      "sum_per_field": 163,
+      "max_per_field": 50,
+      "fields_at_least_one": 8
+    },
+    "proposed_mappings_all_fields": 6,
+    "reference_selected": 4,
+    "reference_unselected": 2,
+    "reference_selected_judged": 4,
+    "reference_selected_correct": 4,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 0,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/*/wind_speed",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/4651",
+        "judgment": "correct"
+      },
+      {
+        "path": "/*/wind_dir",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_29583",
+        "judgment": "correct"
+      },
+      {
+        "path": "/*/solar_rad",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_14415",
+        "judgment": "correct"
+      },
+      {
+        "path": "/*/dew_point",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_f3609849",
+        "judgment": "correct"
+      },
+      {
+        "path": "/*/heat_index",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/*/wind_chill",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      }
+    ]
+  },
+  "agriculture-no-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 14.229,
+      "exit_code": 0,
+      "llm_enabled": false,
+      "vocabulary_exact": 6,
+      "vocabulary_broad": 1,
+      "llm_http": 0,
+      "other_http": 0,
+      "llm_calls": 0,
+      "llm_failed_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "usage_responses": 0
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 6
+    },
+    "candidate_count": {
+      "sum_per_field": 10,
+      "max_per_field": 3,
+      "fields_at_least_one": 5
+    },
+    "proposed_mappings_all_fields": 2,
+    "reference_selected": 2,
+    "reference_unselected": 4,
+    "reference_selected_judged": 2,
+    "reference_selected_correct": 2,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 0,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/crop",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/field_area",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_77edfe55",
+        "judgment": "correct"
+      },
+      {
+        "path": "/soil_moisture",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/soil_temperature",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/irrigation_volume",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/harvest_date",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/44664",
+        "judgment": "correct"
+      }
+    ]
+  },
+  "agriculture-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 31.512,
+      "exit_code": 0,
+      "llm_enabled": true,
+      "vocabulary_exact": 4,
+      "vocabulary_broad": 2,
+      "llm_http": 3,
+      "other_http": 0,
+      "llm_calls": 3,
+      "llm_failed_calls": 0,
+      "input_tokens": 1586,
+      "output_tokens": 300,
+      "usage_responses": 3
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 6
+    },
+    "candidate_count": {
+      "sum_per_field": 14,
+      "max_per_field": 7,
+      "fields_at_least_one": 5
+    },
+    "proposed_mappings_all_fields": 5,
+    "reference_selected": 5,
+    "reference_unselected": 1,
+    "reference_selected_judged": 4,
+    "reference_selected_correct": 4,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 1,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/crop",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/afo/p1432",
+        "judgment": "uncertain"
+      },
+      {
+        "path": "/field_area",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_77edfe55",
+        "judgment": "correct"
+      },
+      {
+        "path": "/soil_moisture",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/21959",
+        "judgment": "correct"
+      },
+      {
+        "path": "/soil_temperature",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_7197",
+        "judgment": "correct"
+      },
+      {
+        "path": "/irrigation_volume",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/harvest_date",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/44664",
+        "judgment": "correct"
+      }
+    ]
+  },
+  "energy-no-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 26.479,
+      "exit_code": 0,
+      "llm_enabled": false,
+      "vocabulary_exact": 6,
+      "vocabulary_broad": 2,
+      "llm_http": 0,
+      "other_http": 0,
+      "llm_calls": 0,
+      "llm_failed_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "usage_responses": 0
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 6
+    },
+    "candidate_count": {
+      "sum_per_field": 48,
+      "max_per_field": 42,
+      "fields_at_least_one": 5
+    },
+    "proposed_mappings_all_fields": 3,
+    "reference_selected": 3,
+    "reference_unselected": 3,
+    "reference_selected_judged": 3,
+    "reference_selected_correct": 3,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 0,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/electricity_consumption",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p15953",
+        "judgment": "correct"
+      },
+      {
+        "path": "/electricity_generation",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/302199",
+        "judgment": "correct"
+      },
+      {
+        "path": "/power",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/voltage",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p15755",
+        "judgment": "correct"
+      },
+      {
+        "path": "/current",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/measurement_time",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      }
+    ]
+  },
+  "energy-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 39.312,
+      "exit_code": 0,
+      "llm_enabled": true,
+      "vocabulary_exact": 4,
+      "vocabulary_broad": 3,
+      "llm_http": 3,
+      "other_http": 0,
+      "llm_calls": 3,
+      "llm_failed_calls": 0,
+      "input_tokens": 5181,
+      "output_tokens": 219,
+      "usage_responses": 3
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 6
+    },
+    "candidate_count": {
+      "sum_per_field": 50,
+      "max_per_field": 44,
+      "fields_at_least_one": 5
+    },
+    "proposed_mappings_all_fields": 5,
+    "reference_selected": 5,
+    "reference_unselected": 1,
+    "reference_selected_judged": 4,
+    "reference_selected_correct": 4,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 1,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/electricity_consumption",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p15953",
+        "judgment": "correct"
+      },
+      {
+        "path": "/electricity_generation",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/302199",
+        "judgment": "correct"
+      },
+      {
+        "path": "/power",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p10712",
+        "judgment": "uncertain"
+      },
+      {
+        "path": "/voltage",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p15755",
+        "judgment": "correct"
+      },
+      {
+        "path": "/current",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/36152",
+        "judgment": "correct"
+      },
+      {
+        "path": "/measurement_time",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      }
+    ]
+  },
+  "transport-no-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 38.714,
+      "exit_code": 0,
+      "llm_enabled": false,
+      "vocabulary_exact": 6,
+      "vocabulary_broad": 3,
+      "llm_http": 0,
+      "other_http": 0,
+      "llm_calls": 0,
+      "llm_failed_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "usage_responses": 0
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 6
+    },
+    "candidate_count": {
+      "sum_per_field": 8,
+      "max_per_field": 4,
+      "fields_at_least_one": 3
+    },
+    "proposed_mappings_all_fields": 1,
+    "reference_selected": 1,
+    "reference_unselected": 5,
+    "reference_selected_judged": 1,
+    "reference_selected_correct": 1,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 0,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/vehicle_speed",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/distance_travelled",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/latitude",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/longitude",
+        "search_status": "complete",
+        "mapping_status": "notEvaluated",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/fuel_consumption",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/afo/p5573",
+        "judgment": "correct"
+      },
+      {
+        "path": "/vehicle_type",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      }
+    ]
+  },
+  "transport-llm": {
+    "instrumentation": {
+      "elapsed_seconds": 65.999,
+      "exit_code": 1,
+      "llm_enabled": true,
+      "vocabulary_exact": 6,
+      "vocabulary_broad": 5,
+      "llm_http": 3,
+      "other_http": 0,
+      "llm_calls": 3,
+      "llm_failed_calls": 0,
+      "input_tokens": 1291,
+      "output_tokens": 255,
+      "usage_responses": 3
+    },
+    "observed_fields": 6,
+    "reference_fields": 6,
+    "search_states": {
+      "complete": 5,
+      "partial": 1
+    },
+    "candidate_count": {
+      "sum_per_field": 10,
+      "max_per_field": 4,
+      "fields_at_least_one": 5
+    },
+    "proposed_mappings_all_fields": 5,
+    "reference_selected": 5,
+    "reference_unselected": 1,
+    "reference_selected_judged": 2,
+    "reference_selected_correct": 2,
+    "reference_selected_incorrect": 0,
+    "reference_selected_unjudged": 3,
+    "selected_precision": 1.0,
+    "judgments": [
+      {
+        "path": "/vehicle_speed",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://aims.fao.org/aos/agrovoc/c_24248",
+        "judgment": "uncertain"
+      },
+      {
+        "path": "/distance_travelled",
+        "search_status": "complete",
+        "mapping_status": "unresolved",
+        "concept_uri": null,
+        "judgment": null
+      },
+      {
+        "path": "/latitude",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/gtk/GTK2015ID2008",
+        "judgment": "uncertain"
+      },
+      {
+        "path": "/longitude",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "https://lod.nal.usda.gov/nalt/37448",
+        "judgment": "correct"
+      },
+      {
+        "path": "/fuel_consumption",
+        "search_status": "complete",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/afo/p5573",
+        "judgment": "correct"
+      },
+      {
+        "path": "/vehicle_type",
+        "search_status": "partial",
+        "mapping_status": "proposed",
+        "concept_uri": "http://www.yso.fi/onto/yso/p25980",
+        "judgment": "uncertain"
+      }
+    ]
+  }
+}

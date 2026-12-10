@@ -18,6 +18,7 @@
     "scope": {
       "const": "observed_sample_only"
     },
+    "confidence_method": {"type": "string", "enum": ["exact", "normalized-levenshtein", "jaro-winkler", "jaccard"]},
     "service": {
       "type": "string"
     },
@@ -134,7 +135,7 @@
                       "const": "0-100"
                     },
                     "method": {
-                      "enum": ["normalized-label-sequence-matcher-v1", "normalized-levenshtein-similarity-v1", "normalized-exact-label-v1"]
+                      "enum": ["normalized-label-sequence-matcher-v1", "normalized-levenshtein-similarity-v1", "normalized-exact-label-v1", "jaro-winkler-similarity-v1", "token-jaccard-similarity-v1"]
                     },
                     "semantic_confidence": {
                       "type": "null"

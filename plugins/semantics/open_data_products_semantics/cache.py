@@ -182,6 +182,61 @@ class VocabularyCache:
             except FileNotFoundError:
                 pass
 
+    def search_many(
+        self, terms, profile, language, method, kind, fetch_many, fetch_one
+    ):
+        """Resolve cached terms and batch only misses, retrying failed batches."""
+
+        class Missing(Exception):
+            pass
+
+        def missing():
+            raise Missing()
+
+        results, pending = {}, []
+        for term in dict.fromkeys(terms):
+            try:
+                results[term] = self.search(
+                    term, profile, language, method, kind, missing
+                )
+            except Missing:
+                pending.append(term)
+            except OfflineCacheMiss as exc:
+                results[term] = OfflineCacheMiss(exc.cache_info["status"])
+            except (ValueError, OSError):
+                results[term] = ValueError("Vocabulary search failed")
+        for start in range(0, len(pending), 10):
+            batch = pending[start : start + 10]
+            try:
+                fetched = fetch_many(batch)
+                if not isinstance(fetched, dict) or set(fetched) != set(batch):
+                    raise ValueError("Invalid batch response")
+                fetched = {
+                    term: result
+                    for term, result in fetched.items()
+                    if isinstance(result, dict)
+                    and isinstance(result.get("candidates"), list)
+                }
+            except (ValueError, OSError):
+                fetched = {}
+            for term in batch:
+                try:
+                    results[term] = self.search(
+                        term,
+                        profile,
+                        language,
+                        method,
+                        kind,
+                        lambda term=term: (
+                            fetched[term] if term in fetched else fetch_one(term)
+                        ),
+                    )
+                except OfflineCacheMiss as exc:
+                    results[term] = OfflineCacheMiss(exc.cache_info["status"])
+                except (ValueError, OSError):
+                    results[term] = ValueError("Vocabulary search failed")
+        return results
+
     def search(self, term, profile, language, method, kind, fetch, limit=50):
         private = authenticated(profile)
         key_data = [

@@ -261,6 +261,9 @@ def test_semantics_setup_creates_profile_without_touching_existing(
             "",
             "https://example.test/sparql",
             "",
+            "90",
+            "1200",
+            "2",
             "yes",
         ]
     )
@@ -275,6 +278,9 @@ def test_semantics_setup_creates_profile_without_touching_existing(
     profile = load_integration_config("connections.yaml").select("semantics")
     assert profile.token_env == "SEMANTICS_API_TOKEN"
     assert profile.token_required is False
+    assert profile.timeout_seconds == 90
+    assert profile.search_time_limit_seconds == 1200
+    assert profile.retry_delay_seconds == 2
 
 
 def test_semantics_setup_keeps_compatibility_with_older_sdk():
@@ -692,7 +698,14 @@ def test_automatic_inline_export_preserves_proposal_and_uncertainty():
     assert profile["format"] == "application/json"
     assert json.loads(profile["spec"]) == artifact
     assert [m["decision"] for m in artifact["mappings"]] == ["proposed", "proposed"]
-    assert artifact["mappings"][1]["llm_assessment"]["confidence"] == 70
+    assert artifact["mappings"][1]["selection"] == "llm"
+    from open_data_products_semantics.assessment import build_assessment
+
+    assessment = build_assessment(report, "semantics.json", artifact)
+    scores = assessment["fields"][1]["candidates"][0]["scores"]
+    assert (
+        next(item for item in scores if item["kind"] == "modelEstimate")["value"] == 70
+    )
 
 
 def test_automatic_export_does_not_choose_ambiguous_candidates():
@@ -821,6 +834,17 @@ def test_analyze_updates_odps_product_in_one_command(tmp_path, monkeypatch, caps
         odps["product"]["semantics"]["payloads"]["default"]["artifact"]["spec"]
     )
     assert content["mappings"][0]["concept_uri"] == "urn:wheat"
+    assert odps["product"]["semantics"]["generatedAt"] == content["generated_at"]
+    fresh_reader = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import yaml; p=yaml.safe_load(open('enriched.yaml')); assert isinstance(p['product']['semantics']['generatedAt'], str)",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert fresh_reader.returncode == 0, fresh_reader.stderr
     assert result["artifact"]["reference"] == "report.semantics.json"
     assert odps["product"]["semantics"]["payloads"]["default"]["report"] == {
         "$ref": "report.json"
@@ -973,6 +997,7 @@ def test_analyze_writes_external_semantics_reference(tmp_path, monkeypatch, caps
     assert result["product"]["semantics"]["payloads"]["default"] == {
         "artifact": {"$ref": "semantics.json"},
         "report": {"$ref": "report.json"},
+        "confidenceMethod": "normalized-levenshtein",
     }
     assert (
         json.loads(Path("semantics.json").read_text())["mappings"][0]["concept_uri"]
@@ -1041,7 +1066,7 @@ def test_export_inline_turtle_links_field_and_concept():
         ("application/n-quads", "nquads"),
     ],
 )
-def test_rdf_format_contains_mapping_and_evidence(media, parser):
+def test_rdf_format_contains_mapping_and_confidence(media, parser):
     import rdflib
 
     report = core.analyze_payload(
@@ -1063,7 +1088,14 @@ def test_rdf_format_contains_mapping_and_evidence(media, parser):
             ]
         },
     )
-    _, snippet = core.export_semantics(report, inline=True, format=media)
+    artifact, snippet = core.export_semantics(report, inline=True, format=media)
+    from open_data_products_semantics.assessment import build_assessment
+
+    assessment = build_assessment(report, "semantics.json", artifact)
+    assert (
+        assessment["fields"][0]["candidates"][0]["evidence"][0]["definition"]
+        == "a grain"
+    )
     profile = snippet["product"]["semantics"]["payloads"]["default"]
     assert profile["format"] == media
     graph = rdflib.Dataset() if parser in ("trig", "nquads") else rdflib.Graph()
@@ -1077,8 +1109,8 @@ def test_rdf_format_contains_mapping_and_evidence(media, parser):
     ) in graph
     assert (
         None,
-        rdflib.URIRef("urn:odp-sdk:semantics:v1:definition"),
-        rdflib.Literal("a grain"),
+        rdflib.URIRef("urn:odp-sdk:semantics:v1:confidence"),
+        rdflib.Literal(100),
     ) in graph
 
 
@@ -1134,6 +1166,7 @@ def test_analyze_external_turtle_uses_separate_format_and_placement(
     assert output["product"]["semantics"]["payloads"]["default"] == {
         "artifact": {"$ref": "semantics.ttl"},
         "report": {"$ref": "report.json"},
+        "confidenceMethod": "normalized-levenshtein",
     }
     graph = rdflib.Graph().parse("semantics.ttl", format="turtle")
     assert (
@@ -1158,6 +1191,9 @@ def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch)
             "",
             "https://fuseki.test/sparql",
             "",
+            "",
+            "",
+            "",
             "yes",
         ]
     )
@@ -1166,7 +1202,16 @@ def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch)
     settings = load_integration_config("connections.yaml")
     assert settings.select("semantics").sparql_url == "https://fuseki.test/sparql"
     answers = iter(
-        ["https://new-service.test", "", "https://new-fuseki.test/sparql", "", "yes"]
+        [
+            "https://new-service.test",
+            "",
+            "https://new-fuseki.test/sparql",
+            "",
+            "",
+            "",
+            "",
+            "yes",
+        ]
     )
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     assert main(["config", "connections", "edit", "--name", "semantics"]) == 0
@@ -1265,8 +1310,8 @@ def test_optional_api_token_is_used_when_present(tmp_path, monkeypatch):
     assert observed[-1]["Authorization"] == "Bearer test-token"
 
 
-@pytest.mark.parametrize("configured,expected", [(None, 60), (17, 17), (90, 60)])
-def test_semantics_search_timeout_is_one_minute_or_configured_lower(
+@pytest.mark.parametrize("configured,expected", [(None, 60), (17, 17), (90, 90)])
+def test_semantics_search_uses_configured_timeout(
     tmp_path, monkeypatch, configured, expected
 ):
     from open_data_products_semantics.sparql import search_exact
@@ -1479,3 +1524,157 @@ def test_analyze_and_export_accept_odps_semantic_formats():
             ]
         )
         assert analyze.format == export.format == media_type
+
+
+@pytest.mark.parametrize("setting", [0, -1, True, "60", 1.5])
+def test_semantics_connection_rejects_invalid_search_time_limit(tmp_path, setting):
+    path = tmp_path / "connections.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "connections": {
+                    "semantics": {
+                        "platform": "semantics",
+                        "base_url": "https://example.test",
+                        "search_time_limit_seconds": setting,
+                    }
+                },
+            }
+        )
+    )
+    with pytest.raises(ConfigurationError, match="Search time limit"):
+        load_integration_config(path)
+
+
+def test_semantics_cli_uses_connection_search_limit_and_allows_override(
+    tmp_path, monkeypatch
+):
+    import open_data_products_semantics.cli as semantics_cli
+
+    monkeypatch.chdir(tmp_path)
+    Path("sample.json").write_text('{"wind": 1}')
+    config = {
+        "version": 1,
+        "default_connection": "semantics",
+        "connections": {
+            "semantics": {
+                "platform": "semantics",
+                "base_url": "https://example.test",
+                "search_time_limit_seconds": 1200,
+            }
+        },
+    }
+    Path("connections.yaml").write_text(yaml.safe_dump(config))
+    original = semantics_cli.analyze_payload
+    seen = []
+
+    def capture(*args, **kwargs):
+        seen.append(kwargs["search_time_limit"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(semantics_cli, "analyze_payload", capture)
+
+    class Opener:
+        def open(self, request, timeout):
+            return Response([])
+
+    monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
+    assert (
+        main(
+            ["semantics", "analyze", "--payload", "sample.json", "--output", "one.json"]
+        )
+        == 0
+    )
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "sample.json",
+                "--output",
+                "two.json",
+                "--search-time-limit",
+                "300",
+            ]
+        )
+        == 0
+    )
+    config["connections"]["semantics"]["search_time_limit_seconds"] = None
+    Path("connections.yaml").write_text(yaml.safe_dump(config))
+    assert (
+        main(
+            [
+                "semantics",
+                "analyze",
+                "--payload",
+                "sample.json",
+                "--output",
+                "three.json",
+            ]
+        )
+        == 0
+    )
+    assert seen == [1200, 300, None]
+
+
+def test_generated_timestamp_in_odps_inline_and_external(tmp_path, monkeypatch):
+    from datetime import datetime
+    from open_data_products_semantics.core import export_semantics
+
+    stamp = "2026-12-10T04:30:00+00:00"
+    report = core.analyze_payload(
+        {"wind": 1}, "https://example.test", lambda term, endpoint: {"candidates": []}
+    )
+    for inline in (True, False):
+        artifact, snippet = export_semantics(
+            report,
+            artifact_reference=None if inline else "semantic.json",
+            inline=inline,
+            generated_at=stamp,
+        )
+        assert artifact["generated_at"] == stamp
+        assert snippet["product"]["semantics"]["generatedAt"] == stamp
+        assert datetime.fromisoformat(stamp).utcoffset() is not None
+        if inline:
+            assert (
+                json.loads(
+                    snippet["product"]["semantics"]["payloads"]["default"]["spec"]
+                )["generated_at"]
+                == stamp
+            )
+        else:
+            assert snippet["product"]["semantics"]["payloads"]["default"] == {
+                "$ref": "semantic.json"
+            }
+    import rdflib
+
+    graph = rdflib.Graph().parse(
+        data=core.serialize_semantics(artifact, "text/turtle"), format="turtle"
+    )
+    timestamp = next(
+        graph.objects(None, rdflib.URIRef("urn:odp-sdk:semantics:v1:generated_at"))
+    )
+    assert timestamp.datatype == rdflib.XSD.dateTime
+
+
+@pytest.mark.parametrize("delay", [-1, 301, True, "1"])
+def test_semantics_connection_rejects_invalid_retry_delay(tmp_path, delay):
+    path = tmp_path / "connections.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "connections": {
+                    "semantics": {
+                        "platform": "semantics",
+                        "base_url": "https://example.test",
+                        "http": {"retry_delay_seconds": delay},
+                    }
+                },
+            }
+        )
+    )
+    with pytest.raises(ConfigurationError, match="Retry delay"):
+        load_integration_config(path)
