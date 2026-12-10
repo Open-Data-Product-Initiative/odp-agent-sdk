@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import json
+import pytest
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -139,6 +140,7 @@ def test_concurrent_identical_searches_share_success_and_failure():
         assert calls == ["same"]
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_expansion_batch_produces_same_mappings_and_provenance():
     calls = []
 

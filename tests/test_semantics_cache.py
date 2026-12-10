@@ -292,6 +292,7 @@ def test_insecure_directory_disables_authenticated_cache(tmp_path, monkeypatch):
     assert cache.warnings and not cache.path.exists()
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_two_stage_deduplicates_and_caches_search_not_llm(tmp_path):
     calls = []
     reviews = []

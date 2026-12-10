@@ -121,7 +121,7 @@ label is still an automatically generated candidate, not an approved mapping. Th
 exact phase searches preferred labels in the selected language only; a missing
 match in that language does not prove there is no matching concept.
 
-Add `--llm` to assess ambiguous exact results and broad-search results with the
+The separately installed and activated [professional Semantics extension](https://github.com/Maysano/professional-semantics) is required for `--llm`. Add `--llm` to assess ambiguous exact results and broad-search results with the
 SDK's configured model. `--llm` also enables an extra search round. For fields
 without candidates, or whose candidates the model
 rejects, it suggests at most two alternative search terms per field.

@@ -1,6 +1,7 @@
 """Tests for the optional ODPS semantic assessment report draft."""
 
 import json
+import pytest
 import sys
 from pathlib import Path
 
@@ -31,6 +32,7 @@ def candidate(uri, label):
     }
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_report_records_direct_and_llm_searches_and_metrics():
     def exact(term):
         return {
@@ -353,6 +355,7 @@ def test_report_and_profile_references_resolve_in_different_directories(
     ).resolve() == semantic_path.resolve()
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_model_failure_does_not_turn_an_unfinished_search_into_unresolved():
     report = core.analyze_two_stage(
         {"temp": 1},
@@ -373,6 +376,7 @@ def test_model_failure_does_not_turn_an_unfinished_search_into_unresolved():
     assert phases["expanded-exact"]["status"] == "notRun"
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_free_text_context_does_not_claim_payload_values_were_never_sent():
     report = core.analyze_two_stage(
         {"temp": 1},

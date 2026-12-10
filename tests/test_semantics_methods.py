@@ -23,11 +23,15 @@ def test_known_similarity_examples(method, term, label, expected):
     assert score["semantic_confidence"] is None
 
 
+@pytest.mark.usefixtures("professional_semantics")
 @pytest.mark.parametrize(
     "method", ["exact", "normalized-levenshtein", "jaro-winkler", "jaccard"]
 )
 def test_profile_report_and_llm_search_use_original_field_name(method, monkeypatch):
+    from professional_semantics import workflow
+
     fake = SimpleNamespace(
+        get_llm_workflow=lambda: workflow,
         get_scorer=lambda name: lambda left, right: 100 if left == right else 25,
         clear_authorization=lambda: None,
     )
