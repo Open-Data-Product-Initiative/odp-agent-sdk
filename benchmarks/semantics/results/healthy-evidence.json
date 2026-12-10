@@ -1,0 +1,804 @@
+{
+  "endpoint": "https://fuseki-skosmos.2.rahtiapp.fi/ds/sparql",
+  "retrieved_at": "2026-12-10T05:32:27.323390+00:00",
+  "concept_count": 17,
+  "bindings": [
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_14415"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "solar radiation"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_14415"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_545e6308"
+      },
+      "definition": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "Amount of power received from the sun per unit area over a specified period of time. Although the International System (SI) unit for solar radiation is the watt per square meter per second (W/m2/s), it is commonly expressed in kilowatt per square meter per year (kW/m2/year) or in megajoules per square meter per day (MJ/m2/day)."
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_14415"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_36146"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "electromagnetic radiation"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_29583"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "wind direction"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_29583"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_1b78b3cf"
+      },
+      "definition": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "The direction from which the wind is blowing"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_29583"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_49874"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "properties"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_77edfe55"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "field area"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_77edfe55"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_0a8c693f"
+      },
+      "definition": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "An area quality inherent in a field."
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_77edfe55"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_330588"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "area"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "dew point"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_9c0c9d47"
+      },
+      "definition": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "The temperature corresponding to saturation (100 percent relative humidity) for a given absolute humidity at constant pressure."
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_cc5f5545"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_c300106f"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_145b7086"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/xDef_a060fe3d"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_f3609849"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://aims.fao.org/aos/agrovoc/c_85962c3a"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "transition temperatures"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/afo/p1432"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "crop"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/afo/p1432"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p6944"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "animate physical whole"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/afo/p5573"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "fuel consumption"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/afo/p5573"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/afo/p1928"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "consumption"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p10712"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "power (physics)"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p10712"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "power"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p10712"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p4180"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "derived quantities"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15755"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "voltage"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15755"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "voltage (derived quantities)"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15755"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p4180"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "derived quantities"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15953"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "electricity consumption"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15953"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p2382"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "energy consumption (energy technology)"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p15953"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "http://www.yso.fi/onto/yso/p2382"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "energy consumption"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/13657"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "atmospheric pressure"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/13657"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#definition"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/13657_def"
+      },
+      "definition": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "The total pressure exerted by the atmosphere of Earth."
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/13657"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/13658"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "meteorological parameters"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/21959"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "soil water content"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/21959"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/14082"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "soil hydraulic properties"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/284231"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "leaf wetness"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/284231"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/324666"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "leaf characteristics"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/302199"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "electricity generation"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/302199"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/37098"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "energy conversion"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/36152"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "electric current"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/36152"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/36154"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "electricity"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/44664"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "harvest date"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/44664"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/30144"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "harvesting"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/4651"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "wind speed"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/4651"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/52292"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "wind"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/61641"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#prefLabel"
+      },
+      "value": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "soil temperature"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/61641"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/5142"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "soil physical properties"
+      }
+    },
+    {
+      "s": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/61641"
+      },
+      "p": {
+        "type": "uri",
+        "value": "http://www.w3.org/2004/02/skos/core#broader"
+      },
+      "value": {
+        "type": "uri",
+        "value": "https://lod.nal.usda.gov/nalt/5861"
+      },
+      "label": {
+        "type": "literal",
+        "xml:lang": "en",
+        "value": "temperature"
+      }
+    }
+  ]
+}

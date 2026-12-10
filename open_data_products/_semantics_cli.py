@@ -3,6 +3,8 @@
 import importlib
 import sys
 
+_METHODS = ("exact", "normalized-levenshtein", "jaro-winkler", "jaccard")
+
 _FORMATS = (
     "text/turtle",
     "application/rdf+xml",
@@ -61,8 +63,8 @@ def add_semantics_parser(subparsers):
     analyze.add_argument(
         "--search-time-limit",
         type=int,
-        default=60,
-        help="Time in seconds for starting original field searches (default: 60)",
+        default=None,
+        help="Override connection search time limit in seconds (default: unlimited)",
     )
     analyze.add_argument(
         "--language",
@@ -110,7 +112,7 @@ def add_semantics_parser(subparsers):
         action.add_argument(
             "--method",
             dest="match_method",
-            choices=("exact", "normalized-levenshtein"),
+            choices=_METHODS,
             default="normalized-levenshtein",
             help="Label matching method; not semantic confidence",
         )

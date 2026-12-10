@@ -1,0 +1,73 @@
+{
+  "review_status": "provisional_technical_review_not_domain_expert_approved",
+  "basis": "Expected meanings in reference.json; vocabulary preferred labels and broader concepts in review-evidence.json. Unclear specificity is uncertain. These judgments assess only selected URIs, not a complete gold standard.",
+  "cases": {
+    "agriculture": {
+      "/crop": {
+        "http://www.yso.fi/onto/afo/p1432": "uncertain"
+      },
+      "/field_area": {
+        "http://aims.fao.org/aos/agrovoc/c_77edfe55": "correct"
+      },
+      "/soil_moisture": {
+        "https://lod.nal.usda.gov/nalt/21959": "correct"
+      },
+      "/soil_temperature": {
+        "http://aims.fao.org/aos/agrovoc/c_7197": "correct",
+        "https://lod.nal.usda.gov/nalt/61641": "correct"
+      },
+      "/harvest_date": {
+        "https://lod.nal.usda.gov/nalt/44664": "correct"
+      }
+    },
+    "energy": {
+      "/electricity_consumption": {
+        "http://www.yso.fi/onto/yso/p15953": "correct"
+      },
+      "/electricity_generation": {
+        "https://lod.nal.usda.gov/nalt/302199": "correct"
+      },
+      "/power": {
+        "http://www.yso.fi/onto/yso/p10712": "uncertain"
+      },
+      "/voltage": {
+        "http://www.yso.fi/onto/yso/p15755": "correct"
+      },
+      "/current": {
+        "https://lod.nal.usda.gov/nalt/36152": "correct"
+      }
+    },
+    "transport": {
+      "/vehicle_speed": {
+        "http://aims.fao.org/aos/agrovoc/c_24248": "uncertain"
+      },
+      "/latitude": {
+        "http://www.yso.fi/onto/gtk/GTK2015ID2008": "uncertain",
+        "https://lod.nal.usda.gov/nalt/26883": "correct"
+      },
+      "/longitude": {
+        "https://lod.nal.usda.gov/nalt/37448": "correct"
+      },
+      "/fuel_consumption": {
+        "http://www.yso.fi/onto/afo/p5573": "correct"
+      },
+      "/vehicle_type": {
+        "http://www.yso.fi/onto/yso/p25980": "uncertain"
+      }
+    },
+    "weather": {
+      "/*/wind_speed": {
+        "https://lod.nal.usda.gov/nalt/4651": "correct"
+      },
+      "/*/wind_dir": {
+        "http://aims.fao.org/aos/agrovoc/c_29583": "correct"
+      },
+      "/*/solar_rad": {
+        "http://aims.fao.org/aos/agrovoc/c_14415": "correct"
+      },
+      "/*/dew_point": {
+        "http://aims.fao.org/aos/agrovoc/c_f3609849": "correct"
+      }
+    }
+  }
+}

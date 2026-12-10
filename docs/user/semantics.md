@@ -25,6 +25,10 @@ connections:
     base_url: https://skosmosapi-git-skosmos.2.rahtiapp.fi
     sparql_url: https://fuseki-skosmos.2.rahtiapp.fi/ds/sparql
     read_only: true
+    http:
+      timeout_seconds: 60
+      retry_delay_seconds: 1
+    search_time_limit_seconds: null
     auth:
       type: bearer_token
       required: false
@@ -122,8 +126,12 @@ SDK's configured model. `--llm` also enables an extra search round. For fields
 without candidates, or whose candidates the model
 rejects, it suggests at most two alternative search terms per field.
 The extension searches each alternative against the same configured vocabulary
-service: exact SPARQL first, then broad search if needed. Searches are bounded to
-three concurrent requests and reuse the same vocabulary cache. The model then
+service: exact SPARQL first, then broad search if needed. Expansion batches up to
+ten uncached exact terms in each SPARQL request. Each term keeps its own candidate
+limit and cache entry; a failed batch falls back to individual exact searches.
+Identical simultaneous searches within an analysis share an in-flight request.
+Broad searches are bounded to three concurrent requests and reuse the same
+vocabulary cache. The model then
 assesses any newly found candidates. Model-generated terms are search queries,
 not concept identifiers or definitions. The payload snapshot alone is sufficient
 as analysis input: the extension builds bounded model context from observed
@@ -180,34 +188,39 @@ not probabilities or evidence of semantic equivalence. Duplicate concept URIs
 are grouped while retaining graph evidence. Empty containers and truncated
 analysis are reported; only fields observed in the sample are covered. Limits:
 2 MiB input and service response, 30 nesting levels, 100 elements per array,
-200 distinct fields, 50 candidate URIs per search, a 60-second socket timeout
-and 60 seconds before starting further searches. The semantics connection
-defaults to a 60-second HTTP timeout; `http.timeout_seconds` can set a shorter
-timeout. Initial searches are sequential and stop starting new terms after 60
-seconds. LLM-suggested searches run at most three at a time and are bounded by
+200 distinct fields and 50 candidate URIs per search. The semantics connection
+defaults to a 60-second per-request HTTP timeout; `http.timeout_seconds` can set
+any positive value up to 300 seconds. Initial searches are sequential and have
+no overall time limit unless configured. LLM-suggested searches run at most three
+at a time and are bounded by
 two alternatives per field; they do not share the initial phase's deadline.
 The full LLM workflow can therefore take considerably longer than 60 seconds.
 Failures or skipped
 searches produce a partial report and nonzero exit code; do not read a failed
 search as evidence that a concept does not exist.
 
-Choose `--method normalized-levenshtein` (default) or `--method exact`
-for either search or analysis. Each candidate has a `match_assessment` with
-`label_similarity` from 0 to 100. The exact method returns 100 for the same
-normalized label and 0 for a different label. The `normalized-levenshtein-similarity-v1` method normalizes the query and
-label with Unicode NFKC, case folding and whitespace collapsing, computes the
-Levenshtein edit distance `d`, then returns `round(100 * (1 - d / max(len(query),
-len(label))))`. A candidate's highest label score is used. Labels exceeding 512
-characters are not scored; if no label can be scored the value is null. This
-normalized distance is used in [ontology matching research](https://moex.inria.fr/files/reports/ISWC2019-OM-ws.pdf),
-while the normalization and integer rounding are plugin conventions. The score
-measures spelling similarity, not a probability, calibrated accuracy, or
-contextual meaning. A score of 100 can apply to multiple concepts with different
-meanings. The service's original `score` stays separate. `semantic_confidence`
-is null with status `not_assessed`; no numeric semantic confidence is available
-in this version. Downstream rules must respect that status rather than treating
-100 as semantic approval. The export preserves the match
-assessment when present. Earlier reports using the previous method remain valid.
+Choose `--method` for search or analysis: `exact`, `normalized-levenshtein`
+(the default), `jaro-winkler`, or `jaccard`. The first compares normalized
+labels for equality, the next two measure character similarity, and Jaccard
+measures overlap between distinct whitespace-separated tokens. All produce
+integer scores from 0 to 100 using the definitions in the
+[ODPS semantics draft](https://opendataproducts.org/semantics/#data-semantics).
+Field names are split at ASCII camel-case boundaries, and underscores and
+hyphens become spaces; queries and labels are then normalized with Unicode
+NFKC, case folding and whitespace collapsing. The highest score across
+available labels is used. Labels over 512 characters are not scored; a missing
+score is `null`.
+
+The semantic profile gives each selected mapping `confidence`, the selected
+`confidenceMethod`, its discovery methods and whether selection was automatic,
+LLM-assisted or explicit. This score compares the **original field name** with
+the vocabulary label, even when an LLM proposed an alternative search term.
+The separate process report provides candidate evidence, definitions, queries,
+per-search label similarities and any LLM assessment. A search similarity can
+therefore differ from the mapping score. These are lexical scores, not semantic
+correctness, calibrated probability or human approval. Identical labels can
+refer to different concepts. Vocabulary service scores and model estimates are
+recorded separately.
 
 JSON Pointer identifies a representative observed field. `structural_path`
 uses JSON Pointer escapes (`~0`, `~1`) with `*` for array elements and `~2`
@@ -254,8 +267,9 @@ The supported `--format` values match the ODPS 4.3 development draft:
 mapping model; the six RDF serializations use the same field-to-concept mapping
 as an RDF graph. The RDF vocabulary is defined by the extension under
 `urn:odp-sdk:semantics:v1:`; it is not an ODPS-standardized mapping vocabulary.
-Field paths, concept URIs, discovery methods and queries, provenance and unresolved paths are retained. Match
-and LLM assessment details are JSON literals in the RDF graph. Choose an
+Field paths, concept URIs, confidence, discovery methods, selection and
+unresolved paths are retained. Detailed evidence and queries remain in the
+separate report. Choose an
 artifact extension appropriate to the media type, because a standalone external
 `$ref` does not carry its media type.
 
@@ -282,8 +296,8 @@ snippet's location. The extension does not publish a product or infer Data Acces
 bindings.
 
 The snippet's semantics object is structurally checked against the bundled ODPS
-4.3 development schema from revision `c190c4cd7a6c8d93638d60601a897e89d4dc9714`
-of the semantics source; the internal mapping object is checked against the
+4.3 development schema based on revision `c190c4cd7a6c8d93638d60601a897e89d4dc9714`
+of the semantics source, with the proposed `generatedAt` semantics timestamp; the internal mapping object is checked against the
 extension's own schema before serialization. When `--product` is supplied, its
 input and output are also checked against the pinned schema. These checks do not
 prove semantic correctness, verify access operations or fetch references.
@@ -380,6 +394,11 @@ open-data-products semantics analyze --payload payload.json --llm \
   --placement external --output report.json
 ```
 
+The generated `product.semantics.generatedAt` records when the semantics object
+was constructed, independently of the assessment's `assessedAt`. The same
+instant appears as `generated_at` in the generated semantic document. This
+reflects construction of the semantics object, not updates to source data.
+
 The resulting payload profile has an `artifact` reference to the semantic
 document and a `report` reference to the process report. The default inline
 placement embeds the same semantic document in the product while the report
@@ -403,8 +422,19 @@ the draft field-coverage method, expose counts and omit ratios with a zero
 denominator. Incomplete searches are excluded. Model estimates are uncalibrated;
 lexical similarity is not semantic confidence.
 
-Original field searches have a 60-second time budget by default. Use
-`--search-time-limit 1200` to allow starting searches for up to 1,200 seconds.
+Configure `http.timeout_seconds` and `http.retry_delay_seconds` in the semantics
+connection, or use the existing `config connections add` / `edit` commands. A
+vocabulary or SPARQL request is retried once after the configured delay (one
+second by default) on a timeout, connection failure, transient HTTP error or
+invalid service response. Other HTTP 4xx errors, including authentication
+failures, and TLS certificate verification errors are not retried. Failed final
+attempts remain failures and are never cached as empty results. Retry counts are
+not individually recorded in the current ODPS report.
+
+Original field searches have no overall time budget by default. Set
+`search_time_limit_seconds: 1200` in the Semantics connection to limit starting
+new original searches to 1,200 seconds; `null` means no limit. The optional
+`--search-time-limit 1200` overrides the connection setting for that run.
 The budget is checked before starting an original term not yet searched in the
 current run, even if it may exist in the persistent cache; it
 does not interrupt an in-progress request and does not limit later LLM calls or

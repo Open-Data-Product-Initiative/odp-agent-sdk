@@ -9,6 +9,7 @@
     "path_notation",
     "service",
     "generated_at",
+    "confidenceMethod",
     "mappings",
     "unresolved_paths"
   ],
@@ -33,7 +34,17 @@
       ]
     },
     "generated_at": {
-      "type": "string"
+      "type": "string",
+      "format": "date-time"
+    },
+    "confidenceMethod": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "normalized-levenshtein",
+        "jaro-winkler",
+        "jaccard"
+      ]
     },
     "mappings": {
       "type": "array",
@@ -43,8 +54,9 @@
           "structural_path",
           "observed_pointer",
           "concept_uri",
-          "evidence",
-          "decision"
+          "confidence",
+          "decision",
+          "selection"
         ],
         "additionalProperties": false,
         "properties": {
@@ -58,12 +70,13 @@
             "type": "string",
             "minLength": 1
           },
-          "evidence": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "object"
-            }
+          "confidence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
           },
           "decision": {
             "enum": [
@@ -71,29 +84,33 @@
               "proposed"
             ]
           },
-          "match_assessment": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "llm_assessment": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
           "discovery": {
             "type": "array",
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["method", "query"],
+              "required": [
+                "method"
+              ],
               "properties": {
-                "method": {"enum": ["direct_exact", "direct_broad", "llm_suggested_exact", "llm_suggested_broad"]},
-                "query": {"type": "string", "minLength": 1}
-              }
+                "method": {
+                  "enum": [
+                    "direct_exact",
+                    "direct_broad",
+                    "llm_suggested_exact",
+                    "llm_suggested_broad"
+                  ]
+                }
+              },
+              "additionalProperties": false
             }
+          },
+          "selection": {
+            "enum": [
+              "automatic",
+              "llm",
+              "explicit"
+            ]
           }
         }
       }

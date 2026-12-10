@@ -99,6 +99,7 @@ def test_report_records_direct_and_llm_searches_and_metrics():
     assert output["fields"][0]["mapping"] == {
         "status": "proposed",
         "conceptUri": "urn:temperature",
+        "confidence": 27,
     }
     assert output["fields"][0]["candidates"][0]["scores"][0]["calibrated"] is False
     assert output["metrics"]["mappingCoverage"]["value"] == 100
@@ -243,6 +244,7 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
     assert automatic == {
         "artifact": {"$ref": "auto.semantics.json"},
         "report": {"$ref": "auto.json"},
+        "confidenceMethod": "normalized-levenshtein",
     }
     assert (
         json.loads(Path("auto.json").read_text())["artifact"]["reference"]
@@ -467,6 +469,7 @@ def test_time_limit_marks_unsearched_fields_and_phases(monkeypatch):
         lambda term: {"candidates": [candidate("urn:wind", "wind")]},
         lambda term, endpoint: {"candidates": []},
         record_trace=True,
+        search_time_limit=60,
     )
     report["exact_service"] = "https://example.org/sparql"
     result = _assessment(report, "./analysis.json")
@@ -511,7 +514,9 @@ def test_invalid_search_time_limit_is_rejected():
 def test_single_stage_time_limit_records_skipped_field(monkeypatch):
     ticks = iter([0, 61])
     monkeypatch.setattr(core.time, "monotonic", lambda: next(ticks))
-    report = core.analyze_payload({"wind": 1}, "https://example.org", record_trace=True)
+    report = core.analyze_payload(
+        {"wind": 1}, "https://example.org", record_trace=True, search_time_limit=60
+    )
     output = _assessment(report, "./analysis.json")
     phase = output["process"]["phases"][0]
     assert phase["kind"] == "broadSearch"
@@ -613,7 +618,9 @@ def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch)
     )
     assert result["mappings"][0]["concept_uri"] == "urn:b"
     assert result["mappings"][0]["decision"] == "accepted"
-    assert result["mappings"][0]["evidence"][0]["label"] == "wind"
+    assert result["mappings"][0]["confidence"] == 100
+    assert result["mappings"][0]["selection"] == "explicit"
+    assert profile["fields"][0]["candidates"][1]["evidence"][0]["label"] == "wind"
 
 
 def test_export_rejects_new_array_mapping_without_observed_pointer(
@@ -750,3 +757,19 @@ def test_invalid_or_duplicate_review_decisions_do_not_write_output(
             == 1
         )
         assert not Path("out.json").exists()
+
+
+def test_unlimited_search_processes_fields_without_deadline(monkeypatch):
+    def fail_if_called():
+        raise AssertionError("Unlimited searches should not evaluate a deadline")
+
+    monkeypatch.setattr(core.time, "monotonic", fail_if_called)
+    seen = []
+
+    def search(term, endpoint):
+        seen.append(term)
+        return {"candidates": []}
+
+    result = core.analyze_payload({"a": 1, "b": 2}, "https://example.test", search)
+    assert seen == ["a", "b"]
+    assert result["partial"] is False

@@ -73,6 +73,34 @@ def configure(connection_name=None):
                 "type": "bearer_token",
                 "token": {"source": "env", "name": sparql_token},
             }
+    http = dict(profile.get("http", {}))
+    http_timeout = http.get("timeout_seconds", 60)
+    search_limit = profile.get("search_time_limit_seconds")
+    retry_delay = http.get("retry_delay_seconds", 1)
+    timeout_input = input(
+        "Vocabulary request timeout in seconds [{}]: ".format(http_timeout)
+    ).strip()
+    limit_input = input(
+        "Original search time limit in seconds (0 = unlimited) [{}]: ".format(
+            search_limit if search_limit is not None else 0
+        )
+    ).strip()
+    retry_input = input("Retry delay in seconds [{}]: ".format(retry_delay)).strip()
+    try:
+        if timeout_input:
+            http_timeout = float(timeout_input)
+        if limit_input:
+            search_limit = int(limit_input)
+            if search_limit == 0:
+                search_limit = None
+        if retry_input:
+            retry_delay = float(retry_input)
+    except ValueError:
+        raise ValueError("Timeout and search time limit must be numbers") from None
+    http["timeout_seconds"] = http_timeout
+    http["retry_delay_seconds"] = retry_delay
+    profile["http"] = http
+    profile["search_time_limit_seconds"] = search_limit
     profiles = {name: profile}
     with tempfile.TemporaryDirectory() as directory:
         candidate = Path(directory) / "connections.yaml"
@@ -87,6 +115,13 @@ def configure(connection_name=None):
     )
     if sparql_url:
         print("Exact lookup: {}.".format(sparql_url))
+    print(
+        "Request timeout: {}s; original search time limit: {}; retry delay: {}s.".format(
+            http_timeout,
+            search_limit if search_limit is not None else "unlimited",
+            retry_delay,
+        )
+    )
     print(
         "Search sends terms; analysis sends attribute names. YAML formatting may change."
     )

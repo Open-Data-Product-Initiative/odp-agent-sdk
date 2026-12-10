@@ -1401,6 +1401,15 @@
             "additionalProperties": false,
             "description": "Allows multilingual text fields where keys are ISO 639-1 language codes."
         },
+        "ConfidenceMethod": {
+            "type": "string",
+            "enum": [
+                "exact",
+                "normalized-levenshtein",
+                "jaro-winkler",
+                "jaccard"
+            ]
+        },
         "SemanticReference": {
             "type": "object",
             "properties": {
@@ -1546,6 +1555,9 @@
                         },
                         "report": {
                             "$ref": "#/$defs/SemanticReference"
+                        },
+                        "confidenceMethod": {
+                            "$ref": "#/$defs/ConfidenceMethod"
                         }
                     },
                     "required": [
@@ -1558,6 +1570,10 @@
         "SemanticObject": {
             "type": "object",
             "properties": {
+                "generatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
                 "sources": {
                     "type": "object",
                     "minProperties": 1,

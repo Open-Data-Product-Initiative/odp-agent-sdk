@@ -8,6 +8,7 @@ import os
 import re
 import ssl
 import time
+import threading
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -18,7 +19,9 @@ import jsonschema
 import certifi
 import yaml
 from .cache import OfflineCacheMiss
+from ._retry import retry_once
 
+# Base revision; the bundled draft additionally proposes semantics.generatedAt.
 SCHEMA_REVISION = "c190c4cd7a6c8d93638d60601a897e89d4dc9714"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -77,6 +80,47 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+CONFIDENCE_METHODS = ("exact", "normalized-levenshtein", "jaro-winkler", "jaccard")
+
+
+def _jaro_winkler(left, right):
+    if left == right:
+        return 100
+    if not left or not right:
+        return 0
+    window = max(0, max(len(left), len(right)) // 2 - 1)
+    left_matches = [False] * len(left)
+    right_matches = [False] * len(right)
+    for i, char in enumerate(left):
+        for j in range(max(0, i - window), min(i + window + 1, len(right))):
+            if not right_matches[j] and char == right[j]:
+                left_matches[i] = True
+                right_matches[j] = True
+                break
+    matched = sum(left_matches)
+    if not matched:
+        return 0
+    left_chars = [c for c, matched_flag in zip(left, left_matches) if matched_flag]
+    right_chars = [c for c, matched_flag in zip(right, right_matches) if matched_flag]
+    transpositions = sum(a != b for a, b in zip(left_chars, right_chars)) / 2
+    jaro = (
+        matched / len(left)
+        + matched / len(right)
+        + (matched - transpositions) / matched
+    ) / 3
+    prefix = 0
+    for a, b in zip(left[:4], right[:4]):
+        if a != b:
+            break
+        prefix += 1
+    return round(100 * (jaro + prefix * 0.1 * (1 - jaro) if jaro > 0.7 else jaro))
+
+
+def _jaccard(left, right):
+    a, b = set(left.split()), set(right.split())
+    return round(100 * len(a & b) / len(a | b)) if a or b else 100
+
+
 def _match_assessment(term, evidence, method="normalized-levenshtein"):
     """Measure label similarity without claiming semantic confidence."""
 
@@ -112,22 +156,28 @@ def _match_assessment(term, evidence, method="normalized-levenshtein"):
         score = max((100 if query == label else 0 for label in labels), default=None)
     elif method == "normalized-levenshtein":
         score = max((similarity(label) for label in labels), default=None)
+    elif method == "jaro-winkler":
+        score = max((_jaro_winkler(query, label) for label in labels), default=None)
+    elif method == "jaccard":
+        score = max((_jaccard(query, label) for label in labels), default=None)
     else:
         raise ValueError("Unsupported label matching method")
+    method_id = {
+        "exact": "normalized-exact-label-v1",
+        "normalized-levenshtein": "normalized-levenshtein-similarity-v1",
+        "jaro-winkler": "jaro-winkler-similarity-v1",
+        "jaccard": "token-jaccard-similarity-v1",
+    }
     return {
         "label_similarity": score,
         "scale": "0-100",
-        "method": (
-            "normalized-levenshtein-similarity-v1"
-            if method == "normalized-levenshtein"
-            else "normalized-exact-label-v1"
-        ),
+        "method": method_id[method],
         "semantic_confidence": None,
         "semantic_confidence_status": "not_assessed",
     }
 
 
-def search_concepts(
+def _search_concepts_once(
     term,
     endpoint,
     limit=MAX_CANDIDATES,
@@ -139,7 +189,7 @@ def search_concepts(
         raise ValueError("Search term must contain 1–200 characters")
     if not isinstance(limit, int) or not 1 <= limit <= MAX_CANDIDATES:
         raise ValueError("Candidate limit must be between 1 and 50")
-    if match_method not in ("exact", "normalized-levenshtein"):
+    if match_method not in CONFIDENCE_METHODS:
         raise ValueError("Unsupported label matching method")
     parsed = urllib.parse.urlsplit(endpoint)
     if (
@@ -186,7 +236,7 @@ def search_concepts(
         )
         with opener.open(
             request,
-            timeout=min(profile.timeout_seconds, TIMEOUT) if profile else TIMEOUT,
+            timeout=profile.timeout_seconds if profile else TIMEOUT,
         ) as response:
             data = response.read(MAX_RESPONSE + 1)
     except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -247,6 +297,22 @@ def search_concepts(
     }
 
 
+def search_concepts(
+    term,
+    endpoint,
+    limit=MAX_CANDIDATES,
+    profile=None,
+    match_method="normalized-levenshtein",
+):
+    """Search a vocabulary service, retrying a transient failure once."""
+    delay = getattr(profile, "retry_delay_seconds", 1) if profile else 1
+    return retry_once(
+        lambda: _search_concepts_once(term, endpoint, limit, profile, match_method),
+        delay,
+        lambda exc: str(exc).startswith("Vocabulary service"),
+    )
+
+
 def _kind(value):
     if value is None:
         return "null"
@@ -304,14 +370,17 @@ def analyze_payload(
     endpoint,
     search=search_concepts,
     record_trace=False,
-    search_time_limit=60,
+    search_time_limit=None,
     _search_cache=None,
     _search_stages=None,
+    match_method="normalized-levenshtein",
 ):
     """Analyze observed JSON fields without transmitting example values or paths."""
+    if match_method not in CONFIDENCE_METHODS:
+        raise ValueError("Unsupported label matching method")
     if not isinstance(payload, (dict, list)):
         raise ValueError("Payload root must be an object or array")
-    if (
+    if search_time_limit is not None and (
         not isinstance(search_time_limit, int)
         or isinstance(search_time_limit, bool)
         or search_time_limit <= 0
@@ -392,14 +461,16 @@ def analyze_payload(
 
     walk(payload, "", "", "", 0)
     cache = _search_cache if _search_cache is not None else {}
-    deadline = time.monotonic() + search_time_limit
+    deadline = (
+        time.monotonic() + search_time_limit if search_time_limit is not None else None
+    )
     for field in fields.values():
         term = field["query"]
         if not term or len(term) > 200:
             if record_trace:
                 field["search_skip_reason"] = "invalid_search_term"
             continue
-        if time.monotonic() >= deadline and term not in cache:
+        if deadline is not None and time.monotonic() >= deadline and term not in cache:
             limitations.add("search time limit reached")
             if record_trace:
                 field["search_skip_reason"] = "search_time_limit_reached"
@@ -446,6 +517,7 @@ def analyze_payload(
     return {
         "report_version": "1.0",
         "operation": "analyze",
+        "confidence_method": match_method,
         "plugin_version": "0.1.0",
         "timestamp": _now(),
         "scope": "observed_sample_only",
@@ -461,6 +533,45 @@ def analyze_payload(
     }
 
 
+def _single_flight(search_once):
+    """Share simultaneous identical searches within one analysis."""
+    in_flight = {}
+    in_flight_lock = threading.Lock()
+
+    def search(term, base_url):
+        key = (term, base_url)
+        with in_flight_lock:
+            future = in_flight.get(key)
+            if future is None:
+                future = concurrent.futures.Future()
+                in_flight[key] = future
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            return copy.deepcopy(future.result())
+        try:
+            result = search_once(term, base_url)
+            future.set_result(result)
+            return result
+        except Exception as exc:
+            if isinstance(exc, OfflineCacheMiss):
+                shared_error = OfflineCacheMiss(exc.cache_info["status"])
+            elif isinstance(exc, ValueError):
+                shared_error = ValueError(str(exc))
+            elif isinstance(exc, OSError):
+                shared_error = OSError(str(exc))
+            else:
+                shared_error = RuntimeError("Vocabulary search failed")
+            future.set_exception(shared_error)
+            raise
+        finally:
+            with in_flight_lock:
+                del in_flight[key]
+
+    return search
+
+
 def analyze_two_stage(
     payload,
     endpoint,
@@ -470,13 +581,16 @@ def analyze_two_stage(
     context=None,
     suggest=None,
     record_trace=False,
-    search_time_limit=60,
+    search_time_limit=None,
+    exact_batch=None,
+    match_method="normalized-levenshtein",
 ):
     """Search exact labels before fallback, then assess only ambiguous fields."""
     stages = {}
     run_cache = {}
+    prepared_exact = {}
 
-    def search(term, base_url):
+    def search_once(term, base_url):
         if term in run_cache and run_cache[term][1] is None:
             result = copy.deepcopy(run_cache[term][0])
             result["cache"] = {
@@ -494,7 +608,12 @@ def analyze_two_stage(
             stages[term] = stage
             return result
         try:
-            exact = exact_search(term)
+            if term in prepared_exact:
+                exact = prepared_exact.pop(term)
+                if isinstance(exact, Exception):
+                    raise exact
+            else:
+                exact = exact_search(term)
             exact_status = "truncated" if exact.get("truncated") else "completed"
             exact_cache = exact.get("cache")
         except OfflineCacheMiss as exc:
@@ -530,6 +649,13 @@ def analyze_two_stage(
         run_cache[term] = (copy.deepcopy(result), None)
         return result
 
+    search = _single_flight(search_once)
+
+    def prepare_exact(terms):
+        missing = [term for term in terms if term not in run_cache]
+        if exact_batch and missing:
+            prepared_exact.update(exact_batch(missing))
+
     report = analyze_payload(
         payload,
         endpoint,
@@ -538,6 +664,7 @@ def analyze_two_stage(
         search_time_limit=search_time_limit,
         _search_cache=run_cache,
         _search_stages=stages,
+        match_method=match_method,
     )
     if review or suggest:
         context, context_info = _payload_llm_context(report["fields"], context)
@@ -579,7 +706,15 @@ def analyze_two_stage(
     _review_candidates(report, pending, review, context, record_trace)
     if suggest:
         _expand_queries(
-            report, endpoint, search, stages, review, suggest, context, record_trace
+            report,
+            endpoint,
+            search,
+            stages,
+            review,
+            suggest,
+            context,
+            record_trace,
+            prepare_exact=prepare_exact,
         )
     report["workflow"] = "exact_then_broad"
     report["llm_requested"] = bool(review)
@@ -647,7 +782,15 @@ def _payload_llm_context(fields, context):
 
 
 def _expand_queries(
-    report, endpoint, search, stages, review, suggest, context, record_trace=False
+    report,
+    endpoint,
+    search,
+    stages,
+    review,
+    suggest,
+    context,
+    record_trace=False,
+    prepare_exact=None,
 ):
     """Search bounded model-suggested alternatives and assess real candidates."""
     fields = [
@@ -702,6 +845,8 @@ def _expand_queries(
         except (ValueError, OSError):
             return None, "Vocabulary search failed"
 
+    if prepare_exact:
+        prepare_exact(list(jobs))
     fields_to_review = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         for term, (result, error) in zip(jobs, pool.map(lookup, jobs)):
@@ -821,7 +966,7 @@ def serialize_semantics(artifact, format):
     }
     if format not in serializers:
         raise ValueError("Unsupported semantic document format")
-    from rdflib import BNode, Dataset, Graph, Literal, Namespace, RDF, URIRef
+    from rdflib import BNode, Dataset, Graph, Literal, Namespace, RDF, URIRef, XSD
 
     vocab = Namespace("urn:odp-sdk:semantics:v1:")
     dataset = (
@@ -831,10 +976,27 @@ def serialize_semantics(artifact, format):
     graph.bind("odpsem", vocab)
     root = BNode()
     graph.add((root, RDF.type, vocab.PayloadSemantics))
-    for key in ("format_version", "scope", "path_notation", "service", "generated_at"):
+    for key in (
+        "format_version",
+        "scope",
+        "path_notation",
+        "service",
+        "generated_at",
+        "confidenceMethod",
+    ):
         value = artifact.get(key)
         if value is not None:
-            graph.add((root, vocab[key], Literal(value)))
+            graph.add(
+                (
+                    root,
+                    vocab[key],
+                    (
+                        Literal(value, datatype=XSD.dateTime)
+                        if key == "generated_at"
+                        else Literal(value)
+                    ),
+                )
+            )
     for path in artifact["unresolved_paths"]:
         graph.add((root, vocab.unresolvedPath, Literal(path)))
     for mapping in artifact["mappings"]:
@@ -846,9 +1008,11 @@ def serialize_semantics(artifact, format):
         ):
             raise ValueError("RDF mapping requires an absolute concept URI")
         graph.add((node, vocab.concept, URIRef(mapping["concept_uri"])))
-        for key in ("structural_path", "observed_pointer", "decision"):
+        if mapping.get("confidence") is not None:
+            graph.add((node, vocab.confidence, Literal(mapping["confidence"])))
+        for key in ("structural_path", "observed_pointer", "decision", "selection"):
             graph.add((node, vocab[key], Literal(mapping[key])))
-        for key in ("match_assessment", "llm_assessment", "discovery"):
+        for key in ("discovery",):
             if mapping.get(key) is not None:
                 graph.add(
                     (
@@ -859,12 +1023,6 @@ def serialize_semantics(artifact, format):
                         ),
                     )
                 )
-        for item in mapping["evidence"]:
-            evidence = BNode()
-            graph.add((node, vocab.evidence, evidence))
-            for key, value in item.items():
-                if value is not None and isinstance(value, (str, int, float, bool)):
-                    graph.add((evidence, vocab[key], Literal(value)))
     return (dataset if dataset is not None else graph).serialize(
         format=serializers[format]
     )
@@ -896,7 +1054,14 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
         if inline
         else {"$ref": artifact_reference}
     )
-    snippet = {"product": {"semantics": {"payloads": {"default": profile}}}}
+    snippet = {
+        "product": {
+            "semantics": {
+                "generatedAt": artifact["generated_at"],
+                "payloads": {"default": profile},
+            }
+        }
+    }
     schema = json.loads(
         (Path(__file__).parent / "data" / "odps-4.3-development.json").read_text(
             encoding="utf-8"
@@ -936,6 +1101,9 @@ def _semantic_document(report, decisions=None, generated_at=None):
             jsonschema.Draft202012Validator(contract).validate(instance)
         except jsonschema.ValidationError as exc:
             raise ValueError("Invalid report or review decisions") from exc
+    confidence_method = report.get("confidence_method", "normalized-levenshtein")
+    if confidence_method not in CONFIDENCE_METHODS:
+        raise ValueError("Unsupported label matching method")
     by_path = {}
     for field in report["fields"]:
         path = field.get("structural_path")
@@ -1000,19 +1168,32 @@ def _semantic_document(report, decisions=None, generated_at=None):
                 "structural_path": path,
                 "observed_pointer": by_path[path]["pointer"],
                 "concept_uri": uri,
-                "evidence": matches[0]["evidence"],
-                "match_assessment": matches[0].get("match_assessment"),
+                "confidence": _match_assessment(
+                    by_path[path].get("query", ""),
+                    matches[0]["evidence"],
+                    confidence_method,
+                )["label_similarity"],
                 "decision": "proposed" if automatic else "accepted",
-                "llm_assessment": (
-                    by_path[path].get("llm_assessment")
-                    if automatic
-                    and (by_path[path].get("llm_assessment") or {}).get("candidate_uri")
-                    == uri
-                    else None
+                "selection": (
+                    "explicit"
+                    if not automatic
+                    else (
+                        "llm"
+                        if (by_path[path].get("llm_assessment") or {}).get(
+                            "candidate_uri"
+                        )
+                        == uri
+                        else "automatic"
+                    )
                 ),
             }
             if matches[0].get("discovery"):
-                mapping["discovery"] = matches[0]["discovery"]
+                mapping["discovery"] = [
+                    {"method": method}
+                    for method in dict.fromkeys(
+                        d["method"] for d in matches[0]["discovery"]
+                    )
+                ]
             mappings.append(mapping)
     unresolved = sorted(set(by_path) - {m["structural_path"] for m in mappings})
     artifact = {
@@ -1022,6 +1203,7 @@ def _semantic_document(report, decisions=None, generated_at=None):
         "path_notation": "JSON Pointer with array indices replaced by *; object-key * escaped as ~2",
         "service": report.get("service"),
         "generated_at": generated_at or _now(),
+        "confidenceMethod": confidence_method,
         "mappings": mappings,
         "unresolved_paths": unresolved,
     }

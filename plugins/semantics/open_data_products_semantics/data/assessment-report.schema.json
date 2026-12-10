@@ -267,6 +267,19 @@
     },
     "profileSchema": {
       "$ref": "#/$defs/uri"
+    },
+    "confidenceMethod": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "normalized-levenshtein",
+        "jaro-winkler",
+        "jaccard"
+      ]
+    },
+    "confidenceNormalization": {
+      "type": "string",
+      "minLength": 1
     }
   },
   "$defs": {
@@ -425,6 +438,11 @@
         "retrievedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "labelSimilarity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     },
@@ -560,6 +578,20 @@
           "items": {
             "$ref": "#/$defs/score"
           }
+        },
+        "confidence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },
@@ -581,6 +613,14 @@
         },
         "conceptUri": {
           "$ref": "#/$defs/uri"
+        },
+        "confidence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
         }
       },
       "allOf": [

@@ -1,6 +1,7 @@
 """Run semantics operations from the SDK command bridge."""
 
 import json
+import copy
 import os
 import sys
 from dataclasses import replace
@@ -78,10 +79,30 @@ def _product_context(product):
     return "\n".join(texts)[:4000]
 
 
+class _QuotedTimestamp(str):
+    """Keep ODPS date-time values as strings in YAML readers."""
+
+
+class _SemanticsDumper(yaml.SafeDumper):
+    pass
+
+
+_SemanticsDumper.add_representer(
+    _QuotedTimestamp,
+    lambda dumper, value: dumper.represent_scalar(
+        "tag:yaml.org,2002:str", value, style='"'
+    ),
+)
+
+
 def _serialize_odps(path, value):
     if path.suffix.lower() == ".json":
         return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-    return yaml.safe_dump(value, sort_keys=False, allow_unicode=True)
+    data = copy.deepcopy(value)
+    semantics = data.get("product", {}).get("semantics", {})
+    if isinstance(semantics, dict) and isinstance(semantics.get("generatedAt"), str):
+        semantics["generatedAt"] = _QuotedTimestamp(semantics["generatedAt"])
+    return yaml.dump(data, Dumper=_SemanticsDumper, sort_keys=False, allow_unicode=True)
 
 
 def _check_product_semantics(product):
@@ -161,40 +182,21 @@ def _assessed_artifact(report, report_path, decisions):
         if previous and previous["concept_uri"] == decision["uri"]:
             mapping = dict(previous)
             mapping["decision"] = "accepted"
-            mapping["llm_assessment"] = None
+            mapping["selection"] = "explicit"
         else:
-            evidence = {
-                key: candidate[key]
-                for key in ("label", "definition")
-                if candidate.get(key)
-            }
             discoveries = []
             for entry in candidate.get("discovery", []):
-                if (
-                    entry.get("query")
-                    and entry["queryOrigin"] in ("original", "llmSuggested")
-                    and entry["searchMethod"] in ("exactLabel", "broad")
-                ):
-                    discoveries.append(
-                        {
-                            "method": (
-                                "direct_"
-                                if entry["queryOrigin"] == "original"
-                                else "llm_suggested_"
-                            )
-                            + (
-                                "exact"
-                                if entry["searchMethod"] == "exactLabel"
-                                else "broad"
-                            ),
-                            "query": entry["query"],
-                        }
-                    )
-            evidence["match_type"] = (
-                "exact"
-                if any(d["method"] == "direct_exact" for d in discoveries)
-                else "other"
-            )
+                if entry.get("queryOrigin") in (
+                    "original",
+                    "llmSuggested",
+                ) and entry.get("searchMethod") in ("exactLabel", "broad"):
+                    method = (
+                        "direct_"
+                        if entry["queryOrigin"] == "original"
+                        else "llm_suggested_"
+                    ) + ("exact" if entry["searchMethod"] == "exactLabel" else "broad")
+                    if {"method": method} not in discoveries:
+                        discoveries.append({"method": method})
             mapping = {
                 "structural_path": path,
                 "observed_pointer": (
@@ -203,10 +205,9 @@ def _assessed_artifact(report, report_path, decisions):
                     else path.replace("~2", "*")
                 ),
                 "concept_uri": decision["uri"],
-                "evidence": [evidence],
-                "match_assessment": None,
-                "llm_assessment": None,
+                "confidence": candidate.get("confidence"),
                 "decision": "accepted",
+                "selection": "explicit",
             }
             if discoveries:
                 mapping["discovery"] = discoveries
@@ -266,6 +267,7 @@ def _write_odps(
         payloads["default"] = {
             "artifact": payloads["default"],
             "report": {"$ref": assessment_reference},
+            "confidenceMethod": document["confidenceMethod"],
         }
     if args.product:
         product_path = Path(args.product).resolve()
@@ -280,6 +282,7 @@ def _write_odps(
             )
         _check_product_semantics(product)
         semantics = product["product"].setdefault("semantics", {})
+        semantics["generatedAt"] = odps["product"]["semantics"]["generatedAt"]
         payloads = semantics.setdefault("payloads", {})
         payloads["default"] = odps["product"]["semantics"]["payloads"]["default"]
         _validate_product(product)
@@ -456,8 +459,13 @@ def run(args):
                         "--llm requires sparql_url in the semantics connection"
                     )
                 model_used = []
+                search_time_limit = getattr(args, "search_time_limit", None)
+                if search_time_limit is None:
+                    search_time_limit = getattr(
+                        profile, "search_time_limit_seconds", 60
+                    )
                 if profile.sparql_url:
-                    from .sparql import search_exact
+                    from .sparql import search_exact, search_exact_batch
 
                     sparql_profile = replace(
                         profile,
@@ -518,6 +526,28 @@ def run(args):
                             ),
                         )
 
+                    def exact_many(terms):
+                        search_profile = CredentialSnapshot(sparql_profile)
+                        return cache.search_many(
+                            terms,
+                            search_profile,
+                            args.language,
+                            args.match_method,
+                            "exact",
+                            lambda batch: search_exact_batch(
+                                batch,
+                                profile=search_profile,
+                                language=args.language,
+                                match_method=args.match_method,
+                            ),
+                            lambda term: search_exact(
+                                term,
+                                profile=search_profile,
+                                language=args.language,
+                                match_method=args.match_method,
+                            ),
+                        )
+
                     result = analyze_two_stage(
                         load_json(args.input),
                         endpoint,
@@ -527,7 +557,9 @@ def run(args):
                         context,
                         suggest=suggest,
                         record_trace=True,
-                        search_time_limit=getattr(args, "search_time_limit", 60),
+                        search_time_limit=search_time_limit,
+                        exact_batch=exact_many if args.llm else None,
+                        match_method=args.match_method,
                     )
                     result["exact_service"] = sparql_profile.base_url
                     result["exact_language"] = args.language
@@ -537,9 +569,10 @@ def run(args):
                         endpoint,
                         search=broad,
                         record_trace=True,
-                        search_time_limit=getattr(args, "search_time_limit", 60),
+                        search_time_limit=search_time_limit,
+                        match_method=args.match_method,
                     )
-                document = _semantic_document(result, generated_at=result["timestamp"])
+                document = _semantic_document(result)
                 from .assessment import build_assessment
 
                 def relative(target, base):
