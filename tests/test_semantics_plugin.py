@@ -414,6 +414,7 @@ def test_selectable_exact_method(monkeypatch):
     )
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
     from open_data_products_semantics.core import analyze_two_stage
 
@@ -485,8 +486,9 @@ def test_two_stage_no_candidates_and_provider_failure_are_explicit():
     assert report["fields"][0]["exact_search_status"] == "failed"
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_llm_rejects_hallucinated_uri_and_invalid_confidence():
-    from open_data_products_semantics.llm import assess_fields
+    from professional_semantics.llm import assess_fields
 
     fields = [
         {
@@ -535,8 +537,9 @@ def test_sparql_exact_query_encodes_term_and_preserves_graphs(monkeypatch):
     assert result["candidates"][0]["match_assessment"]["label_similarity"] == 100
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_llm_uses_untrusted_context_and_produces_auditable_suggestion():
-    from open_data_products_semantics.llm import assess_fields
+    from professional_semantics.llm import assess_fields
 
     fields = [
         {
@@ -593,6 +596,7 @@ def test_sparql_error_falls_back_but_marks_report_partial():
     assert report["fields"][0]["status"] == "no_candidates"
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_cli_llm_is_opt_in_and_uses_configured_provider(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
     from open_data_products import generation
@@ -854,6 +858,7 @@ def test_analyze_updates_odps_product_in_one_command(tmp_path, monkeypatch, caps
     )
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_llm_can_use_product_context_without_payload_values(
     tmp_path, monkeypatch, capsys
 ):
@@ -1360,6 +1365,7 @@ def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
     assert report["summary"]["not_searched"] == 0
 
 
+@pytest.mark.usefixtures("professional_semantics")
 @pytest.mark.parametrize(
     "bad_items",
     [
@@ -1400,7 +1406,7 @@ def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
     ],
 )
 def test_llm_invalid_field_does_not_discard_other_fields(bad_items):
-    from open_data_products_semantics.llm import assess_fields
+    from professional_semantics.llm import assess_fields
 
     fields = [
         {
@@ -1438,9 +1444,10 @@ def test_llm_invalid_field_does_not_discard_other_fields(bad_items):
     assert result["/last"]["candidate_uri"] == "urn:last"
 
 
+@pytest.mark.usefixtures("professional_semantics")
 def test_llm_one_invalid_field_marks_partial_and_keeps_valid_suggestions():
     from open_data_products_semantics.core import analyze_two_stage
-    from open_data_products_semantics.llm import assess_fields
+    from professional_semantics.llm import assess_fields
 
     response = {
         "assessments": [

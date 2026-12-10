@@ -111,3 +111,13 @@ def isolated_cli_generation_configuration(tmp_path, monkeypatch):
         return original(config_path, env_file, **kwargs)
 
     monkeypatch.setattr(_config_setup, "require_llm_configuration", resolve)
+
+
+@pytest.fixture
+def professional_semantics(monkeypatch):
+    """Exercise optional commercial integration when its package is available."""
+    plugin = pytest.importorskip("professional_semantics")
+    plugin.clear_authorization()
+    monkeypatch.setattr(plugin.licensing, "require_entitlement", lambda: None)
+    yield plugin
+    plugin.clear_authorization()

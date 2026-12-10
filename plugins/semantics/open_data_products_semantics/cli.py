@@ -22,6 +22,7 @@ from .core import (
     _semantic_document,
     _now,
     _professional_scorer,
+    _professional_workflow,
 )
 from .cache import CredentialSnapshot, OfflineCacheMiss, VocabularyCache
 from open_data_products.integrations.config import (
@@ -319,8 +320,12 @@ def run(args):
             print("Vocabulary cache cleared")
             return 0
         if args.semantics_action in ("search", "analyze"):
-            if args.match_method in ("jaro-winkler", "jaccard"):
+            professional_method = args.match_method in ("jaro-winkler", "jaccard")
+            use_llm = args.semantics_action == "analyze" and args.llm
+            if professional_method:
                 _professional_scorer(args.match_method, fresh=True)
+            if use_llm:
+                _professional_workflow(fresh=not professional_method)
             from open_data_products._guided_handoff import (
                 _default_env_file,
                 _load_env_file,
@@ -502,13 +507,13 @@ def run(args):
                             return llm_client[0]
 
                         def review(fields, context):
-                            from .llm import assess_fields
+                            from professional_semantics.llm import assess_fields
 
                             client, model = configured_model()
                             return assess_fields(fields, context, client, model)
 
                         def suggest(fields, context):
-                            from .llm import suggest_search_terms
+                            from professional_semantics.llm import suggest_search_terms
 
                             client, model = configured_model()
                             return suggest_search_terms(fields, context, client, model)

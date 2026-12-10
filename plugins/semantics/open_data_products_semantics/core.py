@@ -100,6 +100,25 @@ def _professional_scorer(method, fresh=False):
     return professional_semantics.get_scorer(method)
 
 
+def _professional_workflow(fresh=False):
+    """Load and authorize the optional LLM workflow."""
+    try:
+        import professional_semantics
+    except ImportError as exc:
+        if exc.name == "professional_semantics":
+            raise ValueError(
+                "--llm requires the professional-semantics extension"
+            ) from None
+        raise ValueError(
+            "Cannot load professional-semantics; check its installation and dependencies"
+        ) from None
+    if not callable(getattr(professional_semantics, "get_llm_workflow", None)):
+        raise ValueError("Upgrade professional-semantics to use --llm")
+    if fresh:
+        professional_semantics.clear_authorization()
+    return professional_semantics.get_llm_workflow()
+
+
 def _match_assessment(term, evidence, method="normalized-levenshtein"):
     """Measure label similarity without claiming semantic confidence."""
 
@@ -322,21 +341,6 @@ def _query(name):
     return re.sub(r"[_\-]+", " ", name).strip().lower()
 
 
-def _valid_suggested_terms(terms):
-    """Validate bounded search terms at the model and search boundaries."""
-    return (
-        isinstance(terms, list)
-        and len(terms) <= 2
-        and all(
-            isinstance(term, str)
-            and bool(term.strip())
-            and len(term) <= 200
-            and not any(ord(char) < 32 for char in term)
-            for term in terms
-        )
-    )
-
-
 def _discovery(candidate, method, query):
     """Record the query and its original label score for a candidate."""
     discovery = {"method": method, "query": query}
@@ -500,7 +504,7 @@ def analyze_payload(
         "report_version": "1.0",
         "operation": "analyze",
         "confidence_method": match_method,
-        "plugin_version": "0.1.1.dev0",
+        "plugin_version": "0.1.2.dev0",
         "timestamp": _now(),
         "scope": "observed_sample_only",
         "service": endpoint.rstrip("/"),
@@ -568,6 +572,7 @@ def analyze_two_stage(
     match_method="normalized-levenshtein",
 ):
     """Search exact labels before fallback, then assess only ambiguous fields."""
+    workflow = _professional_workflow() if review or suggest else None
     stages = {}
     run_cache = {}
     prepared_exact = {}
@@ -649,7 +654,7 @@ def analyze_two_stage(
         match_method=match_method,
     )
     if review or suggest:
-        context, context_info = _payload_llm_context(report["fields"], context)
+        context, context_info = workflow._payload_llm_context(report["fields"], context)
         report["llm_context"] = context_info
         if context_info["truncated"]:
             report["partial"] = True
@@ -685,9 +690,10 @@ def analyze_two_stage(
             or stage["exact_search_status"] != "completed"
         ):
             pending.append(field)
-    _review_candidates(report, pending, review, context, record_trace)
+    if review:
+        workflow._review_candidates(report, pending, review, context, record_trace)
     if suggest:
-        _expand_queries(
+        workflow._expand_queries(
             report,
             endpoint,
             search,
@@ -701,235 +707,6 @@ def analyze_two_stage(
     report["workflow"] = "exact_then_broad"
     report["llm_requested"] = bool(review)
     return report
-
-
-def _review_candidates(report, fields, review, context, record_trace, expanded=False):
-    """Assess candidate batches and retain per-field failures and history."""
-    if not review or not fields:
-        return
-    if record_trace and not expanded:
-        for field in fields:
-            field["initial_review_candidates"] = [c["uri"] for c in field["candidates"]]
-    try:
-        assessments = review(fields, context)
-    except Exception:
-        assessments = {}
-    for field in fields:
-        if record_trace and expanded:
-            field["expanded_review_candidates"] = [
-                c["uri"] for c in field["candidates"]
-            ]
-        if expanded and "llm_assessment" in field:
-            field["initial_llm_assessment"] = copy.deepcopy(field["llm_assessment"])
-        result = assessments.get(field["structural_path"], {"status": "failed"})
-        if result.get("status") == "failed":
-            report["partial"] = True
-            if "LLM assessment failed" not in report["limitations"]:
-                report["limitations"].append("LLM assessment failed")
-        else:
-            result = dict(result, calibrated=False)
-            if not expanded:
-                result.setdefault("status", "suggested")
-        field["llm_assessment"] = result
-
-
-def _payload_llm_context(fields, context):
-    """Build bounded domain-neutral model context from observed structure only."""
-    if context is not None and (not isinstance(context, str) or len(context) > 4000):
-        raise ValueError("LLM context must contain at most 4000 characters")
-    supplied = bool(context and context.strip())
-    prefix = (
-        context.strip()
-        if supplied
-        else "No domain description was provided. Infer only what is supported by the observed field names, structure and types; do not assume units or meanings."
-    )
-    marker = "\nObserved payload fields (paths and types only): "
-    items = []
-    for field in fields:
-        item = {"path": field["structural_path"], "types": field["types"]}
-        if field.get("array_element_types"):
-            item["array_element_types"] = field["array_element_types"]
-        proposed = json.dumps(items + [item], ensure_ascii=False, separators=(",", ":"))
-        if len(prefix) + len(marker) + len(proposed) > 4000:
-            break
-        items.append(item)
-    if items:
-        prefix += marker + json.dumps(items, ensure_ascii=False, separators=(",", ":"))
-    return prefix, {
-        "source": "provided_and_payload_structure" if supplied else "payload_structure",
-        "fields_included": len(items),
-        "fields_total": len(fields),
-        "truncated": len(items) < len(fields),
-    }
-
-
-def _expand_queries(
-    report,
-    endpoint,
-    search,
-    stages,
-    review,
-    suggest,
-    context,
-    record_trace=False,
-    prepare_exact=None,
-):
-    """Search bounded model-suggested alternatives and assess real candidates."""
-    fields = [
-        f
-        for f in report["fields"]
-        if f["status"] == "no_candidates"
-        or (f.get("llm_assessment") or {}).get("status") == "no_suitable_candidate"
-    ]
-    if not fields:
-        return
-    try:
-        suggestions = suggest(fields, context)
-    except Exception:
-        suggestions = {}
-    if not isinstance(suggestions, dict):
-        suggestions = {}
-    jobs = {}
-    for field in fields:
-        proposal = suggestions.get(field["structural_path"], {"status": "failed"})
-        terms = proposal.get("terms", []) if isinstance(proposal, dict) else None
-        if (
-            not isinstance(proposal, dict)
-            or proposal.get("status")
-            not in (
-                "suggested",
-                "no_suggestions",
-            )
-            or not _valid_suggested_terms(terms)
-        ):
-            field["llm_query_suggestions"] = {"status": "failed"}
-            report["partial"] = True
-            if "LLM query suggestion failed" not in report["limitations"]:
-                report["limitations"].append("LLM query suggestion failed")
-            continue
-        field["llm_query_suggestions"] = proposal
-        field["alternative_searches"] = []
-        used = set()
-        for term in terms:
-            term = " ".join(term.split())
-            normalized = unicodedata.normalize("NFKC", term).casefold()
-            if (
-                normalized == unicodedata.normalize("NFKC", field["query"]).casefold()
-                or normalized in used
-            ):
-                continue
-            used.add(normalized)
-            jobs.setdefault(term, []).append(field)
-
-    def lookup(term):
-        try:
-            return search(term, endpoint), None
-        except (ValueError, OSError):
-            return None, "Vocabulary search failed"
-
-    if prepare_exact:
-        prepare_exact(list(jobs))
-    fields_to_review = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        for term, (result, error) in zip(jobs, pool.map(lookup, jobs)):
-            stage = stages.get(term, {})
-            for field in jobs[term]:
-                details = {
-                    "query": term,
-                    "status": "failed" if error else "completed",
-                    "candidate_uris": [],
-                }
-                details.update(stage)
-                field["alternative_searches"].append(details)
-                if error:
-                    if not field["candidates"]:
-                        field["status"] = "search_failed"
-                    report["partial"] = True
-                    if (
-                        "alternative vocabulary search failed"
-                        not in report["limitations"]
-                    ):
-                        report["limitations"].append(
-                            "alternative vocabulary search failed"
-                        )
-                    continue
-                if stage.get("exact_search_status") == "failed":
-                    report["partial"] = True
-                    if "alternative exact search failed" not in report["limitations"]:
-                        report["limitations"].append("alternative exact search failed")
-                details["candidate_uris"] = [c["uri"] for c in result["candidates"]]
-                details["retrieved_at"] = result.get("retrieved_at")
-                if "cache" in result:
-                    details["cache"] = result["cache"]
-                details["search_truncated"] = result.get("truncated", False)
-                if details["search_truncated"]:
-                    field["search_truncated"] = True
-                    report["partial"] = True
-                    if "candidate limit reached" not in report["limitations"]:
-                        report["limitations"].append("candidate limit reached")
-                found = []
-                for original in result["candidates"]:
-                    candidate = copy.deepcopy(original)
-                    candidate["discovery"] = [
-                        _discovery(
-                            candidate,
-                            "llm_suggested_" + stage.get("search_stage", "broad"),
-                            term,
-                        )
-                    ]
-                    existing = next(
-                        (
-                            c
-                            for c in field["candidates"]
-                            if c["uri"] == candidate["uri"]
-                        ),
-                        None,
-                    )
-                    if existing is not None:
-                        for provenance in candidate["discovery"]:
-                            if provenance not in existing.setdefault("discovery", []):
-                                existing["discovery"].append(provenance)
-                        for evidence in candidate.get("evidence", []):
-                            if evidence not in existing["evidence"]:
-                                existing["evidence"].append(evidence)
-                    else:
-                        found.append(candidate)
-                if found:
-                    combined = field["candidates"] + found
-
-                    def priority(candidate):
-                        methods = {
-                            item.get("method")
-                            for item in candidate.get("discovery", [])
-                        }
-                        if "llm_suggested_exact" in methods:
-                            return 0
-                        if "llm_suggested_broad" in methods:
-                            return 1
-                        return 2
-
-                    combined.sort(key=priority)
-                    if len(combined) > MAX_CANDIDATES:
-                        field["search_truncated"] = True
-                        report["partial"] = True
-                        if "candidate limit reached" not in report["limitations"]:
-                            report["limitations"].append("candidate limit reached")
-                    field["candidates"] = combined[:MAX_CANDIDATES]
-                if result["candidates"]:
-                    field["status"] = "needs_review"
-                    fields_to_review[field["structural_path"]] = field
-    _review_candidates(
-        report,
-        list(fields_to_review.values()),
-        review,
-        context,
-        record_trace,
-        expanded=True,
-    )
-    report["summary"] = {
-        status: sum(f["status"] == status for f in report["fields"])
-        for status in ("needs_review", "no_candidates", "not_searched", "search_failed")
-    }
 
 
 def serialize_semantics(artifact, format):

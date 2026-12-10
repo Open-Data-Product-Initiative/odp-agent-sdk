@@ -74,7 +74,7 @@ def add_semantics_parser(subparsers):
     analyze.add_argument(
         "--llm",
         action="store_true",
-        help="Use the configured model to suggest vocabulary searches and assess candidates",
+        help="Use professional-semantics for LLM-assisted vocabulary search and assessment",
     )
     analyze.add_argument(
         "--context",
