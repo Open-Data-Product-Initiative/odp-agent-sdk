@@ -78,7 +78,7 @@ def test_unified_cli_help_uses_compact_command_metavar(
     assert "open-data-products COMMAND --help" in help_text
     assert "open-data-products validate product.yaml" in help_text
     assert "open-data-products handover prepare --input brief.md" in help_text
-    assert "open-data-products jira deliver --input WORKSPACE" in help_text
+    assert "professional-jira deliver --input WORKSPACE" in help_text
     assert (
         'open-data-products openmetadata products create products/ --domain "Banking"'
         in help_text
@@ -106,7 +106,7 @@ def test_unified_cli_generate_help_is_provider_neutral(
             [],
             [
                 "handover prepare --input",
-                "jira deliver --input WORKSPACE",
+                "professional-jira deliver --input WORKSPACE",
                 '--domain "Banking"',
             ],
         ),
@@ -127,15 +127,7 @@ def test_unified_cli_generate_help_is_provider_neutral(
                 "not business approval",
             ],
         ),
-        (
-            ["jira", "deliver"],
-            [
-                "JIRA_PROJECT",
-                "JIRA_ISSUE_TYPE_ID",
-                "WORKSPACE is printed by handover prepare",
-                "inspect Jira before retrying",
-            ],
-        ),
+        (["jira"], ["Read or search Jira Cloud issues"]),
         (["openmetadata"], ['--domain "Banking"']),
         (
             ["openmetadata", "products", "create"],
@@ -305,7 +297,7 @@ def test_integration_leaf_help_explains_common_options(capsys):
         (["config", "connections", "edit"], "--name", "--copy-prompts-to"),
         (["config", "credentials", "set"], "hidden prompt", "--copy-to"),
         (["config", "test"], "may incur cost", "--copy-to"),
-        (["jira", "deliver"], "--input", "--package-url"),
+        (["jira"], "--limit", "--package-url"),
     ],
 )
 def test_guided_leaf_help_only_shows_relevant_options(

@@ -163,8 +163,8 @@ def test_mcp_manifest_is_json_serializable_and_preserves_tool_contracts() -> Non
     assert classes["export_dprod"] == "state-changing"
     assert classes["create_implementation_handover"] == "state-changing"
     assert classes["create_business_odps_draft"] == "state-changing"
-    assert classes["create_jira_issue"] == "state-changing"
-    assert classes["deliver_jira_handover"] == "state-changing"
+    assert "create_jira_issue" not in classes
+    assert "deliver_jira_handover" not in classes
     assert all(
         tool_class == "safe"
         for tool_name, tool_class in classes.items()
@@ -179,8 +179,6 @@ def test_mcp_manifest_is_json_serializable_and_preserves_tool_contracts() -> Non
             "export_dprod",
             "create_implementation_handover",
             "create_business_odps_draft",
-            "create_jira_issue",
-            "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
             "catalog_create_version",

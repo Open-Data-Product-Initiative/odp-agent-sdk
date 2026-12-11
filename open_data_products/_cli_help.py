@@ -76,41 +76,6 @@ def show_focused_help(argv):
         if value.startswith("-"):
             break
         path.append(value)
-    if len(path) >= 2 and path[:2] == ["jira", "deliver"]:
-        parser = argparse.ArgumentParser(
-            prog="open-data-products jira deliver",
-            description="Deliver a prepared handover to Jira Cloud. Human mode reviews interactively; agent mode creates issues without prompts. Requires JIRA_PROJECT and JIRA_ISSUE_TYPE_ID.",
-            epilog="Examples: open-data-products jira deliver --input WORKSPACE; open-data-products jira deliver --input results.json --mode agent > jira-results.json. WORKSPACE is printed by handover prepare; inspect Jira before retrying an unknown outcome.",
-        )
-        parser.add_argument(
-            "--input",
-            required=True,
-            metavar="WORKSPACE",
-            help="Prepared workspace, folder of workspaces, or handover results JSON",
-        )
-        parser.add_argument(
-            "--connections", help="Connection configuration (default: connections.yaml)"
-        )
-        parser.add_argument(
-            "--connection", help="Named Jira connection (default: jira)"
-        )
-        parser.add_argument("--fields", help="JSON file of required Jira custom fields")
-        parser.add_argument(
-            "--json",
-            action="store_true",
-            help="Emit delivery results as JSON",
-        )
-        parser.add_argument(
-            "--env-file", help="Environment file (default: local .env, if present)"
-        )
-        parser.add_argument(
-            "--mode",
-            choices=("human", "agent"),
-            default="human",
-            help="human: review interactively (default); agent: create issues without prompts and emit JSON",
-        )
-        parser.print_help()
-        return True
     if len(path) < 2 or path[0] != "config":
         return False
     domain = path[1]

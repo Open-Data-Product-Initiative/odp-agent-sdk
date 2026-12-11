@@ -32,8 +32,7 @@ from ..generation import (
     resolve_generation_settings,
 )
 from ..generation.prompts import load_source_documents as load_generation_source
-from ..handoff import _discovery_package_context, handoff_jira_request
-from ..integrations.jira import JiraCloudAdapter, JiraIssueRequest, load_jira_connection
+from ..handoff import _discovery_package_context
 from ..source_documents.documents import load_source_documents
 from ._response import json_envelope
 
@@ -376,150 +375,9 @@ def create_implementation_handover(args):
             "change": "openspec/changes/" + args["change_name"],
             "package": "handoff.zip",
             "odcs_draft": "supporting/odcs-draft.yaml",
-            "next_step": "Review the draft and use review_jira_handover before delivery.",
+            "next_step": "Review the draft and use the professional Jira plugin for delivery.",
         }
     )
-
-
-def _jira(args):
-    _load_env_file(_default_env_file(args.get("env_file")))
-    return JiraCloudAdapter(
-        load_jira_connection(
-            args.get("connections", "connections.yaml"), args.get("connection", "jira")
-        )
-    )
-
-
-def _general_issue(args):
-    return JiraIssueRequest(
-        args["project"],
-        args["issue_type_id"],
-        args["summary"],
-        args["description"],
-        args.get("fields") or {},
-        tuple(args.get("attachments") or ()),
-    )
-
-
-def _handover_issue(args):
-    issue = handoff_jira_request(
-        args["change"],
-        project=args["project"],
-        issue_type_id=args["issue_type_id"],
-        package_attachment=args.get("package_attachment"),
-        package_url=args.get("package_url"),
-        shared_filesystem=args.get("shared_filesystem"),
-        business_url=args.get("business_url"),
-        product_url=args.get("product_url"),
-        fields=args.get("fields") or {},
-        attachments=tuple(args.get("attachments") or ()),
-    )
-    if "Business document: not supplied;" in issue.description:
-        raise ValueError(
-            "Provide an accessible business source URL or attachment before Jira delivery"
-        )
-    return issue
-
-
-def _review(adapter, issue, *, handover_args=None):
-    value = adapter.review_issue(issue)
-    result = {
-        "destination": value["destination"],
-        "destination_url": adapter.connection.base_url,
-        "project": value["project"],
-        "issue_type_id": value["issue_type_id"],
-        "summary": value["summary"],
-        "reviewed_sha256": value["reviewed_sha256"],
-        "attachments": value["attachments"],
-        "possible_duplicate_keys": [x.get("key") for x in value["possible_duplicates"]],
-        "duplicate_warning": value["duplicate_warning"],
-        "review_note": "Review the supplied issue text or handover package and accessibility before approval. The digest binds destination, issue content and attachments.",
-    }
-    if handover_args is not None:
-        method = (
-            "attachment"
-            if handover_args.get("package_attachment")
-            else (
-                "shared_filesystem"
-                if handover_args.get("shared_filesystem")
-                else "https"
-            )
-        )
-        result["delivery_access"] = {
-            "package_method": method,
-            "business_source": (
-                "https" if handover_args.get("business_url") else "attachment"
-            ),
-            "assumption": "The coding assistant must be able to access the selected package and source; shared filesystems must actually be shared.",
-        }
-    return json_envelope(result)
-
-
-def review_jira_issue(args):
-    return _review(_jira(args), _general_issue(args))
-
-
-def review_jira_handover(args):
-    return _review(_jira(args), _handover_issue(args), handover_args=args)
-
-
-def _create(adapter, issue, args):
-    journal = Path(args["journal_file"]).expanduser()
-    if (
-        journal.is_symlink()
-        or not journal.parent.is_dir()
-        or journal.parent.is_symlink()
-    ):
-        raise ValueError(
-            "Journal parent must be an existing directory; symlinks are not allowed"
-        )
-    try:
-        fd = os.open(str(journal), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        raise ValueError(
-            "Execution journal already exists; inspect Jira before retrying"
-        ) from None
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-
-        def record(value):
-            handle.seek(0)
-            handle.truncate()
-            json.dump(value, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-
-        record({"status": "pending", "reviewed_sha256": args["reviewed_sha256"]})
-        try:
-            result = adapter.create_issue(
-                issue, reviewed_sha256=args["reviewed_sha256"]
-            )
-        except Exception:
-            record(
-                {
-                    "status": "unknown_or_failed",
-                    "next_step": "Inspect Jira before retrying.",
-                }
-            )
-            raise
-        status = "partial" if result.get("attachment_failures") else "created"
-        result["status"] = status
-        record({"status": status, "result": result})
-    if status == "partial":
-        result["warning"] = (
-            "Some attachments failed or have unknown outcomes; inspect Jira before retrying."
-        )
-    envelope = json_envelope(result)
-    if status == "partial":
-        envelope["isError"] = True
-    return envelope
-
-
-def create_jira_issue(args):
-    return _create(_jira(args), _general_issue(args), args)
-
-
-def deliver_jira_handover(args):
-    return _create(_jira(args), _handover_issue(args), args)
 
 
 def _guard(handler):
@@ -590,27 +448,7 @@ def tool_definitions(object_schema):
         "business_product_id": string,
         "include_full_business": {"type": "boolean"},
     }
-    common = {
-        "connections": string,
-        "connection": string,
-        "env_file": string,
-        "project": string,
-        "issue_type_id": string,
-        "fields": {"type": "object"},
-        "attachments": {"type": "array", "items": string},
-    }
-    issue = {**common, "summary": string, "description": string}
-    handover = {
-        **common,
-        "change": string,
-        "package_attachment": string,
-        "package_url": string,
-        "shared_filesystem": string,
-        "business_url": string,
-        "product_url": string,
-    }
     reviewed = {"reviewed_sha256": string}
-    journal = {"journal_file": string}
     definitions = [
         (
             "preview_business_handover",
@@ -650,45 +488,6 @@ def tool_definitions(object_schema):
             ],
             create_implementation_handover,
         ),
-        (
-            "review_jira_issue",
-            "Review a general Jira Cloud issue before creation.",
-            "safe",
-            issue,
-            ["project", "issue_type_id", "summary", "description"],
-            review_jira_issue,
-        ),
-        (
-            "create_jira_issue",
-            "Create a reviewed general Jira issue once and record its outcome.",
-            "state-changing",
-            {**issue, **reviewed, **journal},
-            [
-                "project",
-                "issue_type_id",
-                "summary",
-                "description",
-                "reviewed_sha256",
-                "journal_file",
-            ],
-            create_jira_issue,
-        ),
-        (
-            "review_jira_handover",
-            "Review Jira delivery of a handover and its accessible sources.",
-            "safe",
-            handover,
-            ["change", "project", "issue_type_id"],
-            review_jira_handover,
-        ),
-        (
-            "deliver_jira_handover",
-            "Deliver a reviewed handover to Jira once and record its outcome.",
-            "state-changing",
-            {**handover, **reviewed, **journal},
-            ["change", "project", "issue_type_id", "reviewed_sha256", "journal_file"],
-            deliver_jira_handover,
-        ),
     ]
     descriptions = {
         "business_document": "Business document path. Review it before authorizing provider use.",
@@ -704,22 +503,7 @@ def tool_definitions(object_schema):
         "asset_id": "Optional selected catalog asset identifier.",
         "business_product_id": "Optional explicit business product identifier.",
         "include_full_business": "Explicitly include the full business text in the package.",
-        "connections": "Named connection configuration path; defaults to connections.yaml.",
-        "connection": "Jira connection name; defaults to jira.",
-        "project": "Jira project key or ID.",
-        "issue_type_id": "Jira issue type ID.",
-        "fields": "Jira custom fields; core issue fields cannot be overridden.",
-        "attachments": "Explicit local file attachments; review hashes and accessibility.",
-        "summary": "General issue summary.",
-        "description": "General issue description in Markdown.",
-        "change": "Generated OpenSpec change directory.",
-        "package_attachment": "Package ZIP; choose exactly one package delivery method.",
-        "package_url": "Accessible HTTPS package reference.",
-        "shared_filesystem": "Package reference on a filesystem shared with the assistant.",
-        "business_url": "Accessible HTTPS business source reference.",
-        "product_url": "Accessible HTTPS ODPS source reference where supported.",
         "reviewed_sha256": "Exact digest returned by the corresponding review tool.",
-        "journal_file": "New local execution journal; inspect Jira before retrying any existing journal.",
     }
     return [
         {

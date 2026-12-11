@@ -118,7 +118,6 @@ from .handoff import (
     HandoffPreview,
     preview_handoff,
     generate_handoff,
-    handoff_jira_request,
 )
 from ._handoff_implementation import (
     ImplementationHandoffPreview,
@@ -480,13 +479,10 @@ __all__ = [
     "write_dprod_export",
     "JiraCloudAdapter",
     "JiraConnection",
-    "JiraIssueRequest",
-    "JiraUnknownOutcome",
     "load_jira_connection",
     "HandoffPreview",
     "preview_handoff",
     "generate_handoff",
-    "handoff_jira_request",
     "ImplementationHandoffPreview",
     "preview_implementation_handoff",
     "generate_implementation_handoff",
@@ -530,8 +526,6 @@ def __getattr__(name):
     if name in {
         "JiraCloudAdapter",
         "JiraConnection",
-        "JiraIssueRequest",
-        "JiraUnknownOutcome",
         "load_jira_connection",
     }:
         from .integrations import jira

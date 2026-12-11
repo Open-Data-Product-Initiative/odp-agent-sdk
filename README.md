@@ -121,7 +121,7 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 | LLM generation | Generate ODPC fragments, ODPG graphs, and ODPS product YAML from source notes using local or hosted providers |
 | OpenMetadata | Connect, review and create products, manage domains, compare retrieved metadata, and attach ODCS contracts |
 | Coding-assistant handover | Prepare OpenSpec planning drafts, enriched ODPS and a separate ODCS draft from business documents, with optional metadata discovery |
-| Jira Cloud | Review and deliver handover packages, or create general issues through a reusable Jira adapter |
+| Jira Cloud | Read and search issues; reviewed issue creation and handover delivery use the professional Jira plugin |
 | Data Contracts | Wrap ODCS 3.0/3.1/3.2 contracts into conservative ODPS 4.2 drafts, resolve ODPS contract references, validate external contracts through optional `datacontract-cli`, extract schemas, check alignment, and generate reports |
 | DCAT Catalog Intelligence | Inspect supplied DCAT RDF with evidence-bounded findings, render an offline report, and convert explicitly selected resources to private ODPS 4.2 drafts |
 | DPROD interoperability | Validate explicit OMG DPROD 1.0 Beta 2 products offline, create ODPS 4.2 drafts, and export deterministic DPROD RDF with loss reports |
@@ -239,13 +239,12 @@ open-data-products product wrap-contract --input contract.yaml --output product.
 
 Prepare a coding-assistant handover from one business document or a folder:
 
-The handover and Jira commands require SDK 0.9.0 or later. Check the installed
-version with `open-data-products --version`.
+Handover preparation is in the SDK. Jira delivery requires the separately distributed professional Jira plugin.
 
 ```bash
 open-data-products handover prepare --input business-briefs/ --json > results.json
 # Add --discovery CONNECTION_NAME for optional metadata discovery.
-open-data-products jira deliver --input handoffs/data-product-WORKSPACE
+professional-jira deliver --input handoffs/data-product-WORKSPACE
 ```
 
 Use the workspace returned in `results.json`. Preparation and Jira delivery support

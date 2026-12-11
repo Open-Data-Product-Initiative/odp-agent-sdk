@@ -96,7 +96,18 @@ def test_generate_configuration_error_has_json_contract(monkeypatch, capsys):
             1,
             "requires --input",
         ),
-        (["jira", "--json"], 1, "require --config and --connection"),
+        (
+            [
+                "jira",
+                "search",
+                "project = TEST",
+                "--config",
+                "missing-jira.yaml",
+                "--json",
+            ],
+            1,
+            "Cannot read Jira",
+        ),
         (
             ["generate", "first", "--input", "second", "--kind", "signal", "--json"],
             2,

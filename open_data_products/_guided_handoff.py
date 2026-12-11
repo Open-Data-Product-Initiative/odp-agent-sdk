@@ -30,16 +30,10 @@ from .generation import (
     resolve_generation_settings,
 )
 from .generation.prompts import load_source_documents as load_generation_source
-from .handoff import handoff_jira_request
 from .integrations.config import (
     IntegrationError,
     _UniqueLoader,
     load_integration_config,
-)
-from .integrations.jira import (
-    JiraCloudAdapter,
-    JiraUnknownOutcome,
-    load_jira_connection,
 )
 from .integrations.adapter import open_integration
 from .source_documents.documents import load_source_documents
@@ -899,7 +893,7 @@ def _prepare_one(args, brief):
     (workspace / "prepare.json").write_text(json.dumps(state, indent=2))
     print("Prepared workspace:", workspace)
     print(
-        "To review Jira delivery: open-data-products jira deliver --input "
+        "To review Jira delivery: professional-jira deliver --input "
         + shlex.quote(str(workspace))
     )
     return workspace
@@ -924,286 +918,23 @@ def _workspace_file(workspace, value, *, directory=False):
     return path
 
 
-def run_guided_delivery(args):
-    """Review and deliver a previously prepared package to Jira."""
-    automation = getattr(args, "mode", "human") == "agent"
-    if not automation and (not sys.stdin.isatty() or not sys.stdout.isatty()):
-        raise ValueError(
-            "Jira delivery requires an interactive terminal in human mode; use --mode agent for automation"
-        )
-    _load_env_file(_default_env_file(args.env_file))
-    workspace = Path(args.workspace).expanduser()
-    if workspace.is_symlink() or not workspace.is_dir():
-        raise ValueError("Prepared handoff workspace must be a regular directory")
-    workspace = workspace.resolve()
-    try:
-        metadata = json.loads(
-            _workspace_file(workspace, "prepare.json").read_text(encoding="utf-8")
-        )
-    except (OSError, ValueError):
-        raise ValueError("Cannot read prepared handoff metadata") from None
+def _workspace_file(workspace, value, *, directory=False):
     if (
-        not isinstance(metadata, dict)
-        or metadata.get("format") != "odps-guided-handoff"
-        or metadata.get("version") != 1
+        not isinstance(value, str)
+        or not value
+        or Path(value).is_absolute()
+        or ".." in Path(value).parts
     ):
-        raise ValueError("Invalid prepared handoff metadata")
-    root = _workspace_file(workspace, metadata.get("change"), directory=True)
-    archive = _workspace_file(workspace, metadata.get("archive"))
-    attachment = _workspace_file(workspace, metadata.get("business_document"))
-    source_sha = metadata.get("business_sha256")
-    if (
-        not isinstance(source_sha, str)
-        or hashlib.sha256(attachment.read_bytes()).hexdigest() != source_sha
-    ):
-        raise ValueError("Staged business document changed since preparation")
-    try:
-        evidence = yaml.safe_load(
-            _workspace_file(root, "supporting/evidence.yaml").read_text(
-                encoding="utf-8"
-            )
-        )
-    except (OSError, ValueError, yaml.YAMLError):
-        raise ValueError("Cannot read prepared handoff evidence") from None
-    if not isinstance(evidence, dict) or evidence.get("business_sha256") != source_sha:
-        raise ValueError("Staged business document does not match the package evidence")
-    if not os.environ.get("JIRA_PROJECT") or not os.environ.get("JIRA_ISSUE_TYPE_ID"):
-        raise ValueError(
-            "Jira delivery requires JIRA_PROJECT and JIRA_ISSUE_TYPE_ID. Run 'open-data-products config connections edit --name "
-            + shlex.quote(args.connection or "jira")
-            + "'."
-        )
-    connection = load_jira_connection(args.connections, args.connection)
-    if connection.read_only:
-        raise IntegrationError("The selected Jira connection is read-only")
-    missing = next(
-        (
-            name
-            for name in (connection.email_env, connection.token_env)
-            if not os.environ.get(name)
-        ),
-        None,
-    )
-    if missing:
-        raise IntegrationError(
-            "Jira credential "
-            + missing
-            + " is missing. Run 'open-data-products config credentials set --name "
-            + missing
-            + "'."
-        )
-    if (workspace / "jira-result.json").exists():
-        raise ValueError(
-            "A Jira delivery was already attempted from this workspace; inspect the result and Jira before any retry"
-        )
-    adapter = JiraCloudAdapter(connection)
-    attachments = [str(attachment)]
-    contract = root / "supporting" / "odcs-draft.yaml"
-    if contract.is_symlink() or not contract.is_file():
-        raise ValueError("Implementation delivery requires an ODCS draft")
-    attachments.append(str(contract))
-    fields = json.loads(Path(args.fields).read_text()) if args.fields else {}
-    if not isinstance(fields, dict):
-        raise ValueError("Jira custom fields must be a JSON object")
-    issue = handoff_jira_request(
-        root,
-        project=os.environ["JIRA_PROJECT"],
-        issue_type_id=os.environ["JIRA_ISSUE_TYPE_ID"],
-        package_attachment=archive,
-        fields=fields,
-        attachments=tuple(attachments),
-    )
-    review = adapter.review_issue(issue)
-    if not any(
-        entry.get("filename") == attachment.name and entry.get("sha256") == source_sha
-        for entry in review["attachments"]
-    ):
-        raise ValueError(
-            "Business attachment changed since the provider review; Jira delivery stopped"
-        )
-    (workspace / "jira-preview.json").write_text(
-        json.dumps(review, indent=2, ensure_ascii=False)
-    )
-    if not automation:
-        print(
-            "\nJira issue and attachments to be created:\n"
-            + json.dumps(review, indent=2, ensure_ascii=False)
-        )
-    else:
-        print("Agent mode: creating the issue and reviewed attachments in Jira.")
-    if not automation and not _confirm(
-        "Create this reviewed Jira issue and upload its attachments?"
-    ):
-        print("Stopped before Jira creation. Draft package remains available locally.")
-        return 0
-    if hashlib.sha256(attachment.read_bytes()).hexdigest() != source_sha:
-        raise ValueError(
-            "Business document changed since review; Jira delivery stopped"
-        )
-    journal = workspace / "jira-result.json"
-    with journal.open("x", encoding="utf-8") as handle:
-        json.dump(
-            {"status": "pending", "reviewed_sha256": review["reviewed_sha256"]}, handle
-        )
-        handle.flush()
-        os.fsync(handle.fileno())
-    try:
-        result = adapter.create_issue(issue, reviewed_sha256=review["reviewed_sha256"])
-    except JiraUnknownOutcome:
-        journal.write_text(
-            json.dumps(
-                {
-                    "status": "unknown",
-                    "reviewed_sha256": review["reviewed_sha256"],
-                    "next_step": "Inspect Jira before retrying.",
-                },
-                indent=2,
-            )
-        )
-        raise
-    journal.write_text(
-        json.dumps(
-            {"status": "created", "result": result}, indent=2, ensure_ascii=False
-        )
-    )
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    if result.get("attachment_failures"):
-        print(
-            "Some attachments failed or have unknown outcomes; inspect Jira before retrying.",
-            file=sys.stderr,
-        )
-        return 1
-    return 0
-
-
-def run_delivery_input(args):
-    """Deliver one workspace or a bounded set of prepared workspaces."""
-    import copy
-
-    source = Path(args.workspace).expanduser()
-    if source.is_symlink():
-        raise ValueError("Delivery input cannot be a symbolic link")
-    if source.is_dir() and (source / "prepare.json").is_file():
-        workspaces = [source]
-    elif source.is_dir():
-        workspaces = sorted(
-            (
-                p
-                for p in source.iterdir()
-                if not p.is_symlink() and p.is_dir() and (p / "prepare.json").is_file()
-            ),
-            key=lambda p: p.name.casefold(),
-        )
-    elif source.is_file():
-        if source.stat().st_size > 1024 * 1024:
-            raise ValueError("Preparation results JSON exceeds 1 MiB")
-        try:
-            data = json.loads(source.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, ValueError):
-            raise ValueError("Cannot read preparation results JSON") from None
-        if not isinstance(data, dict) or not isinstance(data.get("documents"), list):
-            raise ValueError("Expected handover prepare results with a documents list")
-        workspaces = []
-        for item in data["documents"]:
-            if not isinstance(item, dict):
-                raise ValueError("Invalid preparation result entry")
-            if item.get("status") == "prepared":
-                workspace = item.get("workspace")
-                if not isinstance(workspace, str) or not workspace:
-                    raise ValueError("Prepared result is missing its workspace")
-                workspaces.append(Path(workspace).expanduser())
-    else:
-        raise ValueError(
-            "Delivery input must be a workspace, folder or preparation results JSON"
-        )
-    if not workspaces or len(workspaces) > 100:
-        raise ValueError("Delivery requires between 1 and 100 prepared workspaces")
-    paths = [str(p.absolute()) for p in workspaces]
-    if len(set(paths)) != len(paths):
-        raise ValueError("Delivery input contains duplicate workspaces")
-    agent_mode = getattr(args, "mode", "human") == "agent"
-    if len(workspaces) == 1 and not getattr(args, "json", False) and not agent_mode:
-        selected = copy.copy(args)
-        selected.workspace = str(workspaces[0])
-        return run_guided_delivery(selected)
-    records = []
-    stop = False
-    for workspace in workspaces:
-        record = {"workspace": str(workspace)}
-        if stop:
-            record["status"] = "not_attempted"
-            records.append(record)
-            continue
-        selected = copy.copy(args)
-        selected.workspace = str(workspace)
-        journal = workspace / "jira-result.json"
-        if journal.is_file() and not journal.is_symlink():
-            try:
-                prior = json.loads(journal.read_text(encoding="utf-8"))
-                if prior.get("status") == "created" and not prior.get("result", {}).get(
-                    "attachment_failures"
-                ):
-                    record.update(status="already_created", result=prior.get("result"))
-                    records.append(record)
-                    continue
-            except (ValueError, OSError, AttributeError):
-                pass
-        try:
-            if getattr(args, "json", False) or agent_mode:
-                with redirect_stdout(sys.stderr):
-                    code = run_guided_delivery(selected)
-            else:
-                code = run_guided_delivery(selected)
-            journal = workspace / "jira-result.json"
-            if journal.is_file():
-                payload = json.loads(journal.read_text(encoding="utf-8"))
-                record["status"] = payload.get("status", "unknown")
-                if payload.get("result") is not None:
-                    record["result"] = payload["result"]
-                if code:
-                    record["status"] = "incomplete"
-                    stop = True
-            else:
-                record["status"] = "declined" if code == 0 else "failed"
-        except Exception as exc:
-            journal = workspace / "jira-result.json"
-            record["status"] = "unknown" if journal.exists() else "failed"
-            record["error"] = str(exc)
-            if record["status"] == "unknown":
-                record["next_step"] = (
-                    "Inspect Jira and the local journal before retrying."
-                )
-                stop = True
-        records.append(record)
-    result = {"deliveries": records}
-    if getattr(args, "json", False) or agent_mode:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-    else:
-        print("\nDelivery summary:")
-        for record in records:
-            print(
-                " - "
-                + record["workspace"]
-                + ": "
-                + color_status(
-                    record["status"],
-                    (
-                        "passed"
-                        if record["status"] in ("created", "already_created")
-                        else "failed" if record["status"] == "failed" else "warning"
-                    ),
-                )
-            )
-            if record.get("error"):
-                print(color_status("   " + _safe_display(record["error"]), "failed"))
-    return (
-        1
-        if any(
-            r["status"] not in ("created", "already_created", "declined")
-            for r in records
-        )
-        else 0
-    )
+        raise ValueError("Invalid path in prepared handoff metadata")
+    path = workspace / value
+    current = workspace
+    for part in Path(value).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Prepared handoff cannot contain symbolic links")
+    if not (path.is_dir() if directory else path.is_file()):
+        raise ValueError("Prepared handoff content is missing")
+    return path
 
 
 def _preparation_review(args):

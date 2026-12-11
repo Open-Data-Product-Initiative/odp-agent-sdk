@@ -2,7 +2,7 @@
 
 For a short business starting point, use the [data product idea one-pager](../user/business-one-pager.md).
 
-For development timing tests from a synthetic business brief through OpenMetadata and Jira, see the [end-to-end timing benchmark](../../examples/integrations/HANDOFF_TIMING_BENCHMARK.md).
+For development timing tests from a synthetic business brief through OpenMetadata and Jira, see the [end-to-end timing benchmark](https://github.com/Maysano/professional-JIRA/blob/feat/jira-professional-split/examples/integrations/HANDOFF_TIMING_BENCHMARK.md).
 
 ## MCP tools
 
@@ -24,14 +24,14 @@ catalog summaries rather than full document bodies.
    `create_implementation_handover` with the same arguments and returned digest.
    The result identifies the OpenSpec change and ZIP relative to the chosen
    output directory. The package includes a separate ODCS draft.
-3. Call `review_jira_handover` with that change, project, issue type and exactly
+3. Start the professional Jira MCP server (`professional-jira serve`). Call `review_jira_handover` with that change, project, issue type and exactly
    one package delivery method (`package_attachment`, `package_url` or
    `shared_filesystem`). Supply the business document as an attachment or an
    accessible HTTPS reference. The preview states access assumptions and binds
    the issue and attachments to a digest. After review, call
    `deliver_jira_handover` with the same inputs, digest and a new `journal_file`.
 
-`review_jira_issue` and `create_jira_issue` provide the same reviewed Jira
+The professional Jira MCP server provides `review_jira_issue` and `create_jira_issue` for the same reviewed Jira
 workflow for general issues without any handover dependencies. Create calls
 use an exclusive local journal before contacting Jira. Existing journals block
 retries; inspect Jira after a failed or unknown outcome. A partial attachment
@@ -176,13 +176,13 @@ packages, and an error for failures. Paths are interpreted from the working
 directory used for preparation. `skipped` lists unsupported folder entries.
 The command exits nonzero if a document fails; inspect the JSON for partial
 results. With `--json`, errors before processing also produce a structured error response.
-Use each prepared `workspace` with `jira deliver`; delivery is separately reviewed.
+Use each prepared `workspace` with `professional-jira deliver`; delivery is separately reviewed.
 
 The command prints each prepared workspace and its exact second command. Run it
 when you are ready to review Jira delivery for that package:
 
 ```sh
-open-data-products jira deliver --input path/to/prepared-workspace
+professional-jira deliver --input path/to/prepared-workspace
 ```
 
 Both commands automatically read `.env` in the current directory when present,
@@ -569,7 +569,7 @@ connections:
 
 For any general issue, provide a JSON file with `project`, `issue_type_id`,
 `summary`, `description` (Markdown), and optional `fields` for required custom
-fields. Preview with `open-data-products jira --config jira.yaml --connection
+fields. Preview with `professional-jira --config jira.yaml --connection
 jira --request issue.json`. Pass `--execute --reviewed-sha256 REVIEW_DIGEST` to
 create after review. The adapter reads required field metadata, converts supported
 headings, paragraphs, lists and links to Atlassian Document Format, and performs
@@ -620,7 +620,7 @@ Save preparation results and pass them to Jira delivery:
 
 ```sh
 open-data-products handover prepare --input briefs/ --json > results.json
-open-data-products jira deliver --input results.json --json > jira-results.json
+professional-jira deliver --input results.json --json > jira-results.json
 ```
 
 Each issue and its attachments are reviewed separately. Delivery stops after an
@@ -635,7 +635,7 @@ without requiring `--json`.
 
 ```sh
 open-data-products handover prepare --input briefs/ --discovery openmetadata --mode agent > results.json
-open-data-products jira deliver --input results.json --mode agent > jira-results.json
+professional-jira deliver --input results.json --mode agent > jira-results.json
 ```
 
 Selecting agent mode authorizes the SDK to send the business document and the

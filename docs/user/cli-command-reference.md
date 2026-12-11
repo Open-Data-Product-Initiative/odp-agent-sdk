@@ -20,9 +20,9 @@ Some commands write files, call LLM providers, or modify remote services; check 
 | `open-data-products generate` | Generate selected YAML artifacts with configured LLMs. |
 | `open-data-products manifest` | Emit the ARWS agent manifest. |
 | `open-data-products serve` | Run the MCP server over stdio. |
-| `open-data-products jira` | Review or create a Jira Cloud issue. |
+| `open-data-products jira` | Read a Jira issue or search with JQL. |
 | `open-data-products connect` | Select a platform connection for this workspace. |
-| `open-data-products jira deliver` | Review and deliver a prepared handover to Jira. |
+| `professional-jira deliver` | Review and deliver a prepared handover using the professional plugin. |
 | `open-data-products config setup` | Run interactive configuration setup. |
 | `open-data-products config status` | Inspect configuration status; `--test` also checks platform connections. |
 | `open-data-products config show` | Show configuration. |

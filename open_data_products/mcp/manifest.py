@@ -366,10 +366,10 @@ def _capabilities() -> List[Dict[str, Any]]:
         },
         {
             "id": "reviewed-handover-jira",
-            "title": "Reviewed data product handover and Jira delivery",
+            "title": "Reviewed data product handover",
             "standards": ["odps"],
             "interfaces": ["python", "cli", "mcp"],
-            "summary": "Review business and provider inputs, create local OpenSpec and ODCS drafts, then review and deliver a package or general issue to Jira.",
+            "summary": "Review business and provider inputs, create local OpenSpec and ODCS drafts, then prepare a package for delivery.",
         },
         {
             "id": "bundled-resources",
@@ -467,30 +467,6 @@ def _workflows() -> List[Dict[str, Any]]:
             "title": "Generate a reviewed OpenSpec handover",
             "commands": ["open-data-products handover prepare --input brief.md"],
             "mcp_tools": ["create_implementation_handover"],
-        },
-        {
-            "id": "review-jira-issue",
-            "title": "Review a general Jira issue",
-            "commands": [],
-            "mcp_tools": ["review_jira_issue"],
-        },
-        {
-            "id": "create-jira-issue",
-            "title": "Create a reviewed general Jira issue",
-            "commands": [],
-            "mcp_tools": ["create_jira_issue"],
-        },
-        {
-            "id": "review-jira-handover",
-            "title": "Review Jira package delivery",
-            "commands": [],
-            "mcp_tools": ["review_jira_handover"],
-        },
-        {
-            "id": "deliver-jira-handover",
-            "title": "Deliver a reviewed package to Jira",
-            "commands": ["open-data-products jira deliver --input WORKSPACE"],
-            "mcp_tools": ["deliver_jira_handover"],
         },
         {
             "id": "validate-artifact",
@@ -781,8 +757,6 @@ def _safety() -> Dict[str, Any]:
             "export_dprod",
             "create_implementation_handover",
             "create_business_odps_draft",
-            "create_jira_issue",
-            "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
             "catalog_create_version",

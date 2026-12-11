@@ -83,7 +83,7 @@ openmetadata = [
     "open-data-products-openmetadata==0.9.0",
 ]
 jira = [
-    "open-data-products-jira==0.9.0",
+    "open-data-products-jira==0.10.0.dev0",
 ]
 mcp = [
     "mcp>=2,<3; python_version >= '3.11'",
