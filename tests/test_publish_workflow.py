@@ -55,8 +55,9 @@ def test_pypi_workflow_uses_release_trusted_publishing_with_version_guard() -> N
     assert "repository-url: https://test.pypi.org/legacy/" not in content
 
 
-def test_release_version_guard_accepts_only_matching_version() -> None:
+def test_release_version_guard_accepts_only_matching_version(tmp_path) -> None:
     import os
+    import shutil
     import subprocess
     import sys
     import yaml
@@ -70,10 +71,39 @@ def test_release_version_guard_accepts_only_matching_version() -> None:
     script = step["run"].replace("python - <<", '"' + sys.executable + '" - <<')
     from open_data_products import __version__
 
-    for version, expected_success in ((__version__, True), ("999.0.0", False)):
-        env = dict(os.environ, DISPATCH_VERSION=version, RELEASE_TAG="")
-        result = subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env)
-        assert (result.returncode == 0) == expected_success
+    core = tmp_path / "open_data_products" / "__init__.py"
+    core.parent.mkdir()
+    shutil.copyfile(REPO_ROOT / "open_data_products" / "__init__.py", core)
+    for package in ("jira", "databricks", "aws", "openmetadata"):
+        target = tmp_path / "packages" / package / "pyproject.toml"
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "packages" / package / "pyproject.toml", target)
+        text = target.read_text(encoding="utf-8")
+        target.write_text(
+            re.sub(
+                r'^version = "[^"]+"',
+                'version = "' + __version__ + '"',
+                text,
+                count=1,
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+        )
+
+    env = dict(os.environ, DISPATCH_VERSION=__version__, RELEASE_TAG="")
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env).returncode == 0
+    env["DISPATCH_VERSION"] = "999.0.0"
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env).returncode != 0
+
+    env["DISPATCH_VERSION"] = __version__
+    jira = tmp_path / "packages" / "jira" / "pyproject.toml"
+    jira.write_text(
+        jira.read_text(encoding="utf-8").replace(
+            'version = "' + __version__ + '"', 'version = "999.0.0"', 1
+        ),
+        encoding="utf-8",
+    )
+    assert subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env).returncode != 0
 
 
 def test_manual_pypi_dispatch_keeps_attestations_enabled_by_default() -> None:
