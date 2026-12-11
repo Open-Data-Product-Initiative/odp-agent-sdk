@@ -1,8 +1,8 @@
 # SDK plugin boundary and public API
 
-**Status: development implementation, not a published release.** The workspace, connection and LLM services, generic connection-provider discovery, and independent Databricks CLI and MCP implementation are present on the accompanying development branches. They require compatible source builds. Commercial activation and release distribution remain unfinished.
+**Status: development implementation, not a published release.** The workspace, connection and LLM services, generic connection-provider discovery, and independent Databricks CLI and MCP implementation are present on the accompanying development branches. They require compatible source builds. Development licensing clients exist in the professional Databricks, Jira and Semantics repositories; production licensing and release distribution remain unfinished.
 
-**Distribution direction:** Plugins are distributed as Python wheels and provide their own executable commands. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
+**Distribution direction:** Commercial products include assistant skills as well as Python extensions. Extensions may provide their own executable commands or use a supported SDK integration point. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
 
 The SDK and each plugin are independently owned and distributed. A plugin may depend on public SDK services; the SDK must work without knowing that a particular plugin exists. The SDK owns shared workspace services, connections and LLM configuration. Each plugin owns its commands, workflows, platform-specific operations, MCP tools, distribution and licensing.
 
@@ -11,22 +11,22 @@ The SDK and each plugin are independently owned and distributed. A plugin may de
 | Area | SDK responsibility | Plugin responsibility |
 | --- | --- | --- |
 | Core capabilities | Standards, validation and reusable public services. | Product- and platform-specific behavior. |
-| Commands | Own `open-data-products` and all its subcommands. | Own a separate root command and every subcommand; for example, a proposed `professional-databricks` command. |
+| Commands | Own `open-data-products` and supported generic integration contracts. | Own its workflows and CLI interface, either independently or through an established SDK integration point. |
 | MCP | Own its own server and tools. | Own its own MCP server, tools, handlers and safety classifications when MCP is offered. |
 | Workspace | Define discovery, opening, format and shared services. | Use those services and own data inside a documented plugin namespace. |
 | Connections | Own the shared registry, common setup, selection, validation and credential references. | Reuse compatible profiles; supply platform-specific fields and validation through a generic contract when needed. |
 | LLM | Own shared provider/model configuration and a public client interface. | Own prompts, workflows and result validation; request the configured client. |
 | Remote actions | Supply reusable services and common guards. | Own platform writes, reviews, execution, outcome handling and platform-specific permissions. |
 | Commercial access | Do not implement plugin-specific billing or entitlements. | Own licensing, activation, entitlement and support when the plugin is commercial. |
-| Lifecycle | Publish stable, versioned public interfaces and SDK releases. | Declare compatibility and own its independent distribution, tests, documentation and releases. |
+| Lifecycle | Publish stable, versioned public interfaces and SDK releases. | Declare compatibility and own its extension, assistant skills, guided setup, tests, documentation and releases. |
 
-The SDK must not import a specific plugin to register commands, route MCP calls or perform work. Plugins must not import private SDK modules or monkey-patch SDK behavior. A missing, incompatible or broken plugin must not prevent the SDK or another plugin from starting or working.
+The SDK should use documented generic integration contracts rather than hard-code a specific plugin to register commands, route MCP calls or perform work. Plugins must not import private SDK modules or monkey-patch SDK behavior. A missing, incompatible or broken plugin must not prevent the SDK or another plugin from starting or working.
 
-A generic discovery mechanism may list installed plugins using distribution metadata without importing them. A generic MCP aggregator may be introduced later, but neither the SDK nor a plugin depends on it. A plugin with MCP support owns its server; a plugin without MCP support does not need one. Assistant skills, Python distribution installation, MCP server connections and commercial activation are separate concerns.
+A generic discovery mechanism may list installed plugins using distribution metadata without importing them. A generic MCP aggregator may be introduced later, but neither the SDK nor a plugin depends on it. A plugin with MCP support owns its server; a plugin without MCP support does not need one. Assistant skills, Python distribution installation, MCP server connections and commercial activation are separate steps in one guided product setup. See the [commercial plugin skills implementation plan](../planning/commercial-plugin-skills-plan.md).
 
 ### Databricks scope
 
-For Databricks, discovery, reads, comparisons and local exports stay open source. The professional plugin owns Ontos remote creation, updates, versions, deletion and contract association. This decision does not automatically set the commercial boundary for other platforms.
+For Databricks, discovery, reads, comparisons and local exports stay open source. The professional plugin owns Ontos remote creation, updates, versions, deletion and contract association. OpenMetadata and DataHub remain in their current open SDK scope, including their existing reviewed writes; no commercial plugin is planned for either at this time. Other platforms require their own boundary decisions.
 
 Both Databricks distributions use the same SDK-managed named connection, authentication configuration and `read_only` setting. Plugin installation or activation does not grant Databricks or Ontos permissions.
 
@@ -48,11 +48,11 @@ Separate packaging does not determine whether a plugin is open source or proprie
 
 Databricks names in this document are examples, not reserved SDK commands or required SDK code. Another plugin follows the same pattern using its own identifiers:
 
-1. Choose a unique plugin ID, distribution name and root command, such as `acme-quality`. The plugin owns the executable and its subcommands; the SDK does not maintain a list of them.
+1. Choose a unique plugin ID and distribution name. Choose an independent root command or a documented SDK integration point; the plugin owns its workflows.
 2. Declare compatible SDK and plugin API versions in the plugin's distribution. Import only the public SDK services needed by the plugin.
 3. Open the existing workspace using `open_workspace()`. Request `plugin_data("acme-quality")` for plugin-owned files and use shared connections and LLM services only when needed.
 4. Select an existing connection by name and expected platform. If the platform is new, the plugin can provide a connection provider through the generic metadata contract when that contract is implemented. It must not require a plugin-named branch in SDK code.
-5. Implement the plugin's own business workflows, remote-action safeguards, licensing if applicable, and optionally its own MCP server and assistant skills.
+5. Implement the plugin's own business workflows, remote-action safeguards, licensing if applicable, and an MCP server if appropriate. Commercial products also include assistant skills and guided setup.
 6. Test the SDK without this plugin, the plugin with supported SDK versions, incompatible versions, and coexistence with another plugin. Installation of this plugin must not change another plugin's behavior.
 
 ```python

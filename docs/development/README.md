@@ -6,6 +6,8 @@ adding features, fixing validation behavior, or extending agent surfaces.
 
 Use these pages when changing complex SDK behavior:
 
+- [Commercial plugin skills plan](../planning/commercial-plugin-skills-plan.md):
+  product boundaries, assistant setup, diagnostics, and rollout gates.
 - [SDK architecture overview](sdk-architecture.md): high-level package map,
   boundaries, data flow, agent surfaces, and where new contributors should add
   code. See also the [visual HTML overview](sdk-architecture.html).

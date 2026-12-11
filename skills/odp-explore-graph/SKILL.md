@@ -2,12 +2,8 @@
 name: odp-explore-graph
 description: Browse, search, and explain Open Data Product Graphs (ODPG). Lists nodes/edges/relationship types, resolves cross-spec $refs, and can render a standalone HTML explorer.
 allowed-tools:
-  - Bash
-  - Read
-paths:
-  - "**/*.odpg.yaml"
-  - "**/*.odpg.json"
-  - "**/graph.yaml"
+- Bash
+- Read
 ---
 
 # Open Data Products: Explore Graph
@@ -55,3 +51,7 @@ open-data-products summary path/to/graph.yaml
 
 That returns `{path, byte_size, line_count, sha256, spec, kind, id}`
 without loading the document into the agent's context window.
+
+For installation and local diagnostics, see [SDK setup](../odp-sdk-setup/SKILL.md).
+
+Typical file patterns: `**/*.odpg.yaml`, `**/*.odpg.json`, `**/graph.yaml`.

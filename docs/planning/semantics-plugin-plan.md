@@ -4,6 +4,8 @@
 - Date: 2026-12-08
 - Scope: optional SDK plugin, vocabulary search and JSON payload analysis
 
+For the commercial product, assistant skills and shared setup requirements, see the [commercial plugin skills plan](commercial-plugin-skills-plan.md).
+
 This initial plan records earlier design choices and is not the current behavior
 contract. The implementation now supports automatic proposals, optional LLM
 assessment and multiple ODPS semantic document formats. For current commands,
@@ -21,7 +23,7 @@ The plugin is general-purpose. A separate Health Data Interoperability plugin
 could later use its capabilities alongside domain-specific standards and
 profiles; healthcare transformation and conformance are not part of this plan.
 The plugin is also distinct from the proposed
-[virtual interoperability layer](virtual-interoperability-layer-plan.md), which
+virtual interoperability layer, which
 could eventually consume reviewed semantic information.
 
 ## First release: two workflows

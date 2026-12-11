@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 try:
     import tomllib
@@ -105,7 +106,31 @@ class TestInstructionFiles:
 # --- Skills & Reusable Workflows --------------------------------------------
 # https://agenticpatterns.veso.ai/skills
 
-REQUIRED_SKILLS = ("odp-validate", "odp-author", "odp-explore-graph")
+REQUIRED_SKILLS = (
+    "odp-validate",
+    "odp-author",
+    "odp-explore-graph",
+    "odp-sdk-setup",
+    "odp-databricks-discover",
+    "odp-databricks-compare",
+    "odp-jira-prepare",
+    "odp-semantics-search",
+    "odp-semantics-analyze",
+    "odp-semantics-export",
+    "odp-openspec-prepare",
+    "odp-openspec-validate",
+    "odp-github-handover",
+    "odp-datazone-discover",
+    "odp-datazone-compare",
+    "odp-openmetadata",
+    "odp-openmetadata-discover",
+    "odp-openmetadata-write",
+    "odp-openmetadata-contract",
+    "odp-datahub",
+    "odp-datahub-discover",
+    "odp-datahub-write",
+    "odp-datahub-contract",
+)
 
 
 class TestSkills:
@@ -122,6 +147,19 @@ class TestSkills:
         assert meta["name"] == skill, f"{skill}: name field must match directory"
         assert meta.get("description"), f"{skill}: description is required"
         assert body.strip(), f"{skill}: SKILL.md body is empty"
+
+    @pytest.mark.parametrize(
+        "skill", [s for s in REQUIRED_SKILLS if s != "odp-sdk-setup"]
+    )
+    def test_skill_links_to_available_setup(self, skill):
+        skill_dir = REPO_ROOT / "skills" / skill
+        body = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        targets = re.findall(r"\]\((\.\./[^)]+/SKILL\.md)\)", body)
+        assert any(
+            "setup" in target or "openmetadata" in target or "datahub" in target
+            for target in targets
+        )
+        assert all((skill_dir / target).is_file() for target in targets)
 
 
 # --- Tool Protocols (MCP) ---------------------------------------------------

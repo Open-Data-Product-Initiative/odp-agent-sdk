@@ -18,6 +18,8 @@ recursive-include docs *.md
 recursive-include open_data_products/odps/data/schema *.json *.yaml
 recursive-include examples *.py *.json *.yaml *.html *.md *.graphml
 recursive-include images *.png
+include plugin.json
+include .claude-plugin/plugin.json
 recursive-include skills */SKILL.md
 
 recursive-exclude tests *

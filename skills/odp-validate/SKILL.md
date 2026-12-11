@@ -2,17 +2,8 @@
 name: odp-validate
 description: Validate any Open Data Products document (ODPS, ODPC, ODPG, ODPV) — auto-detects spec, runs the matching schema + business-rule checks, and returns a structured pass/fail with errors and warnings.
 allowed-tools:
-  - Bash
-  - Read
-paths:
-  - "**/*.odps.yaml"
-  - "**/*.odps.json"
-  - "**/*.odpc.yaml"
-  - "**/*.odpc.json"
-  - "**/*.odpg.yaml"
-  - "**/*.odpg.json"
-  - "**/*.odpv.yaml"
-  - "**/*.odpv.json"
+- Bash
+- Read
 ---
 
 # Open Data Products: Validate
@@ -50,3 +41,7 @@ shape. If detection misfires, the file likely lacks a `schema:` declaration
 
 Lead with `valid`, then list errors before warnings. Quote each error
 verbatim from the result so the user can grep for the field name.
+
+For installation and local diagnostics, see [SDK setup](../odp-sdk-setup/SKILL.md).
+
+Typical file patterns: `**/*.odps.yaml`, `**/*.odps.json`, `**/*.odpc.yaml`, `**/*.odpc.json`, `**/*.odpg.yaml`, `**/*.odpg.json`, `**/*.odpv.yaml`, `**/*.odpv.json`.

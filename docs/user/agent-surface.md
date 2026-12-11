@@ -176,9 +176,16 @@ The manifest is a full SDK capability map. It keeps the stable MCP-compatible
 
 ## Skills
 
-Three [agent skills](https://agenticpatterns.veso.ai/skills) under `skills/`
-wrap common workflows for hosts that auto-load `SKILL.md` bundles:
+The `skills/` bundles include open SDK setup, authoring, validation, graph,
+handover and platform workflows. [SDK setup](../../skills/odp-sdk-setup/SKILL.md)
+helps select an environment, install the SDK or open integrations, and diagnose
+configuration locally. Every SDK capability skill links to setup; OpenMetadata
+and DataHub also provide integration-specific setup. No commercial license is
+required to use these open skills.
 
-- `odp-validate`
-- `odp-author`
-- `odp-explore-graph`
+Databricks discovery and comparison, Jira handover preparation, Semantics search,
+analysis and export, OpenSpec handover preparation and validation, and DataZone
+reads and comparison live here with the SDK. Professional plugin repositories
+own skills for their licensed capabilities and their separate product setup.
+Initial host plugin manifests accompany the SDK bundle, but the skills have not
+been published or verified in Claude Code or Codex marketplaces.
