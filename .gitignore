@@ -11,6 +11,10 @@ dist/
 /examples/integrations/connections.yaml
 /generation.config.yaml
 /connections.yaml
+# Local blog drafts, research, and accompanying illustrations.
+/docs/reports/use-case-blog-series/
+/docs/reports/local-llm-business-document-to-odps.md
+/data-product-blog-drafts.zip
 /tests/fixtures/openmetadata_banking_poc/live-results.local.json
 /tests/fixtures/openmetadata_banking_poc/banking-results.local.json
 /tests/fixtures/openmetadata_banking_poc/comparison.local.json
