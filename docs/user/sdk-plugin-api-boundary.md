@@ -249,6 +249,10 @@ This section collects evidence, existing decisions and candidate acceptance crit
 5. Where provided, exercise MCP initialization, tool discovery and read-only filtering, malformed arguments, output bounds, secret and path redaction, entitlement failures and independent startup. Test packaging and integration with actual installed artifacts rather than only imports from source.
 6. Run supported Python and operating-system combinations in CI, including install, upgrade, uninstall and coexistence. Perform a separate opt-in test against an authorized disposable platform; passing fake-service tests does not prove live platform compatibility.
 
+### Evidence from the compatibility check
+
+A temporary fictional `sample-catalog` distribution was built and installed alongside the Databricks, Jira and Semantics development wheels and a simulated SDK 1.0.0 wheel. Its independently installed command selected a named fictional-platform profile through an entry-point provider and resolved a plugin-owned workspace path. After uninstalling it, the SDK and the other three plugins still imported and `pip check` passed. This demonstrates the basic provider and command boundary in that environment; it did not exercise the reference review, MCP, licensing, platform-write, collision-detection or supported-platform acceptance tests. The temporary example is a test fixture, not the reference plugin.
+
 ### Current gaps before calling the pattern complete
 
 - Professional Databricks has an independent root command and MCP server and uses the shared SDK workspace API. Its package and SDK compatibility tests use development builds; live Ontos and production licensing remain release work.
