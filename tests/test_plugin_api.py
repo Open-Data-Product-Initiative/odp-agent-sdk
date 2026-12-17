@@ -438,3 +438,36 @@ def test_workspace_version_is_checked_without_writing(tmp_path):
     assert marker.read_text() == "version: 2\n"
     marker.write_text("version: 1\n")
     assert open_workspace(tmp_path).root == tmp_path.resolve()
+
+
+def test_public_plugin_runtime_helpers_sanitize_errors(tmp_path, monkeypatch):
+    from open_data_products.plugins import (
+        default_environment_file,
+        guard_mcp_handler,
+        load_environment_file,
+        mcp_json_envelope,
+        safe_terminal_text,
+    )
+
+    env_file = tmp_path / "plugin.env"
+    env_file.write_text("SDK_PLUGIN_TEST_VALUE=from-file\n")
+    monkeypatch.delenv("SDK_PLUGIN_TEST_VALUE", raising=False)
+    assert default_environment_file(str(env_file)) == str(env_file)
+    load_environment_file(env_file)
+    import os
+
+    assert os.environ["SDK_PLUGIN_TEST_VALUE"] == "from-file"
+    assert "\\u001b" in safe_terminal_text("untrusted\x1btext")
+    assert mcp_json_envelope({"ok": True})["content"][0]["type"] == "text"
+
+    secret = "testing-secret-value"
+    monkeypatch.setenv("SDK_PLUGIN_TEST_TOKEN", secret)
+
+    def fail(args):
+        raise ValueError("%s %s" % (args["input"], secret))
+
+    result = guard_mcp_handler(fail)({"input": str(env_file)})
+    text = result["content"][0]["text"]
+    assert result["isError"] is True
+    assert secret not in text
+    assert str(env_file) not in text

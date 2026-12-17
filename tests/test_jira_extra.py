@@ -43,3 +43,20 @@ def test_jira_extra_declares_separate_distribution():
         requirement.startswith("open-data-products-jira")
         for requirement in metadata["project"]["optional-dependencies"]["jira"]
     )
+
+
+def test_jira_extra_pins_read_only_distribution_version():
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
+    from pathlib import Path
+
+    sdk = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    jira = tomllib.loads(
+        Path("packages/jira/pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert sdk["project"]["optional-dependencies"]["jira"] == [
+        "open-data-products-jira==" + jira["project"]["version"]
+    ]
+    assert jira["project"]["version"] != "0.9.0"

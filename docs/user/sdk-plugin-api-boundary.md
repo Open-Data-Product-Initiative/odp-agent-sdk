@@ -166,6 +166,10 @@ connections:
 
 The SDK returns the validated settings as an immutable view and resolves the referenced token only when requested. The provider validates its own fields without contacting the service. The SDK rejects credential-like keys in `settings`; credential references belong in `auth`.
 
+### Shared command and MCP helpers
+
+The Jira compatibility branch adds public helpers in `open_data_products.plugins`: `default_environment_file`, `load_environment_file`, `confirm_action`, `safe_terminal_text`, `mcp_json_envelope` and `guard_mcp_handler`. They provide shared environment-file validation, terminal-safe display and sanitized MCP error responses without requiring plugins to import private SDK modules. Environment loading does not override existing variables. These helpers are development API until this branch is merged and released; they do not yet make Jira Basic-auth profiles selectable through `workspace.connections`.
+
 ### LLM configuration and generation
 
 ```python

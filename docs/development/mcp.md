@@ -31,7 +31,7 @@ Tool classes follow the ARWS taxonomy:
 
 The MCP surface contains both safe and state-changing tools. Handover creation
 can send reviewed content to a provider and write local files; Jira creation
-can write to an external service. Set each tool's class correctly and update
+is provided by the separate professional Jira MCP server. Set each tool's class correctly and update
 the agentic-pattern tests whenever that surface changes.
 
 ## Handler Rules

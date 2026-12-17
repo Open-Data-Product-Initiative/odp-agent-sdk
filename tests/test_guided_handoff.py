@@ -8,8 +8,7 @@ import sys
 import pytest
 import yaml
 
-from open_data_products._guided_handoff import run_guided_delivery, run_guided_handoff
-from open_data_products.integrations.jira import JiraCloudAdapter, JiraConnection
+from open_data_products._guided_handoff import run_guided_handoff
 
 
 @pytest.fixture(autouse=True)
@@ -94,36 +93,10 @@ def _fake_services(monkeypatch, events):
         "open_data_products._handoff_implementation.create_generation_client",
         lambda _: lambda prompt, model_name: yaml.safe_dump(model),
     )
-    adapter = JiraCloudAdapter(
-        JiraConnection(
-            "jira", "https://example.atlassian.net", "EMAIL", "TOKEN", read_only=False
-        )
-    )
-
-    def request(method, path, body=None):
-        if method == "POST":
-            events.append("create")
-            return {"key": "TEST-1"}
-        if path.startswith("issue/createmeta"):
-            return {"fields": [{"fieldId": "summary", "required": True}]}
-        return {"issues": []}
-
-    monkeypatch.setattr(adapter, "_request", request)
-    monkeypatch.setattr(
-        adapter,
-        "_upload_attachment",
-        lambda key, name, data: events.append("upload:" + name),
-    )
-    monkeypatch.setattr(
-        guided, "load_jira_connection", lambda path, name: adapter.connection
-    )
-    monkeypatch.setattr(guided, "JiraCloudAdapter", lambda connection: adapter)
-    monkeypatch.setenv("EMAIL", "person@example.org")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
     monkeypatch.setenv("TOKEN", "fixture-token")
     monkeypatch.setenv("JIRA_PROJECT", "TEST")
     monkeypatch.setenv("JIRA_ISSUE_TYPE_ID", "1")
-    return adapter
 
 
 def test_guided_flow_requires_interactive_terminal(tmp_path, monkeypatch):
@@ -162,16 +135,6 @@ def test_prepare_cli_dispatches_the_guided_workflow(tmp_path, monkeypatch):
     )
     assert seen[0].business_document == "brief.md" and seen[0].env_file == ".env"
     assert seen[0].discovery == "banking-catalog"
-    monkeypatch.setattr(
-        guided, "run_guided_delivery", lambda args: seen.append(args) or 0
-    )
-    (tmp_path / "connections.yaml").write_text("version: 1\nconnections: {}\n")
-    (tmp_path / "workspace").mkdir()
-    (tmp_path / "workspace" / "prepare.json").write_text("{}")
-    assert main(["jira", "deliver", "--input", "workspace"]) == 0
-    assert seen[1].workspace == "workspace"
-    with pytest.raises(SystemExit):
-        main(["jira", "deliver", "workspace"])
     with pytest.raises(SystemExit):
         main(["handover", "discovery", "use", "banking-catalog"])
     with pytest.raises(SystemExit):
@@ -262,88 +225,6 @@ def test_optional_catalog_selects_openmetadata_from_mixed_profiles(
     ]
 
 
-def test_guided_flow_previews_before_provider_and_jira(tmp_path, monkeypatch, capsys):
-    args = _args(tmp_path, jira=True)
-    friendly = tmp_path / "Business idea with spaces.md"
-    Path(args.business_document).rename(friendly)
-    args.business_document = str(friendly)
-    events = []
-    _fake_services(monkeypatch, events)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    answers = iter(["y", "y", "y"])
-
-    def prompt(text):
-        events.append("review")
-        return next(answers)
-
-    monkeypatch.setattr("builtins.input", prompt)
-    assert run_guided_handoff(args) == 0
-    assert events == ["review", "odps", "review"]
-    workspace = next((tmp_path / "handoffs").iterdir())
-    assert not (workspace / "jira-result.json").exists()
-    assert run_guided_delivery(_delivery_args(workspace)) == 0
-    assert events[3:5] == ["review", "create"]
-    assert set(x for x in events if x.startswith("upload:")) == {
-        "upload:handoff.zip",
-        "upload:product-enriched.odps.yaml",
-        "upload:business-brief.md",
-        "upload:odcs-draft.yaml",
-    }
-    output = capsys.readouterr().out
-    assert "Customers need product status information." in output
-    assert "TEST-1" in output
-    workspace = next((tmp_path / "handoffs").iterdir())
-    assert (workspace / "provider-preview.json").is_file()
-    assert (workspace / "jira-preview.json").is_file()
-    assert (workspace / "handoff.zip").is_file()
-
-
-def test_declining_jira_review_preserves_local_package(tmp_path, monkeypatch):
-    args = _args(tmp_path, jira=True)
-    events = []
-    _fake_services(monkeypatch, events)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    answers = iter(["y", "y", "n"])
-    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
-    assert run_guided_handoff(args) == 0
-    workspace = next((tmp_path / "handoffs").iterdir())
-    assert run_guided_delivery(_delivery_args(workspace)) == 0
-    assert "create" not in events
-    assert (workspace / "handoff.zip").is_file()
-
-
-def test_unknown_jira_outcome_is_recorded_without_retry(tmp_path, monkeypatch):
-    from open_data_products.integrations.jira import JiraUnknownOutcome
-
-    args = _args(tmp_path, jira=True)
-    events = []
-    adapter = _fake_services(monkeypatch, events)
-    previous = adapter._request
-
-    def request(method, path, body=None):
-        if method == "POST":
-            events.append("attempt")
-            raise JiraUnknownOutcome("Inspect Jira before retrying")
-        return previous(method, path, body)
-
-    monkeypatch.setattr(adapter, "_request", request)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda prompt: "y")
-    assert run_guided_handoff(args) == 0
-    workspace = next((tmp_path / "handoffs").iterdir())
-    with pytest.raises(JiraUnknownOutcome):
-        run_guided_delivery(_delivery_args(workspace))
-    assert events.count("attempt") == 1
-    journal = workspace / "jira-result.json"
-    assert json.loads(journal.read_text())["status"] == "unknown"
-    with pytest.raises(ValueError, match="already attempted"):
-        run_guided_delivery(_delivery_args(workspace))
-    assert events.count("attempt") == 1
-
-
 def test_declining_first_review_never_invokes_provider(tmp_path, monkeypatch):
     args = _args(tmp_path)
     events = []
@@ -423,35 +304,6 @@ def test_default_env_and_generation_config_are_used(tmp_path, monkeypatch, capsy
     assert "fixture-only" not in output
 
 
-def test_changed_staged_source_stops_delivery(tmp_path, monkeypatch):
-    args = _args(tmp_path)
-    events = []
-    _fake_services(monkeypatch, events)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda prompt: "y")
-    assert run_guided_handoff(args) == 0
-    workspace = next((tmp_path / "handoffs").iterdir())
-    (workspace / "business-brief.md").write_text("Changed")
-    with pytest.raises(ValueError, match="changed since preparation"):
-        run_guided_delivery(_delivery_args(workspace))
-    assert "create" not in events
-
-
-def test_delivery_rejects_paths_outside_workspace(tmp_path, monkeypatch):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    (workspace / "prepare.json").write_text(
-        json.dumps(
-            {"format": "odps-guided-handoff", "version": 1, "change": "../outside"}
-        )
-    )
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    with pytest.raises(ValueError, match="Invalid path"):
-        run_guided_delivery(_delivery_args(workspace))
-
-
 def test_folder_prepares_each_document_and_keeps_individual_reviews(
     tmp_path, monkeypatch, capsys
 ):
@@ -474,7 +326,7 @@ def test_folder_prepares_each_document_and_keeps_individual_reviews(
     assert events.count("odps") == 2 and "create" not in events
     output = capsys.readouterr().out
     assert "ignore.png" in output and "2 prepared, 0 stopped" in output
-    assert output.count("jira deliver") == 2
+    assert output.count("professional-jira deliver") == 2
 
 
 def test_folder_continues_after_failure_or_decline(tmp_path, monkeypatch, capsys):
@@ -1243,88 +1095,6 @@ def test_named_target_selected_from_mixed_platform_yaml(tmp_path):
     assert guided._automatic_metadata_profile(args) == (str(config), "second-catalog")
 
 
-def test_documented_cli_flow_prepares_and_delivers_with_reviewed_mock_services(
-    tmp_path, monkeypatch, capsys
-):
-    from open_data_products.cli import main
-    import open_data_products._guided_handoff as guided
-
-    (tmp_path / "generation.config.yaml").write_text("provider: openai\n")
-
-    args = _args(tmp_path)
-    config = tmp_path / "connections.yaml"
-    config.write_text(
-        yaml.safe_dump(
-            {
-                "version": 1,
-                "connections": {
-                    "banking": {
-                        "platform": "openmetadata",
-                        "base_url": "https://metadata.example.org",
-                        "read_only": True,
-                        "auth": {
-                            "type": "bearer_token",
-                            "token": {"source": "env", "name": "METADATA_TOKEN"},
-                        },
-                    }
-                },
-            }
-        )
-    )
-    events = []
-    _fake_services(monkeypatch, events)
-    observed = []
-
-    def discover(args, text, settings, profile):
-        observed.append((profile, text))
-        return {
-            "assets": [],
-            "notes": ["No matched assets"],
-            "errors": [],
-            "incomplete": True,
-            "discovery_target": {"connection": "banking", "platform": "openmetadata"},
-        }
-
-    monkeypatch.setattr(guided, "_automatic_discovery", discover)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda prompt: "y")
-    assert (
-        main(
-            [
-                "handover",
-                "prepare",
-                "--input",
-                args.business_document,
-                "--output",
-                args.output,
-                "--provider",
-                "openai",
-                "--model",
-                "gpt-5.2",
-                "--discovery",
-                "banking",
-                "--json",
-            ]
-        )
-        == 0
-    )
-    result = json.loads(capsys.readouterr().out)
-    workspace = Path(result["documents"][0]["workspace"])
-    assert result["documents"][0]["status"] == "prepared"
-    assert observed[0][0] == (str(config), "banking")
-    assert "Customers need product status" in observed[0][1]
-    assert (workspace / "handoff.zip").exists()
-    assert "create" not in events
-    assert main(["jira", "deliver", "--input", str(workspace)]) == 0
-    assert events.count("create") == 1
-    assert (
-        json.loads((workspace / "jira-result.json").read_text())["status"] == "created"
-    )
-    assert "TEST-1" in capsys.readouterr().out
-
-
 def test_guided_visibility_defaults_private_when_public_has_no_source_evidence(
     tmp_path, monkeypatch
 ):
@@ -1433,133 +1203,6 @@ def test_discovery_url_always_uses_origin_and_requires_valid_config():
     profile.base_url = "https://user:secret@metadata.example.org"
     with pytest.raises(ValueError, match="cannot be shared safely"):
         guided._handover_discovery_target(profile)
-
-
-def test_batch_delivery_reads_preparation_results_and_stops_after_unknown(
-    tmp_path, monkeypatch, capsys
-):
-    import open_data_products._guided_handoff as guided
-
-    workspaces = [tmp_path / str(i) for i in range(3)]
-    for workspace in workspaces:
-        workspace.mkdir()
-    results = tmp_path / "results.json"
-    results.write_text(
-        json.dumps(
-            {
-                "documents": [
-                    {"status": "prepared", "workspace": str(p)} for p in workspaces
-                ]
-                + [{"status": "failed"}]
-            }
-        )
-    )
-    calls = []
-
-    def deliver(args):
-        calls.append(args.workspace)
-        if len(calls) == 1:
-            Path(args.workspace, "jira-result.json").write_text(
-                json.dumps({"status": "created", "result": {"key": "TEST-1"}})
-            )
-            return 0
-        Path(args.workspace, "jira-result.json").write_text(
-            json.dumps({"status": "unknown"})
-        )
-        raise guided.JiraUnknownOutcome("timeout")
-
-    monkeypatch.setattr(guided, "run_guided_delivery", deliver)
-    args = SimpleNamespace(workspace=str(results), json=True)
-    assert guided.run_delivery_input(args) == 1
-    output = json.loads(capsys.readouterr().out)
-    assert [r["status"] for r in output["deliveries"]] == [
-        "created",
-        "unknown",
-        "not_attempted",
-    ]
-    assert output["deliveries"][0]["result"]["key"] == "TEST-1"
-    assert len(calls) == 2
-
-
-def test_batch_delivery_refuses_duplicate_workspaces_before_action(
-    tmp_path, monkeypatch
-):
-    import open_data_products._guided_handoff as guided
-
-    results = tmp_path / "results.json"
-    results.write_text(
-        json.dumps(
-            {"documents": [{"status": "prepared", "workspace": str(tmp_path)}] * 2}
-        )
-    )
-    monkeypatch.setattr(
-        guided, "run_guided_delivery", lambda args: pytest.fail("must not deliver")
-    )
-    with pytest.raises(ValueError, match="duplicate"):
-        guided.run_delivery_input(SimpleNamespace(workspace=str(results), json=False))
-
-
-def test_agent_mode_cli_runs_without_prompts_and_resumes(tmp_path, monkeypatch, capsys):
-    from open_data_products.cli import main
-
-    (tmp_path / "generation.config.yaml").write_text("provider: openai\n")
-    (tmp_path / "connections.yaml").write_text("version: 1\nconnections: {}\n")
-    events = []
-    _fake_services(monkeypatch, events)
-    brief_dir = tmp_path / "briefs"
-    brief_dir.mkdir()
-    for name in ("first.md", "second.md"):
-        (brief_dir / name).write_text(
-            "# Business need\n\nCustomers need product status information.\n"
-        )
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("must not prompt"))
-    assert (
-        main(
-            [
-                "handover",
-                "prepare",
-                "--input",
-                str(brief_dir),
-                "--output",
-                str(tmp_path / "handoffs"),
-                "--mode",
-                "agent",
-            ]
-        )
-        == 0
-    )
-    captured = capsys.readouterr()
-    assert "Customers need product status information" not in captured.err
-    result = json.loads(captured.out)
-    assert result["mode"] == "agent"
-    assert len(result["documents"]) == 2
-    results = tmp_path / "results.json"
-    results.write_text(json.dumps(result))
-    delivery = [
-        "jira",
-        "deliver",
-        "--input",
-        str(results),
-        "--connections",
-        "connections.yaml",
-        "--mode",
-        "agent",
-    ]
-    assert main(delivery) == 0
-    delivered = json.loads(capsys.readouterr().out)
-    assert [item["status"] for item in delivered["deliveries"]] == [
-        "created",
-        "created",
-    ]
-    assert events.count("create") == 2
-    assert main(delivery) == 0
-    replay = json.loads(capsys.readouterr().out)
-    assert [item["status"] for item in replay["deliveries"]] == [
-        "already_created",
-        "already_created",
-    ]
-    assert events.count("create") == 2
 
 
 def test_agent_mode_detects_changed_source_during_generation(
