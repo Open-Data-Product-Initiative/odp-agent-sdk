@@ -224,11 +224,11 @@ connection.require_write_access()
 # authenticate, execute the Ontos action and report its outcome.
 ```
 
-## Reference plugin: required deliverables
+## Inputs for defining the reference plugin
 
-The reference plugin must be an independently installable, minimal example of this contract, not a platform-specific branch in SDK code. It should use a fictional platform and test service, contain no real credentials, and demonstrate the same pattern that production plugins use. The reference implementation has not yet been created.
+This section collects evidence, existing decisions and candidate acceptance criteria for defining the reference model and plugin. The independent command-root and naming conventions above are decisions; other implementation choices require design and verification. A useful reference would be independently installable, use a fictional platform and test service, contain no real credentials, and demonstrate the production plugin pattern without platform-specific SDK branches. The reference implementation has not yet been created.
 
-| Deliverable | Requirement |
+| Topic | Input for the reference model |
 | --- | --- |
 | Identity | One unique marketplace ID and matching executable slug derived from the display name. Declare the Python distribution, import package, console script, provider ID, optional MCP server name and license product ID explicitly; they are separate identifiers even where their text is the same. Reserve names after normalization and check command collisions outside the marketplace too. |
 | Distribution | A Python distribution with `[project.scripts]` mapping its root command to its own entry point. Declare supported Python and SDK versions, including `open-data-products>=1.0,<2`, and check the separate plugin API major version at startup. Build and install wheels; native wheels, if used, require a supported-platform matrix. |
@@ -240,7 +240,7 @@ The reference plugin must be an independently installable, minimal example of th
 | Assistant integration | Supply plugin-owned setup and capability skills and any host manifests, with instructions that distinguish installing a skill, installing a Python distribution, configuring MCP, platform authentication and commercial activation. |
 | Documentation | Include installation, version compatibility, commands, configuration, representative workflows, expected errors, supported platforms, licensing state and recovery steps. Clearly label mock integrations and development-only behavior. |
 
-### Reference acceptance tests
+### Candidate reference acceptance tests
 
 1. Build the reference wheel and install it with a supported SDK into an empty environment. Invoke its root command from outside the source checkout and check that installed imports resolve to the wheel. Reject an incompatible SDK and plugin API version clearly.
 2. Install two independently named plugins together. Verify their executables, workspace namespaces, connection profiles, licenses and MCP tools do not collide. Uninstall one and confirm the SDK and the other plugin still work and the remaining data is preserved. Exercise normalized distribution-name and executable-name collision checks separately.
