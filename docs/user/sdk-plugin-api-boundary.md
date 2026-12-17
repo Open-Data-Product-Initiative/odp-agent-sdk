@@ -2,7 +2,7 @@
 
 **Status: development implementation, not a published release.** The workspace, connection and LLM services, generic connection-provider discovery, and independent Databricks CLI and MCP implementation are present on the accompanying development branches. They require compatible source builds. Development licensing clients exist in the professional Databricks, Jira and Semantics repositories; production licensing and release distribution remain unfinished.
 
-**Distribution direction:** Commercial products include assistant skills as well as Python extensions. Extensions may provide their own executable commands or use a supported SDK integration point. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
+**Distribution direction:** Commercial products include assistant skills as well as Python extensions. Every plugin provides its own root command; plugin workflows are not routed through SDK commands. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
 
 The SDK and each plugin are independently owned and distributed. A plugin may depend on public SDK services; the SDK must work without knowing that a particular plugin exists. The SDK owns shared workspace services, connections and LLM configuration. Each plugin owns its commands, workflows, platform-specific operations, MCP tools, distribution and licensing.
 
@@ -11,7 +11,7 @@ The SDK and each plugin are independently owned and distributed. A plugin may de
 | Area | SDK responsibility | Plugin responsibility |
 | --- | --- | --- |
 | Core capabilities | Standards, validation and reusable public services. | Product- and platform-specific behavior. |
-| Commands | Own `open-data-products` and supported generic integration contracts. | Own its workflows and CLI interface, either independently or through an established SDK integration point. |
+| Commands | Own `open-data-products` and supported generic integration contracts. | Own a separate root command and its workflows. |
 | MCP | Own its own server and tools. | Own its own MCP server, tools, handlers and safety classifications when MCP is offered. |
 | Workspace | Define discovery, opening, format and shared services. | Use those services and own data inside a documented plugin namespace. |
 | Connections | Own the shared registry, common setup, selection, validation and credential references. | Reuse compatible profiles; supply platform-specific fields and validation through a generic contract when needed. |
@@ -48,7 +48,7 @@ Separate packaging does not determine whether a plugin is open source or proprie
 
 Databricks names in this document are examples, not reserved SDK commands or required SDK code. Another plugin follows the same pattern using its own identifiers:
 
-1. Choose a unique plugin ID and distribution name. Choose an independent root command or a documented SDK integration point; the plugin owns its workflows.
+1. Choose a unique plugin ID and distribution name. Provide an independent root command; the plugin owns its workflows.
 2. Declare compatible SDK and plugin API versions in the plugin's distribution. Import only the public SDK services needed by the plugin.
 3. Open the existing workspace using `open_workspace()`. Request `plugin_data("acme-quality")` for plugin-owned files and use shared connections and LLM services only when needed.
 4. Select an existing connection by name and expected platform. If the platform is new, the plugin can provide a connection provider through the generic metadata contract when that contract is implemented. It must not require a plugin-named branch in SDK code.
