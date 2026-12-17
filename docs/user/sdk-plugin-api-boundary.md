@@ -224,6 +224,8 @@ connection.require_write_access()
 # authenticate, execute the Ontos action and report its outcome.
 ```
 
+The [plugin compatibility assessment](plugin-compatibility-assessment.md) records the tested components, limits and open design inputs.
+
 ## Inputs for defining the reference plugin
 
 This section collects evidence, existing decisions and candidate acceptance criteria for defining the reference model and plugin. The independent command-root and naming conventions above are decisions; other implementation choices require design and verification. A useful reference would be independently installable, use a fictional platform and test service, contain no real credentials, and demonstrate the production plugin pattern without platform-specific SDK branches. The reference implementation has not yet been created.
