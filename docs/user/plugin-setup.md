@@ -1,5 +1,7 @@
 # Plugin configuration setup
 
+For the decoupled architecture and development API, see the [SDK plugin boundary and public API](sdk-plugin-api-boundary.md). The setup hook below is distinct from the generic connection-provider registration.
+
 An installed Python distribution can add a configuration option to the SDK's
 interactive `open-data-products config setup` menu. The SDK discovers setup
 options from distribution metadata in the same Python environment. It does not
@@ -35,9 +37,7 @@ def configure():
 
 Setup and `extensions list` inspect metadata without importing plugin code.
 When the user selects an installed plugin's menu option, the SDK imports and
-runs that plugin's callable. A plugin owns its setup prompts and configuration
-files. It should review changes before writing, handle credentials securely,
-and document any network access and license activation it requires. Install and
+runs that plugin's callable. For an existing platform integration, plugins should reuse the SDK connection profile and its authentication and read-only settings. They do not need a separate connection setup option or connection file. A plugin that requires genuinely new configuration can provide its own setup option. It should review changes before writing, handle credentials securely, and document any network access and license activation it requires. Install and
 run plugins only from sources you trust. A failed setup entry point is reported
 without printing the exception's message; see the plugin's documentation for
 troubleshooting.

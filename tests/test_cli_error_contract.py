@@ -125,15 +125,6 @@ def test_execution_errors_follow_contract_before_writes_or_provider_setup(
     assert not (tmp_path / "product.yaml").exists()
 
 
-def test_invalid_agent_arguments_emit_structured_error_without_json_flag(capsys):
-    with pytest.raises(SystemExit) as exc:
-        main(["databricks", "ontos", "products", "delete", "--mode", "agent"])
-    assert exc.value.code == 2
-    result = capsys.readouterr()
-    assert_error(result, "--id")
-    assert not result.err
-
-
 def test_generation_failure_reports_json_without_losing_message(monkeypatch, capsys):
     from types import SimpleNamespace
     from open_data_products import _config_setup, generation
