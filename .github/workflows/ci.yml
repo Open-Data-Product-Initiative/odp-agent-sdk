@@ -301,7 +301,7 @@ jobs:
           /tmp/open-data-products-wheel/bin/pip install --find-links dist-databricks "${WHEEL_PATH}[databricks]"
           cd /tmp
           /tmp/open-data-products-wheel/bin/python -c "from databricks.sdk.core import Config; from open_data_products import OntosAdapter; assert Config and OntosAdapter"
-          /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products create --help | grep -- '--mode {human,agent}'
+          /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products --help | grep -- 'Remote writes are not provided'
 
       - name: Set up Java for independent DPROD SHACL validation
         uses: actions/setup-java@v5
