@@ -1,0 +1,45 @@
+name: Cross-platform compatibility
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk-and-plugins:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.12', '3.13', '3.14', '3.15']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build SDK and plugin wheels
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir dist .
+          for plugin in packages/aws packages/databricks packages/jira packages/openmetadata plugins/semantics; do
+            python -m build --wheel --outdir dist "$plugin"
+          done
+      - name: Install built packages and check dependencies
+        shell: bash
+        run: |
+          python -m pip install dist/*.whl pytest pytest-cov
+          python -m pip check
+      - name: Check installed packages outside the checkout
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          python -c "import open_data_products, open_data_products_aws, open_data_products_databricks, open_data_products_jira, open_data_products_openmetadata, open_data_products_semantics"
+          python -m open_data_products.cli --help
+      - name: Run SDK and plugin tests
+        run: python -m pytest -q
