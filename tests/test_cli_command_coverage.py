@@ -544,58 +544,6 @@ def test_config_management_rejects_template_options(tmp_path, capsys, domain):
     assert not target.exists()
 
 
-@pytest.mark.parametrize("structured", [False, True])
-def test_jira_conflicting_handoff_options_fail_before_review(
-    tmp_path, monkeypatch, capsys, structured
-):
-    from open_data_products.integrations import jira
-
-    config = tmp_path / "connections.yaml"
-    config.write_text("version: 1\n")
-    monkeypatch.setattr(
-        jira, "load_jira_connection", lambda *args: pytest.fail("should not connect")
-    )
-    args = ["jira", "--config", str(config), "--connection", "jira"]
-    if structured:
-        args.append("--json")
-    assert main(args) == 1
-    captured = capsys.readouterr()
-    message = json.loads(captured.out)["error"] if structured else captured.err
-    assert "exactly one" in message
-
-
-@pytest.mark.parametrize("structured", [False, True])
-def test_jira_guided_delivery_rejects_general_issue_options(
-    tmp_path, monkeypatch, capsys, structured
-):
-    from open_data_products import _guided_handoff
-
-    config = tmp_path / "connections.yaml"
-    config.write_text("version: 1\n")
-    monkeypatch.setattr(
-        _guided_handoff,
-        "run_delivery_input",
-        lambda *args: pytest.fail("must not deliver"),
-    )
-    args = [
-        "jira",
-        "deliver",
-        "--input",
-        str(tmp_path),
-        "--connections",
-        str(config),
-        "--project",
-        "TEST",
-    ]
-    if structured:
-        args.append("--json")
-    assert main(args) == 1
-    result = capsys.readouterr()
-    assert "cannot be combined" in (
-        json.loads(result.out)["error"] if structured else result.err
-    )
-
-
 @pytest.mark.parametrize("valid", [False, True])
 def test_validation_human_output_keeps_errors_warnings_and_hints(
     monkeypatch, capsys, valid

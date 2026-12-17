@@ -57,7 +57,7 @@ Examples:
   open-data-products generate --input brief.md --kind odps-product --output products/
   open-data-products product wrap-contract --input contract.yaml --output product.yaml
   open-data-products handover prepare --input brief.md --discovery openmetadata
-  open-data-products jira deliver --input WORKSPACE
+  professional-jira deliver --input WORKSPACE
   open-data-products openmetadata products create products/ --domain "Banking"
   open-data-products databricks ontos products list
   open-data-products recipe list
@@ -1832,7 +1832,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "  open-data-products handover prepare --input business-brief.md\n"
             "  open-data-products handover prepare --input briefs/ --discovery openmetadata --json > results.json\n"
             "  open-data-products handover prepare --input briefs/ --mode agent > results.json\n"
-            "  open-data-products jira deliver --input WORKSPACE"
+            "  professional-jira deliver --input WORKSPACE"
         ),
     )
     prepare_parser.add_argument(
@@ -1896,93 +1896,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     jira_parser = subparsers.add_parser(
         "jira",
-        help="Review or create a Jira Cloud issue",
-        description=(
-            "Delivery reviews and attaches a prepared handover before creating "
-            "a Jira issue. Human mode reviews interactively; agent mode creates issues "
-            "without prompts. Both require a writable Jira connection, JIRA_PROJECT and JIRA_ISSUE_TYPE_ID. Delivery "
-            "loads .env when present. General issue requests use separate options."
-        ),
-        epilog=(
-            "Guided example: open-data-products jira deliver --input WORKSPACE. "
-            "WORKSPACE is printed by handover prepare and included in its JSON results. "
-            "If a create outcome is unknown, inspect Jira before retrying."
-        ),
+        help="Read or search Jira Cloud issues",
+        description="Read or search Jira Cloud issues",
     )
-    jira_parser.add_argument(
-        "action", nargs="?", help="Use 'deliver' for guided package delivery"
-    )
-    jira_parser.add_argument(
-        "--input",
-        dest="workspace",
-        help="Prepared workspace, parent folder, or handover results JSON for delivery",
-    )
-    jira_parser.add_argument(
-        "--env-file", help="Override the default local .env for guided delivery"
-    )
-    jira_parser.add_argument(
-        "--connections",
-        default="connections.yaml",
-        help="Named integration configuration for guided delivery",
-    )
-    jira_parser.add_argument(
-        "--config", help="Connection configuration for general issue requests"
-    )
-    jira_parser.add_argument("--connection", help="Jira connection profile")
-    jira_parser.add_argument(
-        "--request", help="JSON file containing a general issue request"
-    )
-    jira_parser.add_argument("--handoff", help="Local handoff change directory")
-    jira_parser.add_argument(
-        "--project", help="Jira project key for general handoff requests"
-    )
-    jira_parser.add_argument(
-        "--issue-type-id",
-        help="Numeric Jira issue type ID for general handoff requests",
-    )
-    delivery = jira_parser.add_mutually_exclusive_group()
-    delivery.add_argument(
-        "--package-url", help="Accessible HTTPS reference to the package"
-    )
-    delivery.add_argument(
-        "--package-attachment", help="ZIP containing exactly the handoff change files"
-    )
-    delivery.add_argument(
-        "--shared-filesystem",
-        help="Absolute path on a filesystem shared with the assistant",
-    )
-    jira_parser.add_argument(
-        "--business-url", help="Accessible HTTPS business document reference"
-    )
-    jira_parser.add_argument(
-        "--product-url", help="Accessible HTTPS ODPS document reference"
-    )
-    jira_parser.add_argument("--fields", help="JSON file containing Jira custom fields")
-    jira_parser.add_argument(
-        "--attachment",
-        action="append",
-        default=[],
-        help="Explicit file to attach after issue creation",
-    )
-    jira_parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Emit machine-readable delivery results; reviews remain interactive",
-    )
-    jira_parser.add_argument(
-        "--mode",
-        choices=("human", "agent"),
-        default="human",
-        help="human: review interactively (default); agent: create issues without prompts and emit JSON",
-    )
-    jira_parser.add_argument(
-        "--execute",
-        action="store_true",
-        help="Execute a general issue request after review",
-    )
-    jira_parser.add_argument(
-        "--reviewed-sha256", help="Digest from the reviewed general issue request"
-    )
+    jira_parser.add_argument("action", choices=("read", "search"))
+    jira_parser.add_argument("query", help="Issue key or JQL query")
+    jira_parser.add_argument("--config", default="connections.yaml")
+    jira_parser.add_argument("--connection", default="jira")
+    jira_parser.add_argument("--limit", type=int, default=50)
+    jira_parser.add_argument("--env-file")
+    jira_parser.add_argument("--json", action="store_true")
 
     add_product_subparser(subparsers)
     from .integrations._guided_cli import add_guided_parsers
@@ -2061,7 +1984,6 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if getattr(args, "mode", None) == "agent" and (
         (args.command == "handover" and args.handover_command == "prepare")
-        or (args.command == "jira" and args.action == "deliver")
     ):
         args.json = True
 
@@ -2144,101 +2066,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                 check_credentials=True,
             )
         if args.command == "jira":
-            if args.action == "deliver":
-                if not args.workspace:
-                    raise ValueError(
-                        "Jira delivery requires --input with a prepared workspace"
-                    )
-                if not Path(args.connections).expanduser().is_file():
-                    raise ValueError(
-                        "Jira connection configuration is required. Run 'open-data-products config setup' or pass an existing --connections file."
-                    )
-                if any(
-                    (
-                        args.config,
-                        args.request,
-                        args.handoff,
-                        args.project,
-                        args.issue_type_id,
-                        args.package_url,
-                        args.package_attachment,
-                        args.shared_filesystem,
-                        args.business_url,
-                        args.product_url,
-                        args.attachment,
-                        args.execute,
-                        args.reviewed_sha256,
-                    )
-                ):
-                    raise ValueError(
-                        "General Jira issue options cannot be combined with guided delivery"
-                    )
-                args.connection = args.connection or "jira"
-                from ._guided_handoff import run_delivery_input
+            from .integrations.jira import JiraCloudAdapter, load_jira_connection
 
-                return _finalize_activity(
-                    args,
-                    activity_context,
-                    activity_start_time,
-                    run_delivery_input(args),
-                )
-            if args.action is not None or args.workspace is not None:
-                raise ValueError(
-                    "Use jira deliver --input WORKSPACE for guided delivery"
-                )
-            if not args.config or not args.connection:
-                raise ValueError(
-                    "General Jira issue requests require --config and --connection; run 'open-data-products config setup' to configure Jira"
-                )
-            if not Path(args.config).expanduser().is_file():
-                raise ValueError(
-                    "Jira connection configuration is required. Run 'open-data-products config setup' or provide an existing --config."
-                )
-            from .integrations.jira import (
-                JiraCloudAdapter,
-                JiraIssueRequest,
-                load_jira_connection,
-            )
-            from .handoff import handoff_jira_request
-
-            if bool(args.request) == bool(args.handoff):
-                raise ValueError("Specify exactly one of --request or --handoff")
             adapter = JiraCloudAdapter(
                 load_jira_connection(args.config, args.connection)
             )
-            if args.request:
-                issue_data = json.loads(Path(args.request).read_text(encoding="utf-8"))
-                issue = JiraIssueRequest(**issue_data)
-            else:
-                if not args.project or not args.issue_type_id:
-                    raise ValueError(
-                        "Handoff delivery requires project and issue type ID"
-                    )
-                issue = handoff_jira_request(
-                    args.handoff,
-                    project=args.project,
-                    issue_type_id=args.issue_type_id,
-                    package_url=args.package_url,
-                    business_url=args.business_url,
-                    product_url=args.product_url,
-                    package_attachment=args.package_attachment,
-                    shared_filesystem=args.shared_filesystem,
-                    fields=(
-                        json.loads(Path(args.fields).read_text(encoding="utf-8"))
-                        if args.fields
-                        else None
-                    ),
-                    attachments=tuple(args.attachment),
-                )
-            if args.execute:
-                if not args.reviewed_sha256:
-                    raise ValueError("Jira execution requires a reviewed digest")
-                result = adapter.create_issue(
-                    issue, reviewed_sha256=args.reviewed_sha256
-                )
-            else:
-                result = adapter.review_issue(issue)
-            print(json.dumps(result, indent=2))
+            result = (
+                adapter.get_issue(args.query)
+                if args.action == "read"
+                else adapter.search_issues(args.query, limit=args.limit)
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if args.command == "handover" and args.handover_command == "validate":
             from ._openspec_validation import validate_openspec_handover
