@@ -48,7 +48,7 @@ Separate packaging does not determine whether a plugin is open source or proprie
 
 Databricks names in this document are examples, not reserved SDK commands or required SDK code. Another plugin follows the same pattern using its own identifiers:
 
-1. Choose a unique plugin ID and distribution name. Provide an independent root command; the plugin owns its workflows.
+1. Choose a unique marketplace plugin ID and distribution name. The independent command root is the lowercase plugin name with spaces replaced by hyphens (for example, `Professional Jira` becomes `professional-jira`). Use the same canonical slug for the marketplace ID and command root; limit the slug to ASCII letters, digits and single hyphens, starting and ending with a letter or digit. Check uniqueness after Python distribution-name normalization and check the executable name separately. Marketplace uniqueness cannot guarantee uniqueness across other indexes or commands already on the customer’s PATH; installation and release checks must detect and report collisions rather than silently claim the name.
 2. Declare compatible SDK and plugin API versions in the plugin's distribution. Import only the public SDK services needed by the plugin.
 3. Open the existing workspace using `open_workspace()`. Request `plugin_data("acme-quality")` for plugin-owned files and use shared connections and LLM services only when needed.
 4. Select an existing connection by name and expected platform. If the platform is new, the plugin can provide a connection provider through the generic metadata contract when that contract is implemented. It must not require a plugin-named branch in SDK code.
