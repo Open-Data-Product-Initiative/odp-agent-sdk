@@ -26,7 +26,7 @@ A generic discovery mechanism may list installed plugins using distribution meta
 
 ### Databricks scope
 
-For Databricks, discovery, reads, comparisons and local exports stay open source. The professional plugin owns Ontos remote creation, updates, versions, deletion and contract association. OpenMetadata and DataHub remain in their current open SDK scope, including their existing reviewed writes; no commercial plugin is planned for either at this time. Other platforms require their own boundary decisions.
+For Databricks, discovery, reads, comparisons and local exports stay open source. The professional plugin owns Ontos remote creation, updates, versions, deletion and contract association. OpenMetadata and DataHub remain in their current open SDK scope, including their existing reviewed writes; additional professional capabilities require a separate implementation and boundary. Other platforms require their own boundary decisions.
 
 Both Databricks distributions use the same SDK-managed named connection, authentication configuration and `read_only` setting. Plugin installation or activation does not grant Databricks or Ontos permissions.
 
