@@ -450,7 +450,10 @@ def _print_setting_section(kind):
         variables = item.get("credential_variables", [])
         if item.get("credential_variable"):
             variables = [item["credential_variable"]]
-        elif item.get("credential") in ("not checked (Keychain)", "not checked (keyring)"):
+        elif item.get("credential") in (
+            "not checked (Keychain)",
+            "not checked (keyring)",
+        ):
             print("    Change credential using your configured credential store.")
         for variable in variables:
             if isinstance(variable, str) and re.fullmatch(
@@ -1194,7 +1197,11 @@ def config_status(*, test=False, llm_test=False):
                             "read-only" if profile.read_only else "read-write"
                         )
                         item["credential"] = (
-                            ("not checked (Keychain)" if profile.token_source == "keychain" else "not checked (keyring)")
+                            (
+                                "not checked (Keychain)"
+                                if profile.token_source == "keychain"
+                                else "not checked (keyring)"
+                            )
                             if profile.token_source in ("keychain", "keyring")
                             else (
                                 "present"
@@ -1757,7 +1764,9 @@ def _setup_plugin_connection(platform, connection_name=None):
         if isinstance(auth, dict) and isinstance(auth.get("token"), dict)
         else "none"
     )
-    source = _prompt("Credential reference (none, env, keyring or keychain)", current_source)
+    source = _prompt(
+        "Credential reference (none, env, keyring or keychain)", current_source
+    )
     if source == "none":
         auth = None
     elif source == "env":

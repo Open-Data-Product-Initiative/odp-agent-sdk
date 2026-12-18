@@ -67,12 +67,12 @@ def test_release_version_guard_accepts_only_matching_version() -> None:
         for step in workflow["jobs"]["publish"]["steps"]
         if step.get("name") == "Verify package version matches release or manual input"
     )
-    script = step["run"].replace("python - <<", '"' + sys.executable + '" - <<')
+    script = step["run"].split("\n", 1)[1].rsplit("\nPYCODE", 1)[0]
     from open_data_products import __version__
 
     for version, expected_success in ((__version__, True), ("999.0.0", False)):
         env = dict(os.environ, DISPATCH_VERSION=version, RELEASE_TAG="")
-        result = subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env)
+        result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT, env=env)
         assert (result.returncode == 0) == expected_success
 
 

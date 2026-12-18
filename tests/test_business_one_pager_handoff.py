@@ -119,9 +119,9 @@ def test_small_and_rich_briefs_produce_separate_evidence_bound_handoffs(
             reviewed_sha256=preview.digest,
         )
         support = root / "supporting"
-        trace = yaml.safe_load((support / "requirements-traceability.yaml").read_text())
-        decisions = yaml.safe_load((support / "open-decisions.yaml").read_text())
-        enriched = yaml.safe_load((support / "product-enriched.odps.yaml").read_text())
+        trace = yaml.safe_load((support / "requirements-traceability.yaml").read_text(encoding="utf-8"))
+        decisions = yaml.safe_load((support / "open-decisions.yaml").read_text(encoding="utf-8"))
+        enriched = yaml.safe_load((support / "product-enriched.odps.yaml").read_text(encoding="utf-8"))
         assert validate_document(enriched).valid
         assert (root / "specs/data-product-draft/spec.md").is_file()
         assert (support / "odcs-draft.yaml").is_file()
@@ -198,7 +198,7 @@ def test_natural_language_business_day_deadline_remains_in_draft_sla(
         preview, tmp_path, "product-holdings", settings, reviewed_sha256=preview.digest
     )
     product = yaml.safe_load(
-        (root / "supporting/product-enriched.odps.yaml").read_text()
+        (root / "supporting/product-enriched.odps.yaml").read_text(encoding="utf-8")
     )
     sla = product["product"]["SLA"]["declarative"]["default"]
     assert "08:00 Abu Dhabi time" in sla["description"]["en"]

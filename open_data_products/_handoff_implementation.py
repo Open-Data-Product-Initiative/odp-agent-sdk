@@ -1559,7 +1559,9 @@ def generate_implementation_handoff(
         yaml.safe_dump(
             {"schema": "spec-driven", "created": date.today().isoformat()},
             sort_keys=False,
-        )
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
 
     def items(name):
@@ -1590,7 +1592,9 @@ def generate_implementation_handoff(
         + items("known_requirements")
         + "\n\n## Capabilities\n\n### New Capabilities\n\n- `data-product-draft`: Proposed data product capability; repository fit requires review.\n\n### Modified Capabilities\n\nUnknown pending repository inspection.\n\n## Impact\n\nUnknown pending source and repository investigation.\n\n## Open Questions\n\n"
         + "\n".join("- " + _one_line(q) for q in questions)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
     spec = root / "specs" / "data-product-draft"
     spec.mkdir(parents=True)
@@ -1638,13 +1642,15 @@ def generate_implementation_handoff(
             + _one_line(then)
             + "\n"
         )
-    (spec / "spec.md").write_text(text)
+    (spec / "spec.md").write_text(text, encoding="utf-8", newline="\n")
     (root / "design.md").write_text(
         "# Design (draft)\n\n## Context\n\nRepository and source connectivity were not inspected. Catalog candidates and model suggestions require independent verification. Proposed tasks may contain unsupported mechanisms; resolve them against the business evidence before implementation.\n\n## Proposed approach\n\n"
         + "\n".join("- " + task_text(x) for x in model["implementation_tasks"])
         + "\n\n## Open decisions\n\n"
         + "\n".join("- " + _one_line(q) for q in questions)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
     (root / "tasks.md").write_text(
         "# Implementation tasks (draft)\n\nResolve open decisions and review the target repository before implementation.\n\n## 1. Proposed tasks\n\n"
@@ -1661,7 +1667,9 @@ def generate_implementation_handoff(
             + " in supporting/requirements-traceability.yaml and decide applicability, coverage and acceptance criteria."
             for i, req_id in enumerate(traceability["unaddressed_requirement_ids"], 1)
         )
-        + "\n"
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
     task = (
         "# Coding assistant instructions\n\nThis package contains proposals, not an approved plan or implemented product. "
@@ -1689,7 +1697,7 @@ def generate_implementation_handoff(
         task += "- Optional catalog snapshot: `supporting/catalog-evidence.yaml`.\n"
         task += "- Metadata platform and source references: `supporting/metadata-discovery.yaml`; confirm access and verify evidence before use.\n"
     task += "\nSupporting files are SDK artifacts, not native OpenSpec artifacts.\n"
-    (root / "preparation.md").write_text(task)
+    (root / "preparation.md").write_text(task, encoding="utf-8", newline="\n")
     supporting = root / "supporting"
     supporting.mkdir()
     evidence = {
@@ -1707,15 +1715,23 @@ def generate_implementation_handoff(
         "full_business_included": include_full_business,
     }
     (supporting / "evidence.yaml").write_text(
-        yaml.safe_dump(evidence, sort_keys=False, allow_unicode=True)
+        yaml.safe_dump(evidence, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
     )
     if include_full_business:
-        (supporting / "business-brief.txt").write_text(preview.base.business_text)
+        (supporting / "business-brief.txt").write_text(
+            preview.base.business_text, encoding="utf-8", newline="\n"
+        )
     (supporting / "product-enriched.odps.yaml").write_text(
-        yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+        yaml.safe_dump(document, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
     )
     (supporting / "field-mapping.yaml").write_text(
-        yaml.safe_dump(mapping, sort_keys=False, allow_unicode=True)
+        yaml.safe_dump(mapping, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
     )
     for filename, value in (
         ("requirements-traceability.yaml", traceability),
@@ -1723,26 +1739,36 @@ def generate_implementation_handoff(
         ("contract-constraints.yaml", constraint_report),
     ):
         (supporting / filename).write_text(
-            yaml.safe_dump(value, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(value, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+            newline="\n",
         )
     if preview.context is not None:
         (supporting / "catalog-evidence.yaml").write_text(
-            yaml.safe_dump(cleaned_context, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(cleaned_context, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+            newline="\n",
         )
         (supporting / "metadata-discovery.yaml").write_text(
             yaml.safe_dump(
                 _metadata_discovery_reference(cleaned_context),
                 sort_keys=False,
                 allow_unicode=True,
-            )
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
     if output_schema:
         (supporting / "output-schema.yaml").write_text(
-            yaml.safe_dump(output_schema, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(output_schema, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+            newline="\n",
         )
     if contract:
         (supporting / "odcs-draft.yaml").write_text(
-            yaml.safe_dump(contract, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(contract, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+            newline="\n",
         )
     from .contracts.alignment import _product_schema_models
 
@@ -1801,7 +1827,9 @@ def generate_implementation_handoff(
     for file in supporting.glob("*.yaml"):
         yaml.safe_load(file.read_text(encoding="utf-8"))
     (supporting / "validation-status.yaml").write_text(
-        yaml.safe_dump(validation, sort_keys=False, allow_unicode=True)
+        yaml.safe_dump(validation, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
     )
     manifest = {
         "format": "odps-assistant-handoff",
@@ -1832,6 +1860,8 @@ def generate_implementation_handoff(
         "findings": findings,
     }
     (supporting / "manifest.yaml").write_text(
-        yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True)
+        yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
     )
     return root

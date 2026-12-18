@@ -467,7 +467,7 @@ def test_package_delivery_modes_bind_content_and_explain_access(tmp_path, monkey
     common = {"project": "DATA", "issue_type_id": "10"}
     attached = handoff_jira_request(root, package_attachment=archive, **common)
     shared = handoff_jira_request(
-        root, shared_filesystem="/shared/changes/customer-view", **common
+        root, shared_filesystem=str(tmp_path / "shared" / "changes" / "customer-view"), **common
     )
     url = handoff_jira_request(
         root, package_url="https://example.org/handoff", **common

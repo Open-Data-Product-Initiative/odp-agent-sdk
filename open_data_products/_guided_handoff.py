@@ -821,15 +821,23 @@ def _prepare_one(args, brief):
         print("\nMetadata discovery budget and completeness:")
         print(json.dumps(budget_report, indent=2, ensure_ascii=True))
         (workspace / "catalog-context.json").write_text(
-            json.dumps(context, indent=2, ensure_ascii=False)
+            json.dumps(context, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+            newline="\n",
         )
         (workspace / "discovery-budget.json").write_text(
-            json.dumps(budget_report, indent=2, ensure_ascii=False)
+            json.dumps(budget_report, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+            newline="\n",
         )
     else:
         preview = preview_implementation_handoff(brief, odps, settings)
     preview_file = workspace / "provider-preview.json"
-    preview_file.write_text(json.dumps(preview.to_dict(), indent=2, ensure_ascii=False))
+    preview_file.write_text(
+        json.dumps(preview.to_dict(), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+        newline="\n",
+    )
     if not automation:
         print("\nODPS draft and exact evidence to send for handoff generation:")
         print(json.dumps(preview.to_dict(), indent=2, ensure_ascii=True))
@@ -877,7 +885,9 @@ def _prepare_one(args, brief):
         )
     if budget_report is not None and context is not None:
         (root / "supporting" / "discovery-budget.json").write_text(
-            json.dumps(budget_report, indent=2, ensure_ascii=False)
+            json.dumps(budget_report, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+            newline="\n",
         )
     archive = workspace / "handoff.zip"
     with ZipFile(archive, "x", compression=ZIP_DEFLATED) as zipped:
@@ -896,7 +906,9 @@ def _prepare_one(args, brief):
         "business_document": attachment.relative_to(workspace).as_posix(),
         "business_sha256": source_sha,
     }
-    (workspace / "prepare.json").write_text(json.dumps(state, indent=2))
+    (workspace / "prepare.json").write_text(
+        json.dumps(state, indent=2), encoding="utf-8", newline="\n"
+    )
     print("Prepared workspace:", workspace)
     print(
         "To review Jira delivery: open-data-products jira deliver --input "
@@ -1022,7 +1034,7 @@ def run_guided_delivery(args):
             "Business attachment changed since the provider review; Jira delivery stopped"
         )
     (workspace / "jira-preview.json").write_text(
-        json.dumps(review, indent=2, ensure_ascii=False)
+        json.dumps(review, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n"
     )
     if not automation:
         print(
@@ -1058,13 +1070,17 @@ def run_guided_delivery(args):
                     "next_step": "Inspect Jira before retrying.",
                 },
                 indent=2,
-            )
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
         raise
     journal.write_text(
         json.dumps(
             {"status": "created", "result": result}, indent=2, ensure_ascii=False
-        )
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if result.get("attachment_failures"):

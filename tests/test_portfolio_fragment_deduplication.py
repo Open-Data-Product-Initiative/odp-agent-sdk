@@ -18,8 +18,8 @@ def test_fragment_collections_select_newest_duplicate_logical_id(tmp_path):
         "useCase:\n  id: UC-RETENTION\n  name:\n    en: Curated\n",
         encoding="utf-8",
     )
-    os.utime(generated, ns=(1, 1))
-    os.utime(curated, ns=(2, 2))
+    os.utime(generated, ns=(1_600_000_000_000_000_000, 1_600_000_000_000_000_000))
+    os.utime(curated, ns=(1_600_000_002_000_000_000, 1_600_000_002_000_000_000))
 
     collections = _fragment_collections(fragments)
 

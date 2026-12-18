@@ -369,7 +369,7 @@ def _save_output_set(files: List[Tuple[Path, str]]) -> None:
         for target, data in files:
             fd, name = tempfile.mkstemp(prefix=".odps-", dir=str(target.parent))
             staged.append(Path(name))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
                 handle.write(data)
         for (target, _), temporary in zip(files, staged):
             stat = temporary.stat()

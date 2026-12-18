@@ -644,7 +644,7 @@ def test_folder_oversized_file_is_reported_and_next_brief_is_prepared(
 )
 def test_input_with_terminal_controls_is_rejected(tmp_path, monkeypatch, content):
     args = _args(tmp_path)
-    Path(args.business_document).write_text(content)
+    Path(args.business_document).write_text(content, encoding="utf-8")
     events = []
     _fake_services(monkeypatch, events)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)

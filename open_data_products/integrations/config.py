@@ -116,9 +116,14 @@ class ConnectionProfile:
         elif self.token_source == "keyring":
             try:
                 import keyring
-                value = keyring.get_password(self.keychain_service or "", self.keychain_account or "")
+
+                value = keyring.get_password(
+                    self.keychain_service or "", self.keychain_account or ""
+                )
             except Exception:
-                raise ConfigurationError("Could not access the configured credential store") from None
+                raise ConfigurationError(
+                    "Could not access the configured credential store"
+                ) from None
         elif self.token_source == "env":
             value = os.environ.get(self.token_env)
         else:
@@ -369,7 +374,8 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         )
         source = "none" if anonymous else token.get("source")
         if not anonymous and (
-            auth.get("type") != "bearer_token" or source not in ("env", "keychain", "keyring")
+            auth.get("type") != "bearer_token"
+            or source not in ("env", "keychain", "keyring")
         ):
             raise ConfigurationError(
                 "Only environment, keyring or Keychain bearer token references are supported"

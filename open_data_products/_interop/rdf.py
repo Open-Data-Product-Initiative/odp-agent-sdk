@@ -43,7 +43,13 @@ def load_graphs(source: str, *, label: str) -> List[Tuple[Graph, str]]:
         if parsed.netloc not in {"", "localhost"}:
             raise ValueError(label + " file URI must reference the local host")
         return _load_local(Path(url2pathname(parsed.path)), label=label)
-    if parsed.scheme and not (os.name == "nt" and len(source) >= 3 and source[0].isalpha() and source[1] == ":" and source[2] in "\\/"):
+    if parsed.scheme and not (
+        os.name == "nt"
+        and len(source) >= 3
+        and source[0].isalpha()
+        and source[1] == ":"
+        and source[2] in "\\/"
+    ):
         raise ValueError("Unsupported " + label + " URI scheme")
     return _load_local(Path(source), label=label)
 

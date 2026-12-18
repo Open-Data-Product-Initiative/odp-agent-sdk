@@ -67,7 +67,8 @@ def test_full_setup_preserves_existing_values_and_hides_credentials(
     assert connections["connections"]["untouched"]["platform"] == "future"
     assert connections["connections"]["jira"]["platform"] == "jira_cloud"
     assert "KEEP_THIS=old" in env
-    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
     for key in (
         "OPENAI_API_KEY",
         "OPENMETADATA_TOKEN",
@@ -845,7 +846,8 @@ def test_credential_command_hides_value_and_preserves_other_settings(
     assert "new secret # value" not in output and "old-value" not in output
     env = (tmp_path / ".env").read_text()
     assert "KEEP=unchanged" in env and "old-value" not in env
-    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
     monkeypatch.delenv("TOKEN", raising=False)
     monkeypatch.delenv("KEEP", raising=False)
     setup._load_env_file(".env")

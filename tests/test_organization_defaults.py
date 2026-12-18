@@ -1,6 +1,7 @@
 """Organization settings and ODPS data holder defaults."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -170,9 +171,10 @@ def test_interactive_organization_setup_and_status(tmp_path, monkeypatch, capsys
     output = capsys.readouterr().out
     assert "Organization defaults saved" in output
     assert '"legalName": "Example Inc"' in output
-    assert (
-        tmp_path / ".open-data-products/organization.yaml"
-    ).stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert (
+            tmp_path / ".open-data-products/organization.yaml"
+        ).stat().st_mode & 0o777 == 0o600
 
 
 def test_holder_without_optional_email_remains_valid(tmp_path, monkeypatch):

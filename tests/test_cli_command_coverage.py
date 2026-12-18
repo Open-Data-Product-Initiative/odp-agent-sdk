@@ -492,7 +492,7 @@ def test_recipe_starter_commands_human_output(tmp_path, monkeypatch, capsys):
         == 0
     )
     result = capsys.readouterr().out
-    assert "Next commands:" in result and str(output) in result
+    assert "Next commands:" in result and output.as_posix() in result
     assert (output / "recipe.yaml").is_file()
     assert main(["recipe", "validate", str(output / "recipe.yaml")]) == 0
     assert "Valid: True" in capsys.readouterr().out

@@ -930,7 +930,7 @@ def test_no_asset_stays_open_without_integrations(tmp_path, monkeypatch):
             root,
             project="DATA",
             issue_type_id="10",
-            shared_filesystem="/shared/package",
+            shared_filesystem=str(tmp_path / "shared" / "package"),
         )
     assert (
         "No output attributes were extracted"
