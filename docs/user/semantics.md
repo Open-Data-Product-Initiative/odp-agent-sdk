@@ -317,8 +317,12 @@ service fails. Expired entries remain on disk until replaced or cleared.
 The default location is `$XDG_CACHE_HOME/open-data-products/semantics/` or,
 if `XDG_CACHE_HOME` is unset, `~/.cache/open-data-products/semantics/`.
 Set `ODP_SEMANTICS_CACHE_DIR` or pass `--cache-dir PATH` to choose a directory.
-The file is `search-cache.json`; the directory and new files are private to the
-user where operating-system permissions support this.
+The file is `search-cache.json`. On POSIX, authenticated entries are persisted only
+when the cache directory and file are private to the user. On Windows,
+authenticated entries are encrypted using the current user’s Windows Data
+Protection API (DPAPI); they normally cannot be decrypted by another user or
+on another machine. Public search entries remain unencrypted. If protection
+fails, online searches still work without caching the private result.
 
 Both `search` and `analyze` accept `--cache-ttl SECONDS` (default 604800) and
 `--cache-empty-ttl SECONDS` (default 3600). Both must be positive and the empty

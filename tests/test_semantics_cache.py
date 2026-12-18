@@ -69,7 +69,8 @@ def test_persistence_expiration_and_negative_ttl(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(
-    os.name != "posix", reason="Authenticated cache requires POSIX permissions"
+    os.name not in ("posix", "nt"),
+    reason="Authenticated cache requires POSIX or Windows",
 )
 def test_key_isolation_and_authentication(tmp_path, monkeypatch):
     cache = VocabularyCache(tmp_path)
@@ -265,7 +266,8 @@ def test_write_failure_continues_with_service(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(
-    os.name != "posix", reason="Authenticated cache requires POSIX permissions"
+    os.name not in ("posix", "nt"),
+    reason="Authenticated cache requires POSIX or Windows",
 )
 def test_optional_token_uses_separate_cache_when_present(tmp_path, monkeypatch):
     monkeypatch.delenv("TOKEN", raising=False)
@@ -330,7 +332,8 @@ def test_two_stage_deduplicates_and_caches_search_not_llm(tmp_path):
 
 
 @pytest.mark.skipif(
-    os.name != "posix", reason="Authenticated cache requires POSIX permissions"
+    os.name not in ("posix", "nt"),
+    reason="Authenticated cache requires POSIX or Windows",
 )
 def test_credential_snapshot_keeps_request_and_cache_in_same_partition(
     tmp_path, monkeypatch
@@ -371,7 +374,8 @@ def test_optional_credential_presence_is_snapshotted(monkeypatch):
 
 
 @pytest.mark.skipif(
-    os.name != "posix", reason="Authenticated cache requires POSIX permissions"
+    os.name not in ("posix", "nt"),
+    reason="Authenticated cache requires POSIX or Windows",
 )
 def test_authenticated_cli_caches_per_credential(tmp_path, monkeypatch, capsys):
     from open_data_products.cli import main
@@ -412,7 +416,8 @@ def test_authenticated_cli_caches_per_credential(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.skipif(
-    os.name != "posix", reason="Authenticated cache requires POSIX permissions"
+    os.name not in ("posix", "nt"),
+    reason="Authenticated cache requires POSIX or Windows",
 )
 def test_keychain_token_cache_partition(tmp_path, monkeypatch):
     from types import SimpleNamespace
@@ -430,3 +435,48 @@ def test_keychain_token_cache_partition(tmp_path, monkeypatch):
     assert lookup(cache, p=p)["cache"]["source"] == "service"
     assert lookup(cache, p=p)["cache"]["source"] == "cache"
     assert "keychain-secret" not in cache.path.read_text()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI test")
+def test_windows_authenticated_cache_is_encrypted_and_tampering_is_rejected(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("TOKEN", "test-token")
+    cache = VocabularyCache(tmp_path)
+    private = profile(token_source="env")
+    result = {"candidates": [{"uri": "urn:private-result"}]}
+    assert lookup(cache, p=private, fetch=lambda: result)["cache"]["status"] == "stored"
+    raw = cache.path.read_text(encoding="utf-8")
+    assert "urn:private-result" not in raw and "test-token" not in raw
+    assert (
+        lookup(VocabularyCache(tmp_path, mode="offline"), p=private)["cache"]["source"]
+        == "cache"
+    )
+    data = json.loads(raw)
+    entry = next(iter(data["entries"].values()))
+    entry["protected"] = "AAAA"
+    cache.path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(OfflineCacheMiss, match="unavailable"):
+        lookup(VocabularyCache(tmp_path, mode="offline"), p=private)
+    assert lookup(cache, p=private)["cache"]["status"] == "unavailable"
+
+
+def test_protected_cache_failure_falls_back_without_plaintext(tmp_path, monkeypatch):
+    import open_data_products_semantics.cache as cache_module
+
+    monkeypatch.setenv("TOKEN", "test-token")
+    monkeypatch.setattr(cache_module, "_windows_private_cache", lambda: True)
+
+    def fail_protection(*args, **kwargs):
+        raise OSError("DPAPI unavailable")
+
+    monkeypatch.setattr(cache_module, "_windows_protect", fail_protection)
+    cache = VocabularyCache(tmp_path)
+    private = profile(token_source="env")
+    result = lookup(
+        cache, p=private, fetch=lambda: {"candidates": [{"uri": "private"}]}
+    )
+    assert result["cache"]["status"] == "unavailable"
+    assert cache.warnings and not cache.path.exists()
+    with pytest.raises(OfflineCacheMiss):
+        lookup(VocabularyCache(tmp_path, mode="offline"), p=private)

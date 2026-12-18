@@ -1,5 +1,6 @@
 """Persistent, best-effort cache for vocabulary searches."""
 
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -11,6 +12,66 @@ import tempfile
 import time
 import stat
 from pathlib import Path
+
+
+def _windows_private_cache():
+    return os.name == "nt"
+
+
+def _windows_protect(data, entropy, decrypt=False):
+    """Protect bytes for the current Windows user with DPAPI."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
+
+    def blob(value):
+        buffer = (ctypes.c_ubyte * len(value)).from_buffer_copy(value)
+        return Blob(len(value), buffer), buffer
+
+    source, source_buffer = blob(data)
+    extra, extra_buffer = blob(entropy)
+    output = Blob()
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    function = crypt32.CryptUnprotectData if decrypt else crypt32.CryptProtectData
+    function.argtypes = [
+        ctypes.POINTER(Blob),
+        ctypes.c_void_p,
+        ctypes.POINTER(Blob),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(Blob),
+    ]
+    function.restype = wintypes.BOOL
+    if not function(
+        ctypes.byref(source),
+        None,
+        ctypes.byref(extra),
+        None,
+        None,
+        1,
+        ctypes.byref(output),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(output.data, output.size)
+    finally:
+        kernel32.LocalFree(output.data)
+
+
+def _valid_entry(entry):
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("stored_at"), (int, float))
+        and math.isfinite(entry["stored_at"])
+        and isinstance(entry.get("response"), dict)
+        and isinstance(entry["response"].get("candidates"), list)
+    )
 
 
 class OfflineCacheMiss(ValueError):
@@ -87,7 +148,7 @@ class VocabularyCache:
     @contextlib.contextmanager
     def _lock(self, private=False):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if private:
+        if private and not _windows_private_cache():
             self._require_private(self.directory, directory=True)
             if self.path.exists():
                 self._require_private(self.path)
@@ -144,12 +205,10 @@ class VocabularyCache:
         ):
             raise ValueError("Invalid cache format")
         for entry in data["entries"].values():
-            if (
-                not isinstance(entry, dict)
-                or not isinstance(entry.get("stored_at"), (int, float))
-                or not math.isfinite(entry["stored_at"])
-                or not isinstance(entry.get("response"), dict)
-                or not isinstance(entry["response"].get("candidates"), list)
+            if not _valid_entry(entry) and not (
+                isinstance(entry, dict)
+                and set(entry) == {"protected"}
+                and isinstance(entry["protected"], str)
             ):
                 raise ValueError("Invalid cache entry")
         return data
@@ -268,6 +327,17 @@ class VocabularyCache:
             try:
                 with self._lock(private=private):
                     entry = self._read()["entries"].get(key)
+                if entry and private and _windows_private_cache():
+                    if set(entry) != {"protected"}:
+                        raise ValueError("Unprotected authenticated cache entry")
+                    encrypted = base64.b64decode(entry["protected"], validate=True)
+                    entry = json.loads(
+                        _windows_protect(encrypted, key.encode(), decrypt=True)
+                    )
+                    if not _valid_entry(entry):
+                        raise ValueError("Invalid protected cache entry")
+                elif entry and not _valid_entry(entry):
+                    raise ValueError("Protected cache entry unavailable")
                 if entry:
                     age = max(0, time.time() - entry["stored_at"])
                     ttl = (
@@ -298,10 +368,16 @@ class VocabularyCache:
             try:
                 with self._lock(private=private):
                     data = self._read()
-                    data["entries"][key] = {
-                        "stored_at": time.time(),
-                        "response": response,
-                    }
+                    entry = {"stored_at": time.time(), "response": response}
+                    if private and _windows_private_cache():
+                        plaintext = json.dumps(
+                            entry, ensure_ascii=False, allow_nan=False
+                        ).encode("utf-8")
+                        encrypted = _windows_protect(plaintext, key.encode())
+                        entry = {
+                            "protected": base64.b64encode(encrypted).decode("ascii")
+                        }
+                    data["entries"][key] = entry
                     self._write(data)
                 status = "stored"
             except (OSError, ValueError, TypeError, RecursionError, OverflowError):
