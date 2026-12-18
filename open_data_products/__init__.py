@@ -44,6 +44,8 @@ from .plugins import (
     check_json_keys,
 )
 
+from .plugin_contract import discover_plugins
+
 from .cli_core import print_error_payload
 from .odpc.catalog import iter_catalog_input_files
 
@@ -300,6 +302,7 @@ __all__ = [
     "parse_configuration_mapping",
     "read_configuration_file",
     "write_configuration_file",
+    "discover_plugins",
     "PLUGIN_API_VERSION",
     "PluginError",
     "WorkspaceNotFoundError",

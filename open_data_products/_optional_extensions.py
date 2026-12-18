@@ -155,8 +155,16 @@ def print_extensions(*, as_json=False):
 
     items = extension_status()
     plugins = setup_plugin_descriptions(discover_setup_plugins())
+    from . import plugin_contract
+
+    declarations = plugin_contract.discover_plugins()
     if as_json:
-        print(json.dumps({"extensions": items, "setup_plugins": plugins}, indent=2))
+        print(
+            json.dumps(
+                {"extensions": items, "setup_plugins": plugins, "plugins": declarations},
+                indent=2,
+            )
+        )
     else:
         print("Optional extensions (local detection only; no installation):")
         for item in items:
@@ -190,4 +198,11 @@ def print_extensions(*, as_json=False):
                 + plugin["version"]
             )
         print("  Configure: open-data-products config setup")
+        print("Installed plugin capabilities (declared metadata only):")
+        if not declarations:
+            print("  None detected.")
+        for declaration in declarations:
+            print("  " + declaration["id"] + ": " + declaration["status"])
+            for capability in declaration.get("capabilities", []):
+                print("    " + capability["id"] + " — " + capability["description"])
     return 0

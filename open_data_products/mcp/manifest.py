@@ -26,6 +26,7 @@ def generate_agent_manifest() -> Dict[str, Any]:
         "interfaces": _interfaces(),
         "standards": _standards(),
         "capabilities": _capabilities(),
+        "installed_plugins": _installed_plugins(),
         "workflows": _workflows(),
         "resources": _resources(),
         "safety": _safety(),
@@ -799,6 +800,13 @@ def _package_version() -> str:
     from .. import __version__
 
     return __version__
+
+
+def _installed_plugins():
+    """List plugin declarations without loading plugins or verifying access."""
+    from .. import plugin_contract
+
+    return plugin_contract.discover_plugins()
 
 
 __all__ = ["generate_agent_manifest"]
