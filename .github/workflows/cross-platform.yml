@@ -30,6 +30,21 @@ jobs:
           for plugin in packages/aws packages/databricks packages/jira packages/openmetadata plugins/semantics; do
             python -m build --wheel --outdir dist "$plugin"
           done
+      - name: Verify Python requirements in all wheels
+        shell: bash
+        run: |
+          python - <<'PYCODE'
+          from email.parser import BytesParser
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = list(Path('dist').glob('*.whl'))
+          assert len(wheels) == 6, f'Expected six SDK and integration wheels, got {len(wheels)}'
+          for wheel in wheels:
+              with ZipFile(wheel) as archive:
+                  metadata = next(n for n in archive.namelist() if n.endswith('.dist-info/METADATA'))
+                  declared = BytesParser().parsebytes(archive.read(metadata))['Requires-Python']
+                  assert declared == '>=3.12', f'{wheel.name}: {declared}'
+          PYCODE
       - name: Install built packages and check dependencies
         shell: bash
         run: |
