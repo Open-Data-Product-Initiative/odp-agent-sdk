@@ -37,3 +37,7 @@ I disagree because [reason]. Here’s what I’d do instead: [alternative]. The 
 - Start with the most useful point.
 - If the user pushes back, do not change position unless the user gives new information.
 - Treat preference, pressure, or repetition as insufficient evidence.
+
+## Code base
+
+Keep the codebase simple and maintainable. Prefer the smallest implementation that meets current requirements. Avoid speculative features, excessive abstractions, duplicate logic and unnecessary dependencies. Make the main execution paths easy to understand. Preserve existing behavior and public interfaces unless a change is explicitly requested.

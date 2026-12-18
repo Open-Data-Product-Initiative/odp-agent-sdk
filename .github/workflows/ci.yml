@@ -22,38 +22,12 @@ jobs:
           python -c 'from importlib.metadata import version; assert int(version("mcp").split(".")[0]) == 2'
           python -m pytest -q tests/test_mcp_protocol_security.py
 
-  test-python38:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.8"
-      - name: Install and test on Python 3.8
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata -e plugins/semantics 'databricks-sdk==0.60.0'
-          python -m pip install --no-deps -e packages/databricks
-          python -m pip install --no-deps -e packages/jira
-          python -m pytest -q
-          python -m pip install 'boto3==1.35.99'
-          python -m pytest -q tests/test_aws.py tests/test_aws_sso.py tests/test_aws_mapping.py tests/test_catalog_facade.py
-          python -m pip install 'setuptools==75.3.0' wheel
-          python -m build --no-isolation --wheel --outdir /tmp/odps-python38-wheel
-          python - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          with ZipFile(next(Path('/tmp/odps-python38-wheel').glob('*.whl'))) as wheel:
-              name = next(n for n in wheel.namelist() if n.endswith('.dist-info/METADATA'))
-              assert 'License: Apache-2.0' in wheel.read(name).decode('utf-8')
-          PY
-
   test-supported-python:
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -138,7 +112,7 @@ jobs:
               assert "open_data_products/integrations/connections.yaml" in archive.namelist()
               assert "open_data_products/_interop/odps_draft.py" in archive.namelist()
               metadata_name = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
-              assert "Requires-Python: >=3.8.1" in archive.read(metadata_name).decode("utf-8")
+              assert "Requires-Python: >=3.12" in archive.read(metadata_name).decode("utf-8")
               assert "License-Expression: Apache-2.0" in archive.read(metadata_name).decode("utf-8")
           db_wheel = next(Path("dist-databricks").glob("*.whl"))
           with zipfile.ZipFile(db_wheel) as archive:
@@ -301,7 +275,7 @@ jobs:
           /tmp/open-data-products-wheel/bin/pip install --find-links dist-databricks "${WHEEL_PATH}[databricks]"
           cd /tmp
           /tmp/open-data-products-wheel/bin/python -c "from databricks.sdk.core import Config; from open_data_products import OntosAdapter; assert Config and OntosAdapter"
-          /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products create --help | grep -- '--mode {human,agent}'
+          /tmp/open-data-products-wheel/bin/open-data-products databricks ontos products list --help | grep -- '--mode {human,agent}'
 
       - name: Set up Java for independent DPROD SHACL validation
         uses: actions/setup-java@v5

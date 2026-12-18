@@ -20,7 +20,8 @@ def test_read_parse_and_write_preserve_existing_configuration(tmp_path):
     assert parse_configuration_mapping(previous, "connections")["version"] == 1
     write_configuration_file(path, b"version: 2\n", previous)
     assert path.read_bytes() == b"version: 2\n"
-    assert path.stat().st_mode & 0o777 == 0o640
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == 0o640
 
 
 def test_write_rejects_changes_after_review(tmp_path):
@@ -48,4 +49,5 @@ def test_configuration_files_reject_symlinks_and_duplicate_keys(tmp_path):
 def test_new_environment_file_is_private(tmp_path):
     path = tmp_path / ".env"
     write_configuration_file(path, b"EXAMPLE=value\n", read_configuration_file(path))
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == 0o600

@@ -29,7 +29,7 @@ This project adheres to a code of conduct adapted from the [Contributor Covenant
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.12 or higher
 - Git
 - Basic understanding of ODPS v4.1 specification
 - Familiarity with Python development tools

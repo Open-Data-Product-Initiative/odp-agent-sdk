@@ -113,6 +113,12 @@ class ConnectionProfile:
                     "Configured Keychain credential is unavailable"
                 )
             value = result.stdout.rstrip("\n")
+        elif self.token_source == "keyring":
+            try:
+                import keyring
+                value = keyring.get_password(self.keychain_service or "", self.keychain_account or "")
+            except Exception:
+                raise ConfigurationError("Could not access the configured credential store") from None
         elif self.token_source == "env":
             value = os.environ.get(self.token_env)
         else:
@@ -126,7 +132,7 @@ class ConnectionProfile:
                     + self.token_env
                     + "'."
                 )
-            raise ConfigurationError("Configured Keychain credential is missing")
+            raise ConfigurationError("Configured credential store entry is missing")
         if "\r" in value or "\n" in value:
             raise ConfigurationError("Credential contains invalid characters")
         return value
@@ -363,10 +369,10 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
         )
         source = "none" if anonymous else token.get("source")
         if not anonymous and (
-            auth.get("type") != "bearer_token" or source not in ("env", "keychain")
+            auth.get("type") != "bearer_token" or source not in ("env", "keychain", "keyring")
         ):
             raise ConfigurationError(
-                "Only environment or Keychain bearer token references are supported"
+                "Only environment, keyring or Keychain bearer token references are supported"
             )
         env: Optional[str] = ""
         service = account = None
@@ -378,7 +384,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
                 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env)
             ):
                 raise ConfigurationError("Invalid credential environment variable name")
-        elif source == "keychain":
+        elif source in ("keychain", "keyring"):
             service, account = token.get("service"), token.get("account")
             if set(token) != {"source", "service", "account"} or any(
                 not isinstance(v, str)
@@ -503,6 +509,7 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             if sparql_auth.get("type") != "bearer_token" or sparql_source not in (
                 "env",
                 "keychain",
+                "keyring",
             ):
                 raise ConfigurationError("Unsupported SPARQL credential reference")
             if sparql_source == "env":

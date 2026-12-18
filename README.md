@@ -1,7 +1,7 @@
 # Open Data Products Python SDK
 
 [![PyPI version](https://img.shields.io/pypi/v/open-data-products.svg)](https://pypi.org/project/open-data-products/)
-[![Python Support](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://github.com/Open-Data-Product-Initiative/odps-python)
+[![Python Support](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://github.com/Open-Data-Product-Initiative/odps-python)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/open-data-products?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/open-data-products)
 
@@ -79,13 +79,13 @@ pip install "open-data-products[llama-cpp]"
 pip install "open-data-products[dev]"
 ```
 
-Python 3.8.1 or newer is required.
+Python 3.12 or newer is required.
 The Jira and Databricks extras install their separately distributed adapters.
 DataHub is included in the base SDK; OpenMetadata is installed with
 `pip install "open-data-products[openmetadata]"`. DataHub ODCS
 ingestion requires additional dependencies described in its integration guide.
 The packaged contract extras install `datacontract-cli` only on Python below
-3.13; the measurements extra installs `tiktoken` on Python 3.9 or later.
+3.13; the measurements extra installs `tiktoken`.
 
 The experimental [OpenMetadata integration](docs/integrations/openmetadata.md)
 supports product discovery, ODPS export, reviewed creation and updates, domain

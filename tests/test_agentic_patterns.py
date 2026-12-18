@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 try:
     import tomllib
@@ -105,7 +106,31 @@ class TestInstructionFiles:
 # --- Skills & Reusable Workflows --------------------------------------------
 # https://agenticpatterns.veso.ai/skills
 
-REQUIRED_SKILLS = ("odp-validate", "odp-author", "odp-explore-graph")
+REQUIRED_SKILLS = (
+    "odp-validate",
+    "odp-author",
+    "odp-explore-graph",
+    "odp-sdk-setup",
+    "odp-databricks-discover",
+    "odp-databricks-compare",
+    "odp-jira-prepare",
+    "odp-semantics-search",
+    "odp-semantics-analyze",
+    "odp-semantics-export",
+    "odp-openspec-prepare",
+    "odp-openspec-validate",
+    "odp-github-handover",
+    "odp-datazone-discover",
+    "odp-datazone-compare",
+    "odp-openmetadata",
+    "odp-openmetadata-discover",
+    "odp-openmetadata-write",
+    "odp-openmetadata-contract",
+    "odp-datahub",
+    "odp-datahub-discover",
+    "odp-datahub-write",
+    "odp-datahub-contract",
+)
 
 
 class TestSkills:
@@ -122,6 +147,19 @@ class TestSkills:
         assert meta["name"] == skill, f"{skill}: name field must match directory"
         assert meta.get("description"), f"{skill}: description is required"
         assert body.strip(), f"{skill}: SKILL.md body is empty"
+
+    @pytest.mark.parametrize(
+        "skill", [s for s in REQUIRED_SKILLS if s != "odp-sdk-setup"]
+    )
+    def test_skill_links_to_available_setup(self, skill):
+        skill_dir = REPO_ROOT / "skills" / skill
+        body = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        targets = re.findall(r"\]\((\.\./[^)]+/SKILL\.md)\)", body)
+        assert any(
+            "setup" in target or "openmetadata" in target or "datahub" in target
+            for target in targets
+        )
+        assert all((skill_dir / target).is_file() for target in targets)
 
 
 # --- Tool Protocols (MCP) ---------------------------------------------------
@@ -219,13 +257,11 @@ class TestMCPToolDefinitions:
             "catalog_get": "safe",
             "catalog_compare": "safe",
             "catalog_review": "safe",
-            "catalog_review_version": "safe",
             "catalog_review_batch": "safe",
             "catalog_get_contracts": "safe",
             "catalog_review_contract": "safe",
             "catalog_export": "state-changing",
             "catalog_apply": "state-changing",
-            "catalog_create_version": "state-changing",
             "catalog_apply_batch": "state-changing",
             "catalog_import_contract": "state-changing",
             "catalog_export_contract": "state-changing",
@@ -235,7 +271,6 @@ class TestMCPToolDefinitions:
             assert tools[name]["class"] == classification
         for name in (
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_delete",
@@ -282,9 +317,7 @@ class TestMCPToolDefinitions:
         workflows = {item["id"]: item for item in manifest["workflows"]}
         assert "catalog_review" in workflows["review-platform-product"]["mcp_tools"]
         assert "catalog_delete" in workflows["delete-platform-product"]["mcp_tools"]
-        assert (
-            "catalog_create_version" in workflows["version-ontos-product"]["mcp_tools"]
-        )
+        assert "version-ontos-product" not in workflows
 
     def test_portfolio_summary_distinguishes_pending_generation_from_validation(
         self, tmp_path
@@ -480,7 +513,9 @@ class TestLlmsText:
         assert "authority" in discovery["security"]
         assert "include agent-discovery.json" in (REPO_ROOT / "MANIFEST.in").read_text()
 
-    def test_validation_and_explanation_do_not_return_absolute_input_path(self, tmp_path):
+    def test_validation_and_explanation_do_not_return_absolute_input_path(
+        self, tmp_path
+    ):
         from open_data_products.mcp.server import handle
 
         source = REPO_ROOT / "examples" / "product.yaml"
@@ -916,7 +951,6 @@ class TestAgentManifest:
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",
@@ -1179,3 +1213,15 @@ class TestMcpServerSecurityBoundary:
             "mcp>=2" in entry
             for entry in config["project"]["optional-dependencies"]["mcp"]
         )
+
+
+def test_sdk_mcp_never_imports_professional_plugin():
+    """The SDK MCP implementation must not depend on any professional plugin."""
+    import ast
+    from open_data_products.mcp import _catalog
+
+    tree = ast.parse(Path(_catalog.__file__).read_text())
+    imports = [
+        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+    ]
+    assert not any(name.startswith("professional_databricks") for name in imports)

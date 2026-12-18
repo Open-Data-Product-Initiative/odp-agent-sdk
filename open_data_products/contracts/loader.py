@@ -9,6 +9,7 @@ import ssl
 from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import ParseResult, unquote, urlparse, urlunparse
+from urllib.request import url2pathname
 from urllib.request import urlopen
 
 import certifi
@@ -70,7 +71,7 @@ def _file_uri_path(parsed: ParseResult) -> Path:
     netloc = parsed.netloc
     if netloc not in {"", "localhost"}:
         raise ValueError("Data Contract file URI must reference the local host")
-    decoded_path = unquote(parsed.path)
+    decoded_path = url2pathname(parsed.path)
     if not decoded_path:
         raise ValueError("Data Contract file URI must include a path")
     return Path(decoded_path)

@@ -4,6 +4,8 @@
 - Date: 2026-12-08
 - Scope: optional SDK plugin, vocabulary search and JSON payload analysis
 
+For the commercial product, assistant skills and shared setup requirements, see the [commercial plugin skills plan](commercial-plugin-skills-plan.md).
+
 This initial plan records earlier design choices and is not the current behavior
 contract. The implementation now supports automatic proposals, optional LLM
 assessment and multiple ODPS semantic document formats. For current commands,

@@ -606,7 +606,7 @@ def handoff_jira_request(
         if path.is_symlink():
             raise ValueError("Handoff cannot contain symlinks")
         if path.is_file():
-            relative = str(path.relative_to(root))
+            relative = path.relative_to(root).as_posix()
             digest = _sha(path.read_bytes())
             if (
                 manifest.get("mode") == "implementation-draft"

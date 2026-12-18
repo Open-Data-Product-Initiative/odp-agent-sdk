@@ -115,7 +115,7 @@ def _resolve_product_contract(
                     timeout=10,
                 ) as response:
                     raw = response.read(1024 * 1024 + 1)
-            elif parsed.scheme in ("", "file"):
+            elif parsed.scheme in ("", "file") or Path(location).is_absolute():
                 _safe_source_location(location)
                 path = (
                     _file_uri_path(urlparse(location))

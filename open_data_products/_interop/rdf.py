@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 from http.client import HTTPMessage
 from pathlib import Path
+import os
 import re
 import ssl
 from typing import IO, Iterable, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse, urlunparse
+from urllib.request import url2pathname
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 import certifi
@@ -40,8 +42,8 @@ def load_graphs(source: str, *, label: str) -> List[Tuple[Graph, str]]:
     if parsed.scheme == "file":
         if parsed.netloc not in {"", "localhost"}:
             raise ValueError(label + " file URI must reference the local host")
-        return _load_local(Path(unquote(parsed.path)), label=label)
-    if parsed.scheme:
+        return _load_local(Path(url2pathname(parsed.path)), label=label)
+    if parsed.scheme and not (os.name == "nt" and len(source) >= 3 and source[0].isalpha() and source[1] == ":" and source[2] in "\\/"):
         raise ValueError("Unsupported " + label + " URI scheme")
     return _load_local(Path(source), label=label)
 

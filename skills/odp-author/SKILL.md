@@ -58,3 +58,5 @@ envelope = pricing_to_402(product)  # {"status": 402, "headers": {...}}
 
 Always validate before reporting "done." Show the resulting `valid: true`
 line so the user has confirmation, not just an assertion.
+
+For installation and local diagnostics, see [SDK setup](../odp-sdk-setup/SKILL.md).

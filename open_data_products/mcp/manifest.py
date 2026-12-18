@@ -26,6 +26,7 @@ def generate_agent_manifest() -> Dict[str, Any]:
         "interfaces": _interfaces(),
         "standards": _standards(),
         "capabilities": _capabilities(),
+        "installed_plugins": _installed_plugins(),
         "workflows": _workflows(),
         "resources": _resources(),
         "safety": _safety(),
@@ -406,7 +407,6 @@ def _workflows() -> List[Dict[str, Any]]:
             "title": "Review and apply a product create or update",
             "commands": [
                 "open-data-products openmetadata products create products/ --domain Banking",
-                "open-data-products databricks ontos products create product.yaml",
             ],
             "mcp_tools": [
                 "catalog_review",
@@ -418,18 +418,8 @@ def _workflows() -> List[Dict[str, Any]]:
         {
             "id": "delete-platform-product",
             "title": "Review and permanently delete a product",
-            "commands": [
-                "open-data-products databricks ontos products delete --id PRODUCT_UUID"
-            ],
+            "commands": ["open-data-products openmetadata products delete --help"],
             "mcp_tools": ["catalog_review", "catalog_delete"],
-        },
-        {
-            "id": "version-ontos-product",
-            "title": "Review and create an Ontos product version",
-            "commands": [
-                "open-data-products databricks ontos products version create --id PRODUCT_UUID --input product.yaml --bump minor"
-            ],
-            "mcp_tools": ["catalog_review_version", "catalog_create_version"],
         },
         {
             "id": "platform-product-contracts",
@@ -785,7 +775,6 @@ def _safety() -> Dict[str, Any]:
             "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
-            "catalog_create_version",
             "catalog_apply_batch",
             "catalog_import_contract",
             "catalog_export_contract",
@@ -811,6 +800,13 @@ def _package_version() -> str:
     from .. import __version__
 
     return __version__
+
+
+def _installed_plugins():
+    """List plugin declarations without loading plugins or verifying access."""
+    from .. import plugin_contract
+
+    return plugin_contract.discover_plugins()
 
 
 __all__ = ["generate_agent_manifest"]

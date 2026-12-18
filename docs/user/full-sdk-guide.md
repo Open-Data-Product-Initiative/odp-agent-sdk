@@ -38,7 +38,7 @@ pip install "open-data-products[llama-cpp]"
 pip install "open-data-products[dev]"
 ```
 
-The `contracts` extra installs `datacontract-cli` on Python 3.8–3.12. On Python
+The `contracts` extra installs `datacontract-cli` on Python 3.12. On Python
 3.13 and later, use a compatible separate environment and make its
 `datacontract` executable available on `PATH`; see [Data Contract workflows](data-contracts.md).
 

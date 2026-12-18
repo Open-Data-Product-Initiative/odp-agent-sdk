@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -277,7 +278,8 @@ def test_cached_sso_token_is_consumed_by_boto_without_aws_cli(
         emit=lambda _: None,
     )
     cache_file = next((tmp_path / "sso-cache").glob("*.json"))
-    assert cache_file.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert cache_file.stat().st_mode & 0o777 == 0o600
     session = make_session(profile)
     sso = Mock()
     sso.get_role_credentials.return_value = {

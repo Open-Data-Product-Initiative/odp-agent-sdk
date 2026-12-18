@@ -53,8 +53,11 @@ def write_configuration_file(
             if path.name == ".env"
             else (path.stat().st_mode & 0o777 if path.exists() else 0o644)
         )
-        os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as out:
+            if hasattr(os, "fchmod"):
+                os.fchmod(out.fileno(), mode)
+            else:
+                os.chmod(name, mode)
             out.write(data)
         os.replace(name, path)
     finally:

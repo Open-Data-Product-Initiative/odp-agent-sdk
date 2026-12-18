@@ -45,10 +45,6 @@ classifiers = [
     "Intended Audience :: Information Technology",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -57,7 +53,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Database",
 ]
-requires-python = ">=3.8.1"
+requires-python = ">=3.12"
 dependencies = [
     "PyYAML>=6.0.2",
     "certifi>=2026.10.19",
@@ -76,6 +72,7 @@ open-data-products = "open_data_products.cli:main"
 open-data-products-odpg-generate = "open_data_products.odpg.cli:generate_main"
 
 [project.optional-dependencies]
+keyring = ["keyring>=23.9"]
 aws = [
     "open-data-products-aws==0.9.0",
 ]
@@ -224,10 +221,10 @@ version = {attr = "open_data_products.__version__"}
 
 [tool.black]
 line-length = 88
-target-version = ['py38']
+target-version = ['py312']
 
 [tool.mypy]
-python_version = "3.8"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

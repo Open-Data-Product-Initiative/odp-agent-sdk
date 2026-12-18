@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "open-data-products-sdk",
+  "version": "0.1.0",
+  "description": "Set up and use the open Open Data Products SDK and its integrations; open workflows do not require a commercial license."
+}
