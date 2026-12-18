@@ -364,7 +364,7 @@ class VocabularyCache:
         response.setdefault(
             "retrieved_at", datetime.datetime.now(datetime.timezone.utc).isoformat()
         )
-        if self.mode != "bypass":
+        if self.mode != "bypass" and status != "unavailable":
             try:
                 with self._lock(private=private):
                     data = self._read()

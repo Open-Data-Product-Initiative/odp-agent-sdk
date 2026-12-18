@@ -480,3 +480,24 @@ def test_protected_cache_failure_falls_back_without_plaintext(tmp_path, monkeypa
     assert cache.warnings and not cache.path.exists()
     with pytest.raises(OfflineCacheMiss):
         lookup(VocabularyCache(tmp_path, mode="offline"), p=private)
+
+
+def test_unreadable_private_entry_is_not_overwritten(tmp_path, monkeypatch):
+    import open_data_products_semantics.cache as cache_module
+
+    monkeypatch.setenv("TOKEN", "test-token")
+    monkeypatch.setattr(cache_module, "_windows_private_cache", lambda: True)
+
+    def protect(data, entropy, decrypt=False):
+        if decrypt:
+            raise OSError("Damaged encrypted data")
+        return b"encrypted"
+
+    monkeypatch.setattr(cache_module, "_windows_protect", protect)
+    cache = VocabularyCache(tmp_path)
+    private = profile(token_source="env")
+    assert lookup(cache, p=private)["cache"]["status"] == "stored"
+    before = cache.path.read_bytes()
+    result = lookup(cache, p=private)
+    assert result["cache"]["status"] == "unavailable"
+    assert cache.path.read_bytes() == before
