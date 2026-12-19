@@ -12,7 +12,8 @@ ODPS, ODPC, ODPG, ODPV, and ODPR.
 Use it to create and validate data product specifications from business needs,
 build catalogs and graphs, and explore portfolio inputs. Connect to OpenMetadata
 to discover evidence and manage product metadata, or prepare a coding-assistant
-handover and deliver it to Jira. The SDK also supports LLM-assisted generation,
+handover. Jira issue creation and optional handover delivery are separate workflows.
+The SDK also supports LLM-assisted generation,
 a local MCP server, and a standards-aware API for AI agents.
 
 ## Install
@@ -121,7 +122,7 @@ described in the [1.0 readiness plan](docs/releases/1.0-readiness.md).
 | LLM generation | Generate ODPC fragments, ODPG graphs, and ODPS product YAML from source notes using local or hosted providers |
 | OpenMetadata | Connect, review and create products, manage domains, compare retrieved metadata, and attach ODCS contracts |
 | Coding-assistant handover | Prepare OpenSpec planning drafts, enriched ODPS and a separate ODCS draft from business documents, with optional metadata discovery |
-| Jira Cloud | Review and deliver handover packages, or create general issues through a reusable Jira adapter |
+| Jira Cloud | Review and create issues with selected attachments; optionally deliver a prepared handover |
 | Data Contracts | Wrap ODCS 3.0/3.1/3.2 contracts into conservative ODPS 4.2 drafts, resolve ODPS contract references, validate external contracts through optional `datacontract-cli`, extract schemas, check alignment, and generate reports |
 | DCAT Catalog Intelligence | Inspect supplied DCAT RDF with evidence-bounded findings, render an offline report, and convert explicitly selected resources to private ODPS 4.2 drafts |
 | DPROD interoperability | Validate explicit OMG DPROD 1.0 Beta 2 products offline, create ODPS 4.2 drafts, and export deterministic DPROD RDF with loss reports |
@@ -245,10 +246,13 @@ version with `open-data-products --version`.
 ```bash
 open-data-products handover prepare --input business-briefs/ --json > results.json
 # Add --discovery CONNECTION_NAME for optional metadata discovery.
-open-data-products jira deliver --input handoffs/data-product-WORKSPACE
 ```
 
-Use the workspace returned in `results.json`. Preparation and Jira delivery support
+If Jira delivery is explicitly requested, use the workspace returned in
+`results.json` with `open-data-products jira deliver --input WORKSPACE`. Ordinary
+Jira issues do not require an OpenSpec package. In the development split, use the
+Professional Jira plugin's `professional-jira deliver --input WORKSPACE` instead.
+Preparation and Jira delivery support
 interactive reviews by default or non-interactive operation with `--mode agent`.
 Agent mode sends business content to the selected provider and creates Jira issues
 without confirmation. The resulting artifacts are unapproved drafts. See the
