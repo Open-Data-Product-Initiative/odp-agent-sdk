@@ -1,11 +1,11 @@
 ---
 name: odp-jira-prepare
-description: Prepare a local data product handover for Jira delivery using the open SDK. Delivery requires the separately installed licensed Professional Jira extension in the development split.
+description: Legacy routing guidance for Jira issues and optional OpenSpec handovers.
 ---
 
 # Jira Prepare
 
-Inspect `open-data-products handover prepare --help` in the installed SDK version. Prepare the requested brief or selected inputs locally and report the workspace, generated draft artifacts, assumptions, unresolved questions and validation findings. Review output destinations and any external provider transmission before running. Preparation is not Jira issue creation and can be used without the commercial extension. Do not fabricate implementation readiness from a generated draft.
+For a Jira issue, use the Jira issue workflow and attach requested existing product specifications or other files. Do not generate or upload an OpenSpec package by default. If the user explicitly requests a package for a coding assistant, use the OpenSpec preparation skill; Jira can deliver an existing package as a separate, explicitly requested action.
 
 ## Setup and diagnostics
 
