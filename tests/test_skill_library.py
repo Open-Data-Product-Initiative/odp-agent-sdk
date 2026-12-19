@@ -1,0 +1,491 @@
+import json
+from unittest.mock import patch
+
+import pytest
+import yaml
+
+from open_data_products.skill_library import SkillLibrary, SkillLibraryError
+
+
+class LibraryFixture:
+    def __init__(self):
+        self.revision = "a" * 40
+        self.version = "0.1.0"
+        self.body = "Initial instructions"
+        self.resources = []
+        self.dependencies = []
+        self.kind = "skill"
+        self.plugins = None
+
+    def __call__(self, url):
+        if url.endswith("/commits/main"):
+            return json.dumps({"sha": self.revision}).encode()
+        if url.endswith("/catalog/index.json"):
+            return json.dumps(
+                {
+                    "schema_version": "0.2.0",
+                    "products": [
+                        {
+                            "id": "example-skill",
+                            "name": "Example skill",
+                            "purpose": "Prepare an example product",
+                            "version": self.version,
+                            "kind": self.kind,
+                            "scope": "sdk",
+                            "domains": ["education"],
+                            "source_type": "local",
+                            "source": "skills/example-skill/SKILL.md",
+                            "history": "skills/example-skill/RELEASE-HISTORY.md",
+                            "resources": self.resources,
+                            "dependencies": self.dependencies,
+                            "plugins": self.plugins,
+                            "status": "experimental",
+                            "environments": {
+                                "codex": {"status": "untested"},
+                                "claude-code": {"status": "untested"},
+                            },
+                            "license": None,
+                        }
+                    ],
+                }
+            ).encode()
+        if url.endswith("/SKILL.md"):
+            front = {
+                "name": "example-skill",
+                "description": "Example",
+                "metadata": {"version": self.version},
+            }
+            return (
+                "---\n" + yaml.safe_dump(front) + "---\n" + self.body + "\n"
+            ).encode()
+        if url.endswith("/RELEASE-HISTORY.md"):
+            return ("# History\n" + self.version + "\n").encode()
+        if url.endswith("/references/guide.md"):
+            return b"Optional reference"
+        raise AssertionError(url)
+
+
+def test_search_filters_and_catalog_snapshot():
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    assert (
+        lib.search("example", kind="skill", domain="education", assistant="codex")[0][
+            "id"
+        ]
+        == "example-skill"
+    )
+    assert lib.search("other") == []
+    assert lib.search("example", kind="workflow") == []
+    assert lib.search("example", domain="finance") == []
+    assert lib.refresh() == "a" * 40
+
+
+def test_install_check_and_update_preserve_complete_folder(tmp_path):
+    fake = LibraryFixture()
+    fake.resources = ["skills/example-skill/references/guide.md"]
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    result = lib.install("example-skill", dest)
+    assert result["status"] == "installed"
+    assert (
+        dest / "example-skill/references/guide.md"
+    ).read_bytes() == b"Optional reference"
+    assert (dest / "example-skill/RELEASE-HISTORY.md").is_file()
+    assert lib.check_update("example-skill", dest)["status"] == "up-to-date"
+    fake.version = "0.2.0"
+    fake.revision = "b" * 40
+    fake.body = "Updated instructions"
+    assert lib.check_update("example-skill", dest)["status"] == "update-available"
+    assert lib.update("example-skill", dest)["status"] == "updated"
+    assert "Updated instructions" in (dest / "example-skill/SKILL.md").read_text()
+    assert lib.check_updates(dest)[0]["status"] == "up-to-date"
+
+
+def test_unmanaged_or_locally_edited_skills_are_not_overwritten(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    (dest / "example-skill").mkdir(parents=True)
+    (dest / "example-skill/SKILL.md").write_text("my work")
+    with pytest.raises(SkillLibraryError, match="already exists"):
+        lib.install("example-skill", dest)
+    assert (dest / "example-skill/SKILL.md").read_text() == "my work"
+    import shutil
+
+    shutil.rmtree(dest / "example-skill")
+    lib.install("example-skill", dest)
+    (dest / "example-skill/SKILL.md").write_text("local changes")
+    fake.version = "0.2.0"
+    with pytest.raises(SkillLibraryError, match="locally modified"):
+        lib.update("example-skill", dest)
+    assert (dest / "example-skill/SKILL.md").read_text() == "local changes"
+
+
+def test_same_version_changed_content_is_a_conflict(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    fake.body = "Changed without version bump"
+    fake.revision = "b" * 40
+    assert lib.check_update("example-skill", dest)["status"] == "version-conflict"
+    with pytest.raises(SkillLibraryError, match="version-conflict"):
+        lib.update("example-skill", dest)
+
+
+def test_unsafe_paths_and_unverified_dependencies_block_install(tmp_path):
+    fake = LibraryFixture()
+    fake.resources = ["skills/example-skill/../../outside"]
+    lib = SkillLibrary(fetch=fake)
+    with pytest.raises(SkillLibraryError, match="escapes"):
+        lib.install("example-skill", tmp_path / "skills")
+    fake.resources = []
+    fake.dependencies = [{"id": "another", "required": True, "constraint": None}]
+    lib.refresh()
+    with pytest.raises(SkillLibraryError, match="dependencies"):
+        lib.install("example-skill", tmp_path / "skills")
+    assert not (tmp_path / "skills/example-skill").exists()
+
+
+def test_symlinked_files_and_receipts_block_updates(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    (dest / "example-skill/link").symlink_to(tmp_path / "outside")
+    fake.version = "0.2.0"
+    with pytest.raises(SkillLibraryError, match="locally modified"):
+        lib.update("example-skill", dest)
+
+
+def test_failed_update_restores_previous_installation(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    old = (dest / "example-skill/SKILL.md").read_bytes()
+    fake.version = "0.2.0"
+    fake.body = "new"
+    import os
+
+    real = os.replace
+
+    def fail_receipt(src, dst):
+        if str(dst).endswith("example-skill.json"):
+            raise OSError("disk failure")
+        return real(src, dst)
+
+    with patch("open_data_products.skill_library.os.replace", side_effect=fail_receipt):
+        with pytest.raises(OSError, match="disk failure"):
+            lib.update("example-skill", dest)
+    assert (dest / "example-skill/SKILL.md").read_bytes() == old
+    assert (
+        json.loads((dest / ".odp-skill-receipts/example-skill.json").read_text())[
+            "version"
+        ]
+        == "0.1.0"
+    )
+
+
+def test_cli_search_install_and_check(tmp_path, monkeypatch, capsys):
+    from open_data_products.cli import main
+
+    fake = LibraryFixture()
+    monkeypatch.setattr(
+        "open_data_products.cli_skills.SkillLibrary", lambda: SkillLibrary(fetch=fake)
+    )
+    assert main(["skills", "search", "example", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["skills"][0]["id"] == "example-skill"
+    assert main(["skills", "inspect", "example-skill", "--json"]) == 0
+    assert (
+        json.loads(capsys.readouterr().out)["requirements"]["plugin_state"] == "unknown"
+    )
+    destination = tmp_path / "discovery"
+    assert (
+        main(
+            [
+                "skills",
+                "install",
+                "example-skill",
+                "--target",
+                "codex",
+                "--destination",
+                str(destination),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "installed"
+    fake.version = "0.2.0"
+    fake.revision = "b" * 40
+    assert (
+        main(
+            [
+                "skills",
+                "check-updates",
+                "--target",
+                "codex",
+                "--destination",
+                str(destination),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert (
+        json.loads(capsys.readouterr().out)["skills"][0]["status"] == "update-available"
+    )
+    assert (
+        main(
+            [
+                "skills",
+                "update",
+                "example-skill",
+                "--target",
+                "codex",
+                "--destination",
+                str(destination),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "updated"
+
+
+def test_failed_refresh_preserves_last_snapshot():
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    lib.refresh()
+    fake.version = "invalid"
+    with pytest.raises(SkillLibraryError):
+        lib.refresh()
+    assert lib.search("example")[0]["version"] == "0.1.0"
+
+
+def test_check_reports_changed_requirements(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    fake.version = "0.2.0"
+    fake.plugins = [{"id": "plugin", "required": False}]
+    result = lib.check_update("example-skill", dest)
+    assert result["status"] == "update-available"
+    assert result["requirements_changed"] is True
+
+
+def test_prerelease_requires_explicit_opt_in(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    fake.version = "0.2.0-rc.1"
+    assert lib.check_update("example-skill", dest)["status"] == "prerelease-available"
+    with pytest.raises(SkillLibraryError, match="prerelease-available"):
+        lib.update("example-skill", dest)
+    assert (
+        lib.update("example-skill", dest, allow_prerelease=True)["status"] == "updated"
+    )
+
+
+def test_search_uses_all_query_words():
+    lib = SkillLibrary(fetch=LibraryFixture())
+    assert lib.search("product example")[0]["id"] == "example-skill"
+
+
+def test_inspect_commercial_plugin_explains_purchase_without_assuming_entitlement():
+    fake = LibraryFixture()
+    fake.plugins = [
+        {
+            "id": "fictional-plugin",
+            "required": True,
+            "license_class": "commercial",
+            "details_url": "https://example.org/product",
+            "installation_url": "https://example.org/install",
+            "verification": {"status": "verified"},
+        }
+    ]
+    result = SkillLibrary(fetch=fake).inspect("example-skill")
+    plugin = result["requirements"]["plugins"][0]
+    assert plugin["entitlement"] == "unknown"
+    assert plugin["details_url"] == "https://example.org/product"
+    assert "purchase" in plugin["next_step"]
+    assert "already has" in plugin["next_step"]
+
+
+def test_unknown_and_unverified_plugin_requirements_are_not_claimed_as_available():
+    fake = LibraryFixture()
+    assert (
+        SkillLibrary(fetch=fake).inspect("example-skill")["requirements"][
+            "plugin_state"
+        ]
+        == "unknown"
+    )
+    fake.plugins = [
+        {
+            "id": "private-plugin",
+            "required": True,
+            "license_class": "commercial",
+            "details_url": "https://example.org/not-verified",
+        }
+    ]
+    plugin = SkillLibrary(fetch=fake).inspect("example-skill")["requirements"][
+        "plugins"
+    ][0]
+    assert plugin["details_url"] is None
+    assert plugin["verification"] == "unverified"
+
+
+def test_optional_commercial_plugin_does_not_trigger_purchase():
+    fake = LibraryFixture()
+    fake.plugins = [{"id": "extra", "required": False, "license_class": "commercial"}]
+    info = SkillLibrary(fetch=fake).inspect("example-skill")["requirements"]["plugins"][
+        0
+    ]
+    assert "optional" in info["next_step"].lower()
+    assert "unless the user selects" in info["next_step"]
+
+
+def test_changed_plugin_requirements_need_explicit_acceptance(tmp_path):
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    fake.version = "0.2.0"
+    fake.plugins = [
+        {"id": "new-plugin", "required": True, "license_class": "commercial"}
+    ]
+    with pytest.raises(SkillLibraryError, match="requirements changed"):
+        lib.update("example-skill", dest)
+    assert lib.check_update("example-skill", dest)["requirements_changed"] is True
+    result = lib.update("example-skill", dest, accept_requirement_changes=True)
+    assert result["status"] == "updated"
+    assert "purchase" in result["plugin_guidance"]["plugins"][0]["next_step"]
+
+
+def test_search_result_cannot_mutate_catalog_snapshot():
+    lib = SkillLibrary(fetch=LibraryFixture())
+    result = lib.search("example")
+    result[0]["environments"]["codex"]["status"] = "supported"
+    assert (
+        lib.inspect("example-skill")["skill"]["environments"]["codex"]["status"]
+        == "untested"
+    )
+
+
+def test_store_index_resolves_explicit_plugin_id_and_guides_purchase():
+    fake = LibraryFixture()
+    fake.plugins = [
+        {"id": "some-plugin", "store_plugin_id": "databricks", "required": True}
+    ]
+    calls = []
+
+    def store_fetch(url):
+        calls.append(url)
+        return json.dumps(
+            {
+                "schema_version": "1.0",
+                "plugins": [
+                    {
+                        "id": "databricks",
+                        "name": "Databricks",
+                        "provider": {"id": "example", "name": "Example"},
+                        "license_class": "commercial",
+                        "details_url": "https://plugins.maysano.com/plugins/databricks/",
+                        "availability": "unknown",
+                    }
+                ],
+            }
+        ).encode()
+
+    result = SkillLibrary(fetch=fake, store_fetch=store_fetch).inspect("example-skill")
+    plugin = result["requirements"]["plugins"][0]
+    assert calls == ["https://plugins.maysano.com/api/plugin-index"]
+    assert plugin["store_status"] == "found"
+    assert plugin["details_url"] == "https://plugins.maysano.com/plugins/databricks/"
+    assert plugin["license_class"] == "commercial"
+    assert plugin["entitlement"] == "unknown"
+    assert "purchase" in plugin["next_step"]
+
+
+def test_store_lookup_failure_and_unmatched_id_do_not_invent_a_url():
+    fake = LibraryFixture()
+    fake.plugins = [
+        {
+            "id": "plugin",
+            "store_plugin_id": "missing",
+            "required": True,
+            "license_class": "commercial",
+        }
+    ]
+    missing = SkillLibrary(
+        fetch=fake, store_fetch=lambda url: b'{"schema_version":"1.0","plugins":[]}'
+    )
+    plugin = missing.inspect("example-skill")["requirements"]["plugins"][0]
+    assert plugin["store_status"] == "not-found"
+    assert plugin["details_url"] is None
+
+    def fail(url):
+        raise OSError("offline")
+
+    plugin = SkillLibrary(fetch=fake, store_fetch=fail).inspect("example-skill")[
+        "requirements"
+    ]["plugins"][0]
+    assert plugin["store_status"] == "unavailable"
+    assert plugin["details_url"] is None
+
+
+def test_store_lookup_rejects_mismatched_or_external_product_links():
+    fake = LibraryFixture()
+    fake.plugins = [{"id": "plugin", "store_plugin_id": "databricks", "required": True}]
+    data = {
+        "schema_version": "1.0",
+        "plugins": [
+            {
+                "id": "databricks",
+                "name": "Example",
+                "provider": {"id": "p", "name": "P"},
+                "license_class": "commercial",
+                "details_url": "https://evil.example/plugins/databricks/",
+                "availability": "unknown",
+            }
+        ],
+    }
+    plugin = SkillLibrary(
+        fetch=fake, store_fetch=lambda url: json.dumps(data).encode()
+    ).inspect("example-skill")["requirements"]["plugins"][0]
+    assert plugin["store_status"] == "invalid"
+    assert plugin["details_url"] is None
+
+
+def test_store_lookup_reports_conflicting_license_metadata():
+    fake = LibraryFixture()
+    fake.plugins = [
+        {
+            "id": "plugin",
+            "store_plugin_id": "databricks",
+            "required": True,
+            "license_class": "open",
+        }
+    ]
+    data = {
+        "schema_version": "1.0",
+        "plugins": [
+            {
+                "id": "databricks",
+                "name": "Example",
+                "provider": {"id": "p", "name": "P"},
+                "license_class": "commercial",
+                "details_url": "https://plugins.maysano.com/plugins/databricks/",
+                "availability": "unknown",
+            }
+        ],
+    }
+    plugin = SkillLibrary(
+        fetch=fake, store_fetch=lambda url: json.dumps(data).encode()
+    ).inspect("example-skill")["requirements"]["plugins"][0]
+    assert plugin["license_class"] == "unknown"
+    assert plugin["store_status"] == "license-conflict"
+    assert "conflict" in plugin["next_step"].lower()

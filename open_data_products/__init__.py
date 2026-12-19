@@ -301,7 +301,11 @@ from .configuration import (
     write_configuration_file,
 )
 
+from .skill_library import SkillLibrary, SkillLibraryError
+
 __all__ = [
+    "SkillLibrary",
+    "SkillLibraryError",
     "print_error_payload",
     "iter_catalog_input_files",
     "parse_configuration_mapping",
