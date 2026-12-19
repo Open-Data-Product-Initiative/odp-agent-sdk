@@ -489,3 +489,63 @@ def test_store_lookup_reports_conflicting_license_metadata():
     assert plugin["license_class"] == "unknown"
     assert plugin["store_status"] == "license-conflict"
     assert "conflict" in plugin["next_step"].lower()
+
+
+def test_install_and_update_do_not_replace_existing_directories(tmp_path, monkeypatch):
+    """Windows rejects replacing an existing directory even when it is empty."""
+    import os
+    from pathlib import Path
+
+    real_replace = os.replace
+
+    def windows_replace(src, dst):
+        if Path(src).is_dir() and Path(dst).is_dir():
+            raise PermissionError("Windows cannot replace an existing directory")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("open_data_products.skill_library.os.replace", windows_replace)
+    fake = LibraryFixture()
+    fake.resources = ["skills/example-skill/references/guide.md"]
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    assert lib.install("example-skill", dest)["status"] == "installed"
+    fake.version = "0.2.0"
+    fake.body = "Updated"
+    assert lib.update("example-skill", dest)["status"] == "updated"
+    assert "Updated" in (dest / "example-skill/SKILL.md").read_text()
+    assert (dest / "example-skill/references/guide.md").is_file()
+
+
+def test_failed_file_publication_restores_previous_installation(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    fake = LibraryFixture()
+    lib = SkillLibrary(fetch=fake)
+    dest = tmp_path / "skills"
+    lib.install("example-skill", dest)
+    old = (dest / "example-skill/SKILL.md").read_bytes()
+    fake.version = "0.2.0"
+    fake.body = "Updated"
+    real_open = Path.open
+
+    def fail_skill_write(path, mode="r", *args, **kwargs):
+        if mode == "xb" and path == dest / "example-skill/SKILL.md":
+            raise OSError("disk failure writing skill")
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_skill_write)
+    with pytest.raises(OSError, match="disk failure writing skill"):
+        lib.update("example-skill", dest)
+    assert (dest / "example-skill/SKILL.md").read_bytes() == old
+    assert lib.check_update("example-skill", dest)["status"] == "update-available"
+
+
+def test_install_reports_protected_folder_and_host_approval(tmp_path, monkeypatch):
+    lib = SkillLibrary(fetch=LibraryFixture())
+
+    def blocked(*args, **kwargs):
+        raise PermissionError("Permission denied")
+
+    monkeypatch.setattr(lib, "_write", blocked)
+    with pytest.raises(SkillLibraryError, match="host approval"):
+        lib.install("example-skill", tmp_path / ".agents/skills")
