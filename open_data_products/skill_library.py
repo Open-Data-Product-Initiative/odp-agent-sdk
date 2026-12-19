@@ -582,7 +582,14 @@ class SkillLibrary:
             raise SkillLibraryError(
                 "A skill with this name already exists; it was not changed"
             )
-        return self._write(item, destination, None)
+        try:
+            return self._write(item, destination, None)
+        except PermissionError as exc:
+            raise SkillLibraryError(
+                "Cannot write the skill discovery directory. If it is protected, "
+                "request host approval for this installation and retry. "
+                "Do not report the skill as installed or discovered."
+            ) from exc
 
     def update(
         self,
@@ -606,11 +613,18 @@ class SkillLibrary:
             raise SkillLibraryError(
                 "Skill requirements changed or are unknown; inspect them and explicitly accept changes"
             )
-        return self._write(
-            self._product(ident),
-            Path(destination),
-            self._receipt(Path(destination), ident),
-        )
+        try:
+            return self._write(
+                self._product(ident),
+                Path(destination),
+                self._receipt(Path(destination), ident),
+            )
+        except PermissionError as exc:
+            raise SkillLibraryError(
+                "Cannot update the skill discovery directory. If it is protected, "
+                "request host approval for this update and retry. "
+                "Do not report the update as complete."
+            ) from exc
 
     def _write(
         self,
@@ -678,7 +692,15 @@ class SkillLibrary:
                 moved = True
             target.mkdir()
             reserved = True
-            os.replace(str(stage), str(target))
+            # Windows cannot replace an existing directory. Reserve the target
+            # exclusively, then publish SKILL.md last so a host never discovers
+            # the skill before its supporting files are in place.
+            for name in sorted(files, key=lambda value: (value == "SKILL.md", value)):
+                source = stage.joinpath(*PurePosixPath(name).parts)
+                output = target.joinpath(*PurePosixPath(name).parts)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                with source.open("rb") as reader, output.open("xb") as writer:
+                    shutil.copyfileobj(reader, writer)
             reserved = False
             try:
                 os.replace(str(temp_receipt), str(receipt_path))
@@ -705,7 +727,7 @@ class SkillLibrary:
         except BaseException as exc:
             if reserved:
                 try:
-                    target.rmdir()
+                    shutil.rmtree(str(target))
                 except OSError:
                     pass
             if moved and not target.exists() and backup.exists():
