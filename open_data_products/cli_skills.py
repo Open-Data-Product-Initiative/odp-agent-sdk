@@ -48,6 +48,42 @@ def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     mine.add_argument("--email", required=True, help="Store account email")
     mine.add_argument("--json", action="store_true")
+    for name, help_text in (
+        ("publish-submission", "Publish an owned community skill"),
+        ("unpublish-submission", "Unpublish an owned community skill"),
+        ("delete-submission", "Delete an owned community skill"),
+    ):
+        command = actions.add_parser(name, help=help_text)
+        command.add_argument("submission_id")
+        command.add_argument("--email", required=True)
+        command.add_argument("--json", action="store_true")
+        if name == "delete-submission":
+            command.add_argument(
+                "--confirm-id", required=True, help="Exact skill ID to confirm deletion"
+            )
+    version = actions.add_parser(
+        "submit-version", help="Submit a new community skill version"
+    )
+    version.add_argument("submission_id")
+    version.add_argument("folder", type=Path)
+    version.add_argument("--email", required=True)
+    version.add_argument("--change-note", required=True)
+    version.add_argument("--confirm-rights", required=True, action="store_true")
+    version.add_argument("--json", action="store_true")
+    cancel = actions.add_parser(
+        "cancel-version", help="Cancel an unmerged skill version"
+    )
+    cancel.add_argument("submission_id")
+    cancel.add_argument("version_id")
+    cancel.add_argument("--email", required=True)
+    cancel.add_argument("--json", action="store_true")
+    refresh = actions.add_parser(
+        "refresh-version", help="Refresh a community skill version status"
+    )
+    refresh.add_argument("submission_id")
+    refresh.add_argument("version_id")
+    refresh.add_argument("--email", required=True)
+    refresh.add_argument("--json", action="store_true")
     collections = actions.add_parser(
         "collections", help="Find plugin skill collections"
     )
@@ -113,10 +149,21 @@ def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def handle_skills_command(args: argparse.Namespace) -> int:
     """Run one skills command and report its result."""
-    if args.skills_action in ("submit", "my-submissions"):
+    if args.skills_action in (
+        "submit",
+        "my-submissions",
+        "publish-submission",
+        "unpublish-submission",
+        "delete-submission",
+        "submit-version",
+        "refresh-version",
+        "cancel-version",
+    ):
         payload = (
-            prepare_skill_submission(args.folder, args.domain, args.confirm_rights)
-            if args.skills_action == "submit"
+            prepare_skill_submission(
+                args.folder, getattr(args, "domain", None), args.confirm_rights
+            )
+            if args.skills_action in ("submit", "submit-version")
             else None
         )
         client = SkillSubmissionClient()
@@ -130,15 +177,40 @@ def handle_skills_command(args: argparse.Namespace) -> int:
         code = getpass.getpass("Store email verification code: ")
         client.verify_code(code)
         try:
-            result = (
-                client.submit(payload) if payload is not None else client.my_skills()
-            )
+            if args.skills_action == "submit":
+                result = client.submit(payload)
+            elif args.skills_action == "submit-version":
+                result = client.submit_version(
+                    args.submission_id, payload, args.change_note
+                )
+            elif args.skills_action == "publish-submission":
+                result = client.publish(args.submission_id)
+            elif args.skills_action == "unpublish-submission":
+                result = client.unpublish(args.submission_id)
+            elif args.skills_action == "delete-submission":
+                result = client.delete(args.submission_id, args.confirm_id)
+            elif args.skills_action == "refresh-version":
+                result = client.refresh_version(args.submission_id, args.version_id)
+            elif args.skills_action == "cancel-version":
+                result = client.cancel_version(args.submission_id, args.version_id)
+            else:
+                result = client.my_skills()
+            if args.skills_action in ("submit", "submit-version"):
+                if args.skills_action == "submit":
+                    check_result = client.wait_for_checks(result["id"])
+                else:
+                    check_result = client.wait_for_checks(
+                        args.submission_id, result["id"]
+                    )
+                result["checks"] = check_result
         finally:
             try:
                 client.logout()
             except Exception:
                 pass
         print(json.dumps(result, indent=2))
+        if args.skills_action in ("submit", "submit-version"):
+            return 0 if result["checks"].get("state") == "passed" else 1
         return 0
     library = SkillLibrary()
     if args.skills_action == "search":

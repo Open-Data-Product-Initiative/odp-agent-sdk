@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import http.cookiejar
 import json
+import re
 import ssl
+import time
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional
 from urllib.error import HTTPError, URLError
@@ -54,7 +56,8 @@ def prepare_skill_submission(
         raise SkillLibraryError("Skill folder exceeds the submission limits")
     try:
         skill = files.pop("SKILL.md").decode("utf-8")
-        history = files.pop("RELEASE-HISTORY.md").decode("utf-8")
+        history_file = files.pop("RELEASE-HISTORY.md", None)
+        history = history_file.decode("utf-8") if history_file is not None else None
         parts = skill.split("---\n", 2)
         if len(parts) != 3 or parts[0] != "":
             raise ValueError("missing front matter")
@@ -98,9 +101,13 @@ class SkillSubmissionClient:
         )
         self._csrf = ""
 
-    def _request(self, path: str, payload: Optional[dict] = None) -> dict:
+    def _request(
+        self, path: str, payload: Optional[dict] = None, method: Optional[str] = None
+    ) -> dict:
         if not path.startswith("/api/") or ".." in path:
             raise SkillLibraryError("Invalid store endpoint")
+        if method not in (None, "DELETE"):
+            raise SkillLibraryError("Unsupported store request method")
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         headers = {"Accept": "application/json", "User-Agent": "open-data-products-sdk"}
         if data is not None:
@@ -111,7 +118,7 @@ class SkillSubmissionClient:
             _ORIGIN + path,
             data=data,
             headers=headers,
-            method="GET" if data is None else "POST",
+            method=method or ("GET" if data is None else "POST"),
         )
         try:
             with self._opener.open(req, timeout=25) as response:
@@ -159,6 +166,108 @@ class SkillSubmissionClient:
     def my_skills(self) -> Dict[str, object]:
         """List submissions associated with the signed-in account."""
         return self._request("/api/profile/skills")
+
+    @staticmethod
+    def _submission_path(submission_id: str) -> str:
+        if not isinstance(submission_id, str) or not re.fullmatch(
+            r"[0-9a-f]{32}", submission_id
+        ):
+            raise SkillLibraryError("Invalid submission ID")
+        return "/api/profile/skills/" + submission_id
+
+    def unpublish(self, submission_id: str) -> dict:
+        """Unpublish an owned community skill."""
+        return self._request(self._submission_path(submission_id) + "/unpublish", {})
+
+    def publish(self, submission_id: str) -> dict:
+        """Republish an owned community skill."""
+        return self._request(self._submission_path(submission_id) + "/publish", {})
+
+    def delete(self, submission_id: str, skill_id: str) -> dict:
+        """Delete an owned skill using its explicit ID as confirmation."""
+        if (
+            not isinstance(skill_id, str)
+            or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill_id)
+            or len(skill_id) > 64
+        ):
+            raise SkillLibraryError("Invalid skill ID")
+        return self._request(
+            self._submission_path(submission_id), {"confirm": skill_id}, method="DELETE"
+        )
+
+    def submit_version(
+        self, submission_id: str, payload: Dict[str, object], change_note: str
+    ) -> dict:
+        """Submit a higher version and its change notes for automated checks."""
+        if not isinstance(change_note, str) or not change_note.strip():
+            raise SkillLibraryError("A change note is required")
+        data = dict(payload)
+        data.pop("history", None)
+        data["license"] = None
+        data["change_note"] = change_note
+        return self._request(self._submission_path(submission_id) + "/versions", data)
+
+    def refresh_version(self, submission_id: str, version_id: str) -> dict:
+        """Refresh the automated-check status of a submitted version."""
+        if not isinstance(version_id, str) or not re.fullmatch(
+            r"[0-9a-f]{32}", version_id
+        ):
+            raise SkillLibraryError("Invalid version ID")
+        return self._request(
+            self._submission_path(submission_id)
+            + "/versions/"
+            + version_id
+            + "/refresh",
+            {},
+        )
+
+    def wait_for_checks(
+        self,
+        submission_id: str,
+        version_id: Optional[str] = None,
+        timeout: float = 180.0,
+    ) -> dict:
+        """Wait for automated checks; never treat an unconfirmed result as success."""
+        path = self._submission_path(submission_id)
+        if version_id is not None:
+            if not isinstance(version_id, str) or not re.fullmatch(
+                r"[0-9a-f]{32}", version_id
+            ):
+                raise SkillLibraryError("Invalid version ID")
+            path += "/versions/" + version_id
+        path += "/checks"
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            try:
+                result = self._request(path)
+            except SkillLibraryError:
+                return {
+                    "state": "unknown",
+                    "reasons": [
+                        "Could not confirm check results; see your store profile."
+                    ],
+                }
+            state = result.get("state")
+            if state in ("passed", "failed"):
+                return result
+            if state != "pending" or time.monotonic() >= deadline:
+                return {
+                    "state": "unknown",
+                    "reasons": ["Checks are still pending; see your store profile."],
+                }
+            time.sleep(min(3.0, max(0.0, deadline - time.monotonic())))
+
+    def cancel_version(self, submission_id: str, version_id: str) -> dict:
+        """Cancel an unmerged version while retaining the published skill."""
+        if not isinstance(version_id, str) or not re.fullmatch(
+            r"[0-9a-f]{32}", version_id
+        ):
+            raise SkillLibraryError("Invalid version ID")
+        return self._request(
+            self._submission_path(submission_id) + "/versions/" + version_id,
+            {},
+            method="DELETE",
+        )
 
     def logout(self) -> None:
         """End the store session."""
