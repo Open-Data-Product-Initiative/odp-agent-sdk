@@ -302,10 +302,13 @@ from .configuration import (
 )
 
 from .skill_library import SkillLibrary, SkillLibraryError
+from .skill_submission import SkillSubmissionClient, prepare_skill_submission
 
 __all__ = [
     "SkillLibrary",
     "SkillLibraryError",
+    "SkillSubmissionClient",
+    "prepare_skill_submission",
     "print_error_payload",
     "iter_catalog_input_files",
     "parse_configuration_mapping",
