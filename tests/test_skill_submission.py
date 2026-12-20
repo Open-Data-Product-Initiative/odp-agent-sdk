@@ -88,7 +88,10 @@ def test_cli_submit_prepares_and_uses_store_session(tmp_path, monkeypatch, capsy
 
         def submit(self, value):
             calls.append(("submit", value))
-            return {"status": "open"}
+            return {"status": "open", "id": "a" * 32}
+
+        def wait_for_checks(self, submission_id):
+            return {"state": "passed", "reasons": []}
 
         def logout(self):
             calls.append(("logout",))
@@ -117,3 +120,106 @@ def test_cli_submit_prepares_and_uses_store_session(tmp_path, monkeypatch, capsy
     assert json.loads(capsys.readouterr().out)["status"] == "open"
     assert calls[2][1]["domains"] == ["finance"]
     assert calls[-1] == ("logout",)
+
+
+def test_prepare_skill_allows_missing_history(tmp_path):
+    folder = make_skill(tmp_path)
+    (folder / "RELEASE-HISTORY.md").unlink()
+    result = prepare_skill_submission(folder, rights_confirmed=True)
+    assert result["history"] is None
+    assert result["resources"][0]["path"] == "references/guide.md"
+
+
+def test_prepare_skill_preserves_supplied_history(tmp_path):
+    folder = make_skill(tmp_path)
+    assert (
+        prepare_skill_submission(folder, rights_confirmed=True)["history"]
+        == "# History\n1.0.0\n"
+    )
+
+
+def test_lifecycle_client_restricts_ids_and_sends_explicit_confirmation():
+    client = SkillSubmissionClient()
+    calls = []
+
+    def request(path, payload=None, method=None):
+        calls.append((path, payload, method))
+        return {"ok": True}
+
+    client._request = request
+    ident = "a" * 32
+    assert client.unpublish(ident)["ok"]
+    assert client.publish(ident)["ok"]
+    assert client.delete(ident, "review-skill")["ok"]
+    assert calls[-1] == (
+        "/api/profile/skills/" + ident,
+        {"confirm": "review-skill"},
+        "DELETE",
+    )
+    with pytest.raises(SkillLibraryError, match="submission ID"):
+        client.publish("../other")
+    with pytest.raises(SkillLibraryError, match="skill ID"):
+        client.delete(ident, "../other")
+    with pytest.raises(SkillLibraryError, match="change note"):
+        client.submit_version(ident, {}, " ")
+
+
+def test_cli_delete_requires_exact_confirmation(tmp_path, monkeypatch, capsys):
+    from open_data_products.cli import main
+
+    calls = []
+
+    class Client:
+        def request_code(self, email):
+            pass
+
+        def verify_code(self, code):
+            pass
+
+        def delete(self, submission_id, skill_id):
+            calls.append((submission_id, skill_id))
+            return {"deleted": True}
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr("open_data_products.cli_skills.SkillSubmissionClient", Client)
+    monkeypatch.setattr("open_data_products.cli_skills.sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(
+        "open_data_products.cli_skills.getpass.getpass", lambda _: "12345678"
+    )
+    ident = "a" * 32
+    assert (
+        main(
+            [
+                "skills",
+                "delete-submission",
+                ident,
+                "--email",
+                "person@example.org",
+                "--confirm-id",
+                "review-skill",
+            ]
+        )
+        == 0
+    )
+    assert calls == [(ident, "review-skill")]
+    assert json.loads(capsys.readouterr().out)["deleted"] is True
+
+
+def test_wait_for_checks_reports_success_failure_and_unknown(monkeypatch):
+    client = SkillSubmissionClient()
+    results = iter([{"state": "pending"}, {"state": "passed", "merged": False}])
+    monkeypatch.setattr(client, "_request", lambda path: next(results))
+    monkeypatch.setattr(
+        "open_data_products.skill_submission.time.sleep", lambda _: None
+    )
+    assert client.wait_for_checks("a" * 32)["state"] == "passed"
+    monkeypatch.setattr(
+        client,
+        "_request",
+        lambda path: {"state": "failed", "reasons": ["Invalid metadata"]},
+    )
+    assert client.wait_for_checks("a" * 32)["reasons"] == ["Invalid metadata"]
+    monkeypatch.setattr(client, "_request", lambda path: {"state": "pending"})
+    assert client.wait_for_checks("a" * 32, timeout=0)["state"] == "unknown"
