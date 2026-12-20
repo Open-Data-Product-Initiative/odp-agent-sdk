@@ -22,6 +22,7 @@ import yaml
 _REPO = "Maysano/Professional-skills-and-workflows"
 _API = "https://api.github.com/repos/" + _REPO + "/commits/main"
 _RAW = "https://raw.githubusercontent.com/" + _REPO + "/"
+_VENDOR_REPOS = ("professional-databricks", "professional-semantics")
 _STORE = "https://plugins.maysano.com/api/plugin-index"
 _STORE_ORIGIN = "https://plugins.maysano.com"
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -44,7 +45,15 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _download(url: str) -> bytes:
     """Read a bounded response from the fixed public GitHub endpoints."""
-    if not (url == _API or url == _STORE or url.startswith(_RAW)):
+    if not (
+        url == _API
+        or url == _STORE
+        or url.startswith(_RAW)
+        or any(
+            url.startswith("https://raw.githubusercontent.com/Maysano/" + repo + "/")
+            for repo in _VENDOR_REPOS
+        )
+    ):
         raise SkillLibraryError("Unexpected skill library URL")
     request = Request(
         url,
@@ -228,6 +237,7 @@ class SkillLibrary:
         self._store_fetch = store_fetch or _download
         self._revision = None  # type: Optional[str]
         self._products = None  # type: Optional[List[Dict[str, object]]]
+        self._collections = None  # type: Optional[List[Dict[str, object]]]
 
     def _requirements(self, item: Dict[str, object]) -> Dict[str, object]:
         guidance = _requirements(item)
@@ -366,6 +376,7 @@ class SkillLibrary:
             raise SkillLibraryError("Invalid skill catalog response") from exc
         self._revision = revision
         self._products = products
+        self._collections = None
         return revision
 
     def _catalog(self) -> List[Dict[str, object]]:
@@ -379,6 +390,7 @@ class SkillLibrary:
         kind: Optional[str] = None,
         domain: Optional[str] = None,
         assistant: Optional[str] = None,
+        plugin: Optional[str] = None,
     ) -> List[Dict[str, object]]:
         """Find skills by ID, name or outcome, with optional catalog filters."""
         if kind not in (None, "skill", "workflow"):
@@ -387,9 +399,28 @@ class SkillLibrary:
             raise SkillLibraryError("Assistant must be codex or claude-code")
         results = []
         for item in self._catalog():
-            text = " ".join(
-                str(item.get(k, "")) for k in ("id", "name", "purpose")
-            ).casefold()
+            plugin_ids = set()
+            for requirement in item.get("plugins") or []:
+                if isinstance(requirement, dict):
+                    plugin_ids.update(
+                        str(requirement[k])
+                        for k in ("id", "store_plugin_id")
+                        if requirement.get(k)
+                    )
+            memberships = item.get("collections") or []
+            if memberships:
+                plugin_ids.update(
+                    collection["plugin_id"]
+                    for collection in self._collection_catalog()
+                    if collection["id"] in memberships
+                )
+            text = (
+                " ".join(
+                    str(item.get(k, "")) for k in ("id", "name", "purpose")
+                ).casefold()
+                + " "
+                + " ".join(sorted(plugin_ids)).casefold()
+            )
             if not all(word in text for word in query.casefold().split()) or (
                 kind and item.get("kind") != kind
             ):
@@ -398,8 +429,141 @@ class SkillLibrary:
                 continue
             if assistant and assistant not in (item.get("environments") or {}):
                 continue
+            if plugin and plugin not in plugin_ids:
+                continue
             results.append(copy.deepcopy(item))
         return results
+
+    def _collection_catalog(self) -> List[Dict[str, object]]:
+        products = self._catalog()
+        if self._collections is not None:
+            return self._collections
+        try:
+            raw = self._fetch(_RAW + self._revision + "/catalog/collections.json")
+            if not isinstance(raw, bytes) or len(raw) > _MAX_FILE:
+                raise ValueError("invalid size")
+            data = json.loads(raw)
+            collections = data["collections"]
+            if (
+                data.get("schema_version") != "1.0"
+                or not isinstance(collections, list)
+                or len(collections) > 10000
+            ):
+                raise ValueError("invalid schema")
+            by_id = {item["id"]: item for item in products}
+            ids, plugins, declared = set(), set(), set()
+            for collection in collections:
+                ident = _identity(collection["id"])
+                plugin_id = _identity(collection["plugin_id"])
+                if ident in ids or plugin_id in plugins:
+                    raise ValueError("duplicate collection or plugin")
+                ids.add(ident)
+                plugins.add(plugin_id)
+                if not all(
+                    isinstance(collection.get(k), str)
+                    and 0 < len(collection[k]) <= 1024
+                    for k in ("name", "purpose")
+                ):
+                    raise ValueError("invalid collection description")
+                members = collection["members"]
+                if not isinstance(members, list) or not members or len(members) > 10000:
+                    raise ValueError("invalid members")
+                for member in members:
+                    member_id = _identity(member["id"])
+                    key = (ident, member_id)
+                    product = by_id[member_id]
+                    if key in declared or ident not in (
+                        product.get("collections") or []
+                    ):
+                        raise ValueError("invalid membership")
+                    if any(
+                        member.get(k) != product.get(k)
+                        for k in ("name", "purpose", "version", "kind", "status")
+                    ):
+                        raise ValueError("inconsistent member")
+                    declared.add(key)
+            for product in products:
+                memberships = product.get("collections")
+                if memberships is not None and (
+                    not isinstance(memberships, list)
+                    or any(
+                        (collection, product["id"]) not in declared
+                        for collection in memberships
+                    )
+                    or len(memberships) != len(set(memberships))
+                ):
+                    raise ValueError("unresolved membership")
+        except SkillLibraryError:
+            raise
+        except (KeyError, TypeError, ValueError, UnicodeError) as exc:
+            raise SkillLibraryError("Invalid plugin skill collection catalog") from exc
+        self._collections = collections
+        return collections
+
+    def search_collections(self, query: str = "") -> List[Dict[str, object]]:
+        """Find plugin collections by plugin, collection, or member task."""
+        result = []
+        for collection in self._collection_catalog():
+            parts = [str(collection[k]) for k in ("id", "plugin_id", "name", "purpose")]
+            for member in collection["members"]:
+                parts.extend(str(member[k]) for k in ("id", "name", "purpose"))
+            text = " ".join(parts).casefold()
+            if all(word in text for word in query.casefold().split()):
+                result.append(copy.deepcopy(collection))
+        return result
+
+    def inspect_collection(self, ident: str) -> Dict[str, object]:
+        """Return an explicit collection and each member's requirements."""
+        _identity(ident)
+        matches = [c for c in self._collection_catalog() if c["id"] == ident]
+        if not matches:
+            raise SkillLibraryError("Collection not found: %s" % ident)
+        collection = copy.deepcopy(matches[0])
+        return {
+            "collection": collection,
+            "members": [self.inspect(m["id"]) for m in collection["members"]],
+            "revision": self._revision,
+        }
+
+    def install_collection(
+        self,
+        ident: str,
+        destination: Path,
+        members: Optional[List[str]] = None,
+        allow_prerelease: bool = False,
+    ) -> Dict[str, object]:
+        """Install all or selected members, reporting any partial installation."""
+        collection = self.inspect_collection(ident)["collection"]
+        available = [member["id"] for member in collection["members"]]
+        selected = available if members is None else members
+        if (
+            not selected
+            or len(selected) != len(set(selected))
+            or any(x not in available for x in selected)
+        ):
+            raise SkillLibraryError("Select unique members of the collection")
+        destination = Path(destination)
+        for member in selected:
+            item = self._product(member)
+            if (destination / member).exists() or (destination / member).is_symlink():
+                raise SkillLibraryError(
+                    "A skill with this name already exists; it was not changed: %s"
+                    % member
+                )
+            if "-" in item["version"].split("+", 1)[0] and not allow_prerelease:
+                raise SkillLibraryError("Prerelease requires explicit opt-in")
+        installed = []
+        for member in selected:
+            try:
+                installed.append(self.install(member, destination, allow_prerelease))
+            except (SkillLibraryError, OSError) as exc:
+                return {
+                    "status": "partial" if installed else "failed",
+                    "installed": installed,
+                    "failed": {"id": member, "error": str(exc)},
+                    "remaining": selected[len(installed) + 1 :],
+                }
+        return {"status": "installed", "installed": installed}
 
     def inspect(self, ident: str) -> Dict[str, object]:
         """Return a catalog record and its declared plugin guidance."""
@@ -420,18 +584,38 @@ class SkillLibrary:
         if len(matches) != 1:
             raise SkillLibraryError("Skill not found: %s" % ident)
         item = matches[0]
-        if item.get("source_type") != "local":
-            raise SkillLibraryError(
-                "External listings must be installed from their owner"
-            )
+        if item.get("source_type") == "external":
+            self._vendor_base(item)
+        elif item.get("source_type") != "local":
+            raise SkillLibraryError("Unsupported skill source")
         return item
+
+    def _vendor_base(self, item: Dict[str, object]) -> str:
+        ident = _identity(item.get("id"))
+        revision = item.get("source_revision")
+        if not isinstance(revision, str) or not _SHA.fullmatch(revision):
+            raise SkillLibraryError(
+                "Vendor skill has no published pinned revision; install it from its owner after release"
+            )
+        canonical = item.get("canonical_url")
+        for repo in _VENDOR_REPOS:
+            if (
+                canonical
+                == "https://github.com/Maysano/%s/blob/%s/skills/%s/SKILL.md"
+                % (repo, revision, ident)
+            ):
+                return "https://raw.githubusercontent.com/Maysano/%s/%s/" % (
+                    repo,
+                    revision,
+                )
+        raise SkillLibraryError("Unverified vendor skill source")
 
     def _files(self, item: Dict[str, object]) -> Dict[str, bytes]:
         ident = _identity(item["id"])
+        expected_source = "skills/%s/SKILL.md" % ident
         if (
-            item.get("source") != "skills/%s/SKILL.md" % ident
-            or item.get("history") != "skills/%s/RELEASE-HISTORY.md" % ident
-        ):
+            item.get("source_type") == "local" and item.get("source") != expected_source
+        ) or item.get("history") != "skills/%s/RELEASE-HISTORY.md" % ident:
             raise SkillLibraryError("Unexpected skill or history path")
         resources = item.get("resources")
         if (
@@ -440,14 +624,19 @@ class SkillLibrary:
             or not all(isinstance(x, str) for x in resources)
         ):
             raise SkillLibraryError("Skill resources are unknown or invalid")
-        paths = [item["source"], item["history"]] + resources
+        paths = [expected_source, item["history"]] + resources
         if len(paths) != len(set(paths)):
             raise SkillLibraryError("Duplicate skill file paths")
         files = {}
         size = 0
         for name in paths:
             relative = _within_folder(ident, name)
-            content = self._fetch(_RAW + self._revision + "/" + quote(name, safe="/"))
+            base = (
+                self._vendor_base(item)
+                if item.get("source_type") == "external"
+                else _RAW + self._revision + "/"
+            )
+            content = self._fetch(base + quote(name, safe="/"))
             size += len(content)
             if len(content) > _MAX_FILE or size > _MAX_TOTAL:
                 raise SkillLibraryError("Skill files exceed size limit")
@@ -678,6 +867,11 @@ class SkillLibrary:
                 "id": ident,
                 "version": item["version"],
                 "revision": self._revision,
+                "source_revision": (
+                    item.get("source_revision")
+                    if item.get("source_type") == "external"
+                    else self._revision
+                ),
                 "digest": _digest(files),
                 "dependencies": item.get("dependencies"),
                 "plugins": item.get("plugins"),
@@ -716,6 +910,11 @@ class SkillLibrary:
                 "id": ident,
                 "version": item["version"],
                 "revision": self._revision,
+                "source_revision": (
+                    item.get("source_revision")
+                    if item.get("source_type") == "external"
+                    else self._revision
+                ),
                 "status": "updated" if previous else "installed",
                 "lifecycle": item.get("status"),
                 "license": item.get("license"),

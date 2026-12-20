@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import sys
 from pathlib import Path
 
 from .skill_library import SkillLibrary
+from .skill_submission import SkillSubmissionClient, prepare_skill_submission
 
 
 def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -19,11 +22,64 @@ def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     search.add_argument("--kind", choices=("skill", "workflow"))
     search.add_argument("--domain")
+    search.add_argument("--plugin", help="Filter by declared plugin ID")
     search.add_argument("--assistant", choices=("codex", "claude-code"))
     search.add_argument("--json", action="store_true")
     inspect = actions.add_parser("inspect", help="Show one skill and its requirements")
     inspect.add_argument("id")
     inspect.add_argument("--json", action="store_true")
+    submit = actions.add_parser(
+        "submit", help="Submit a community skill through the store"
+    )
+    submit.add_argument("folder", type=Path)
+    submit.add_argument("--email", required=True, help="Store account email")
+    submit.add_argument(
+        "--domain", action="append", help="Community domain; repeat to select multiple"
+    )
+    submit.add_argument(
+        "--confirm-rights",
+        required=True,
+        action="store_true",
+        help="Confirm contribution rights and public publication",
+    )
+    submit.add_argument("--json", action="store_true")
+    mine = actions.add_parser(
+        "my-submissions", help="List your community skill submissions"
+    )
+    mine.add_argument("--email", required=True, help="Store account email")
+    mine.add_argument("--json", action="store_true")
+    collections = actions.add_parser(
+        "collections", help="Find plugin skill collections"
+    )
+    collection_actions = collections.add_subparsers(
+        dest="collection_action", required=True
+    )
+    collection_search = collection_actions.add_parser(
+        "search", help="Search collections"
+    )
+    collection_search.add_argument("query", nargs="?", default="")
+    collection_search.add_argument("--json", action="store_true")
+    collection_inspect = collection_actions.add_parser(
+        "inspect", help="Inspect a collection"
+    )
+    collection_inspect.add_argument("id")
+    collection_inspect.add_argument("--json", action="store_true")
+    collection_install = collection_actions.add_parser(
+        "install", help="Install collection members"
+    )
+    collection_install.add_argument("id")
+    collection_install.add_argument(
+        "--skill", action="append", help="Member ID; repeat to select multiple"
+    )
+    collection_install.add_argument(
+        "--target", required=True, choices=("codex", "claude-code")
+    )
+    collection_install.add_argument(
+        "--scope", default="project", choices=("project", "user")
+    )
+    collection_install.add_argument("--destination", type=Path)
+    collection_install.add_argument("--allow-prerelease", action="store_true")
+    collection_install.add_argument("--json", action="store_true")
     for action in ("install", "check-updates", "update"):
         command = actions.add_parser(
             action,
@@ -57,9 +113,38 @@ def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def handle_skills_command(args: argparse.Namespace) -> int:
     """Run one skills command and report its result."""
+    if args.skills_action in ("submit", "my-submissions"):
+        payload = (
+            prepare_skill_submission(args.folder, args.domain, args.confirm_rights)
+            if args.skills_action == "submit"
+            else None
+        )
+        client = SkillSubmissionClient()
+        if payload is not None and client.submission_info().get("enabled") is not True:
+            raise ValueError("Community skill submission is not configured")
+        if not sys.stdin.isatty():
+            raise ValueError(
+                "An interactive terminal is required to enter the email code privately"
+            )
+        client.request_code(args.email)
+        code = getpass.getpass("Store email verification code: ")
+        client.verify_code(code)
+        try:
+            result = (
+                client.submit(payload) if payload is not None else client.my_skills()
+            )
+        finally:
+            try:
+                client.logout()
+            except Exception:
+                pass
+        print(json.dumps(result, indent=2))
+        return 0
     library = SkillLibrary()
     if args.skills_action == "search":
-        results = library.search(args.query, args.kind, args.domain, args.assistant)
+        results = library.search(
+            args.query, args.kind, args.domain, args.assistant, args.plugin
+        )
         if args.json:
             print(json.dumps({"skills": results}, indent=2))
         else:
@@ -74,12 +159,29 @@ def handle_skills_command(args: argparse.Namespace) -> int:
     if args.skills_action == "inspect":
         print(json.dumps(library.inspect(args.id), indent=2))
         return 0
+    if args.skills_action == "collections" and args.collection_action == "search":
+        results = library.search_collections(args.query)
+        if args.json:
+            print(json.dumps({"collections": results}, indent=2))
+        else:
+            for item in results:
+                print("%s (%s): %s" % (item["id"], item["plugin_id"], item["purpose"]))
+            if not results:
+                print("No matching collections found.")
+        return 0
+    if args.skills_action == "collections" and args.collection_action == "inspect":
+        print(json.dumps(library.inspect_collection(args.id), indent=2))
+        return 0
     base = Path.cwd() if args.scope == "project" else Path.home()
     destination = (
         args.destination
         or base / (".agents" if args.target == "codex" else ".claude") / "skills"
     )
-    if args.skills_action == "install":
+    if args.skills_action == "collections":
+        result = library.install_collection(
+            args.id, destination, args.skill, args.allow_prerelease
+        )
+    elif args.skills_action == "install":
         result = library.install(
             args.id, destination, allow_prerelease=args.allow_prerelease
         )
@@ -101,4 +203,4 @@ def handle_skills_command(args: argparse.Namespace) -> int:
             )
         }
     print(json.dumps(result, indent=2))
-    return 0
+    return 1 if result.get("status") in ("partial", "failed") else 0

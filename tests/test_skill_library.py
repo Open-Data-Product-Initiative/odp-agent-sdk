@@ -65,6 +65,212 @@ class LibraryFixture:
         raise AssertionError(url)
 
 
+class CollectionFixture(LibraryFixture):
+    def __init__(self):
+        super().__init__()
+        self.corrupt = False
+
+    def __call__(self, url):
+        if url.endswith("/catalog/index.json"):
+            data = json.loads(super().__call__(url))
+            first = data["products"][0]
+            first["collections"] = ["example-collection"]
+            second = dict(
+                first,
+                id="second-skill",
+                name="Second skill",
+                purpose="Review a contract",
+                source="skills/second-skill/SKILL.md",
+                history="skills/second-skill/RELEASE-HISTORY.md",
+            )
+            workflow = dict(
+                first,
+                id="workflow",
+                name="Workflow",
+                kind="workflow",
+                collections=[],
+                plugins=[
+                    {"id": "example-plugin", "required": True},
+                    {"id": "other-plugin", "required": False},
+                ],
+            )
+            data["products"].extend([second, workflow])
+            return json.dumps(data).encode()
+        if url.endswith("/catalog/collections.json"):
+            data = json.loads(
+                self(url.rsplit("/catalog/", 1)[0] + "/catalog/index.json")
+            )
+            members = [
+                {
+                    k: p[k]
+                    for k in ("id", "name", "purpose", "version", "kind", "status")
+                }
+                for p in data["products"][:2]
+            ]
+            if self.corrupt:
+                members[0]["purpose"] = "Different revision"
+            return json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "collections": [
+                        {
+                            "id": "example-collection",
+                            "plugin_id": "example-plugin",
+                            "name": "Example collection",
+                            "purpose": "Tools for examples",
+                            "members": members,
+                        }
+                    ],
+                }
+            ).encode()
+        if "/second-skill/SKILL.md" in url:
+            return (
+                "---\n"
+                + yaml.safe_dump(
+                    {
+                        "name": "second-skill",
+                        "description": "Second",
+                        "metadata": {"version": self.version},
+                    }
+                )
+                + "---\nInstructions\n"
+            ).encode()
+        return super().__call__(url)
+
+
+class VendorFixture(LibraryFixture):
+    def __init__(self):
+        super().__init__()
+        self.vendor_revision = "b" * 40
+        self.vendor_repo = "professional-databricks"
+        self.requests = []
+
+    def __call__(self, url):
+        self.requests.append(url)
+        if url.endswith("/catalog/index.json"):
+            data = json.loads(super().__call__(url))
+            item = data["products"][0]
+            item.update(
+                source_type="external",
+                source="catalog/external/example-skill.yaml",
+                source_revision=self.vendor_revision,
+                canonical_url="https://github.com/Maysano/%s/blob/%s/skills/example-skill/SKILL.md"
+                % (self.vendor_repo, self.vendor_revision),
+            )
+            return json.dumps(data).encode()
+        return super().__call__(url)
+
+
+def test_vendor_skill_install_uses_vendor_pinned_commit(tmp_path):
+    fake = VendorFixture()
+    result = SkillLibrary(fetch=fake).install("example-skill", tmp_path)
+    assert result["source_revision"] == "b" * 40
+    assert any(
+        "/professional-databricks/" + "b" * 40 + "/skills/" in url
+        for url in fake.requests
+    )
+    assert (tmp_path / "example-skill/SKILL.md").is_file()
+
+
+def test_vendor_install_rejects_unpinned_or_untrusted_source(tmp_path):
+    fake = VendorFixture()
+    fake.vendor_revision = None
+    with pytest.raises(SkillLibraryError, match="no published pinned revision"):
+        SkillLibrary(fetch=fake).install("example-skill", tmp_path)
+    fake.vendor_revision = "b" * 40
+    fake.vendor_repo = "untrusted-repository"
+    with pytest.raises(SkillLibraryError, match="Unverified vendor"):
+        SkillLibrary(fetch=fake).install("example-skill", tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_collection_discovery_distinguishes_membership_and_dependency():
+    lib = SkillLibrary(fetch=CollectionFixture())
+    assert lib.search_collections("review contract")[0]["plugin_id"] == "example-plugin"
+    assert [
+        m["skill"]["id"]
+        for m in lib.inspect_collection("example-collection")["members"]
+    ] == ["example-skill", "second-skill"]
+    assert {s["id"] for s in lib.search(plugin="example-plugin")} == {
+        "example-skill",
+        "second-skill",
+        "workflow",
+    }
+    assert [s["id"] for s in lib.search(plugin="other-plugin")] == ["workflow"]
+    assert "workflow" not in [m["id"] for m in lib.search_collections()[0]["members"]]
+
+
+def test_collection_catalog_must_match_pinned_skill_catalog():
+    fake = CollectionFixture()
+    fake.corrupt = True
+    with pytest.raises(SkillLibraryError, match="collection catalog"):
+        SkillLibrary(fetch=fake).search_collections()
+
+
+def test_install_selected_collection_members_and_preflight_conflicts(tmp_path):
+    lib = SkillLibrary(fetch=CollectionFixture())
+    assert (
+        lib.install_collection("example-collection", tmp_path, ["second-skill"])[
+            "status"
+        ]
+        == "installed"
+    )
+    assert (tmp_path / "second-skill/SKILL.md").is_file()
+    with pytest.raises(SkillLibraryError, match="already exists"):
+        lib.install_collection("example-collection", tmp_path)
+    assert not (tmp_path / "example-skill").exists()
+    with pytest.raises(SkillLibraryError, match="unique members"):
+        lib.install_collection("example-collection", tmp_path, ["workflow"])
+
+
+def test_collection_install_reports_partial_failure(tmp_path, monkeypatch):
+    lib = SkillLibrary(fetch=CollectionFixture())
+    original = lib.install
+
+    def install(ident, destination, allow_prerelease=False):
+        if ident == "second-skill":
+            raise SkillLibraryError("unavailable")
+        return original(ident, destination, allow_prerelease)
+
+    monkeypatch.setattr(lib, "install", install)
+    result = lib.install_collection("example-collection", tmp_path)
+    assert result["status"] == "partial"
+    assert result["failed"]["id"] == "second-skill"
+    assert (tmp_path / "example-skill/SKILL.md").is_file()
+
+
+def test_cli_collection_search_and_install(tmp_path, monkeypatch, capsys):
+    from open_data_products.cli import main
+
+    monkeypatch.setattr(
+        "open_data_products.cli_skills.SkillLibrary",
+        lambda: SkillLibrary(fetch=CollectionFixture()),
+    )
+    assert main(["skills", "collections", "search", "contract", "--json"]) == 0
+    assert (
+        json.loads(capsys.readouterr().out)["collections"][0]["id"]
+        == "example-collection"
+    )
+    assert (
+        main(
+            [
+                "skills",
+                "collections",
+                "install",
+                "example-collection",
+                "--skill",
+                "second-skill",
+                "--target",
+                "codex",
+                "--destination",
+                str(tmp_path),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "installed"
+
+
 def test_search_filters_and_catalog_snapshot():
     fake = LibraryFixture()
     lib = SkillLibrary(fetch=fake)
