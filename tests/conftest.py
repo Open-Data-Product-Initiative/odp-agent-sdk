@@ -13,6 +13,7 @@ from open_data_products.odps.models import ProductDetails
 def disable_activity_logging_by_default(monkeypatch):
     """Keep unrelated CLI tests from writing workspace activity logs."""
     monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    monkeypatch.setenv("ODPS_DISABLE_INSTALL_METRICS", "1")
 
 
 @pytest.fixture
