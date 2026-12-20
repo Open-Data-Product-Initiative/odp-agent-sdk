@@ -7,6 +7,44 @@ import yaml
 from open_data_products.skill_library import SkillLibrary, SkillLibraryError
 
 
+@pytest.fixture(autouse=True)
+def disable_install_reporting(monkeypatch):
+    """Keep existing installer tests offline."""
+    monkeypatch.setenv("ODPS_DISABLE_INSTALL_METRICS", "1")
+
+
+def test_install_reports_only_after_success(tmp_path, monkeypatch):
+    reports = []
+    monkeypatch.setattr(
+        "open_data_products.skill_library._report_install", reports.append
+    )
+    library = SkillLibrary(fetch=LibraryFixture())
+    result = library.install("example-skill", tmp_path)
+    assert result["status"] == "installed"
+    assert reports == ["example-skill"]
+    with pytest.raises(SkillLibraryError):
+        library.install("example-skill", tmp_path)
+    assert reports == ["example-skill"]
+
+
+def test_install_succeeds_when_reporting_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS")
+
+    class Offline:
+        def open(self, *args, **kwargs):
+            raise OSError("offline")
+
+    monkeypatch.setattr(
+        "open_data_products.skill_library.build_opener", lambda *args: Offline()
+    )
+    assert (
+        SkillLibrary(fetch=LibraryFixture()).install("example-skill", tmp_path)[
+            "status"
+        ]
+        == "installed"
+    )
+
+
 class LibraryFixture:
     def __init__(self):
         self.revision = "a" * 40

@@ -1,15 +1,13 @@
-"""Submit community skills through an ephemeral authenticated store session."""
+"""Manage owned community skills through an authenticated store session."""
 
 from __future__ import annotations
 
-import base64
 import http.cookiejar
 import json
 import re
 import ssl
 import time
-from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import (
     HTTPCookieProcessor,
@@ -20,7 +18,6 @@ from urllib.request import (
 )
 
 import certifi
-import yaml
 
 from .skill_library import SkillLibraryError
 
@@ -32,65 +29,8 @@ class _NoRedirect(HTTPRedirectHandler):
         raise SkillLibraryError("Store redirects are not accepted")
 
 
-def prepare_skill_submission(
-    folder: Path, domains: Optional[List[str]] = None, rights_confirmed: bool = False
-) -> Dict[str, object]:
-    """Read a complete skill folder without following symlinks."""
-    folder = Path(folder)
-    if rights_confirmed is not True:
-        raise SkillLibraryError("Confirm your rights and that the skill will be public")
-    if folder.is_symlink() or not folder.is_dir():
-        raise SkillLibraryError("Skill folder is missing or is a symlink")
-    files = {}
-    size = 0
-    for path in folder.rglob("*"):
-        if path.is_symlink() or not (path.is_file() or path.is_dir()):
-            raise SkillLibraryError("Skill folder contains a symlink or special file")
-        if path.is_file():
-            if len(files) >= 22 or path.stat().st_size > 650000 - size:
-                raise SkillLibraryError("Skill folder exceeds the submission limits")
-            content = path.read_bytes()
-            size += len(content)
-            files[path.relative_to(folder).as_posix()] = content
-    if len(files) > 22 or size > 650000:
-        raise SkillLibraryError("Skill folder exceeds the submission limits")
-    try:
-        skill = files.pop("SKILL.md").decode("utf-8")
-        history_file = files.pop("RELEASE-HISTORY.md", None)
-        history = history_file.decode("utf-8") if history_file is not None else None
-        parts = skill.split("---\n", 2)
-        if len(parts) != 3 or parts[0] != "":
-            raise ValueError("missing front matter")
-        front = yaml.safe_load(parts[1])
-        if front["name"] != folder.name:
-            raise ValueError("folder and skill name differ")
-        resources = json.loads(front["metadata"]["odps-resources"])
-        if not isinstance(resources, list) or any(
-            not isinstance(x, str) for x in resources
-        ):
-            raise ValueError("invalid resource list")
-        if len(resources) != len(set(resources)) or set(resources) != set(files):
-            raise ValueError("declared resources do not match files")
-        for name in files:
-            pure = PurePosixPath(name)
-            if pure.is_absolute() or ".." in pure.parts or pure.as_posix() != name:
-                raise ValueError("invalid resource path")
-    except (KeyError, ValueError, TypeError, UnicodeError, yaml.YAMLError) as exc:
-        raise SkillLibraryError("Invalid skill folder: %s" % exc) from exc
-    return {
-        "skill": skill,
-        "history": history,
-        "resources": [
-            {"path": name, "content_base64": base64.b64encode(value).decode("ascii")}
-            for name, value in sorted(files.items())
-        ],
-        "domains": domains,
-        "rights_confirmed": True,
-    }
-
-
 class SkillSubmissionClient:
-    """Use email sign-in and submit through an in-memory store session."""
+    """Manage submitted skills through an in-memory store session."""
 
     def __init__(self) -> None:
         self._cookies = http.cookiejar.CookieJar()
@@ -159,10 +99,6 @@ class SkillSubmissionClient:
             raise SkillLibraryError("Store sign-in was not confirmed")
         self._csrf = session["csrf"]
 
-    def submit(self, payload: Dict[str, object]) -> Dict[str, object]:
-        """Submit a prepared skill to the community store service."""
-        return self._request("/api/community-skills", payload)
-
     def my_skills(self) -> Dict[str, object]:
         """List submissions associated with the signed-in account."""
         return self._request("/api/profile/skills")
@@ -194,18 +130,6 @@ class SkillSubmissionClient:
         return self._request(
             self._submission_path(submission_id), {"confirm": skill_id}, method="DELETE"
         )
-
-    def submit_version(
-        self, submission_id: str, payload: Dict[str, object], change_note: str
-    ) -> dict:
-        """Submit a higher version and its change notes for automated checks."""
-        if not isinstance(change_note, str) or not change_note.strip():
-            raise SkillLibraryError("A change note is required")
-        data = dict(payload)
-        data.pop("history", None)
-        data["license"] = None
-        data["change_note"] = change_note
-        return self._request(self._submission_path(submission_id) + "/versions", data)
 
     def refresh_version(self, submission_id: str, version_id: str) -> dict:
         """Refresh the automated-check status of a submitted version."""

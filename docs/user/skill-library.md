@@ -12,6 +12,8 @@ open-data-products skills update education-product-definition --target codex
 
 Use `--target claude-code` for Claude Code. Project scope is the default; use `--scope user` or an explicit `--destination` to select another discovery directory. Install and update write only when explicitly invoked. Search, inspect and update checks do not install anything. Restart the assistant if it does not discover a newly installed skill. The SDK does not configure the assistant or prove that it loaded the skill. If the host protects its discovery directory and denies the write, request approval through the host for the specific installation or update and retry. If approval is unavailable or denied, report the blocker; copying a skill elsewhere does not make it discoverable. Do not bypass the host sandbox.
 
+Successful SDK skill installations send the store an anonymous, best-effort count containing the skill ID and a random event ID; updates and failed installs are not counted. Set `ODPS_DISABLE_INSTALL_METRICS=1` to disable reporting. Network failures never prevent a local installation. Counts omit offline and opted-out installs and are self-reported, not independently verified.
+
 The SDK stores a receipt outside each skill folder. It refuses to replace an existing unmanaged skill, a locally modified skill, a symlinked file or a changed package with the same version. It checks the content and metadata against one pinned catalog snapshot; a repository revision is provenance, not independent proof of safety. Update checks disclose changed plugin or skill requirements. Review them and use `--accept-requirement-changes` only when intended. Prerelease installation and updating require `--allow-prerelease`. A required dependent skill is reported as blocked until compatibility and installation are handled explicitly.
 
 The SDK installs the skill folder, including its release history and declared resources; it does not install SDK plugins or purchase licenses. `skills inspect` and update checks report declared plugin requirements and distinguish unknown from an empty list. A commercial plugin's entitlement remains unknown until verified through that plugin. If the user lacks a license, ask them to purchase or obtain access through the verified product link before plugin setup. Do not perform the purchase or request license secrets. Optional plugins do not block unrelated paths. Missing or unverified product and installation links remain unknown.
@@ -33,22 +35,12 @@ The IDs above illustrate the syntax; check search results for available collecti
 
 Python callers can also use `search_collections()`, `inspect_collection()` and `install_collection()`. `search()` accepts a `plugin` filter. These capabilities are part of the local source changes and require an SDK release before users of an older package can use them.
 
-When the store's community submission service is configured, contributors can submit a complete skill folder and check their submissions:
-
-```bash
-open-data-products skills submit ./my-skill --email contributor@example.org --domain healthcare --confirm-rights
-open-data-products skills my-submissions --email contributor@example.org
-```
-
-The skill folder must contain `SKILL.md` and every declared resource. `RELEASE-HISTORY.md` is optional for community submission; when absent, the store creates an initial entry from the skill version. The domain option is optional and repeatable; when used it replaces the domains in the submitted skill metadata. The rights flag confirms the contributor has permission to publish the files publicly. The CLI requests an email sign-in code and reads it privately from the local terminal; it keeps the authenticated store session in memory and signs out after the operation. A submitted skill is sent to the community GitHub repository for its checks. The CLI waits for automated checks and returns their result; a timeout or failure is not reported as publication. An open pull request is not a published catalog entry. The store emails the submitter after the merged skill or version appears in the imported catalogue, when the worker and SMTP are configured. The user can also track submitted skills in their store profile. These commands are local SDK changes and require a later release to become available in an installed package.
-
-For a plugin listed in the Maysano store, its skill can declare the exact store catalog slug as `store_plugin_id` in its `odps-plugins` entry. When such a skill is inspected, installed, or checked for updates, the SDK looks up that ID in `https://plugins.maysano.com/api/plugin-index` and reports the product-page URL and store lookup status. The store index is independent of the pinned skills snapshot. If the index is unavailable, malformed, the ID is absent, or license information conflicts, the SDK reports that state rather than guessing. A store listing is not evidence of a published build, compatibility, a successful purchase or entitlement. Other plugins may use their own catalog-declared verified product links. Skill instructions still contain the prerequisite checks and installation guidance needed by the assistant.
+Submit new community skills and versions through the [store submission form](https://plugins.maysano.com/skills/submit/). The store associates submissions with the signed-in owner, runs automated checks and emails the owner after publication. `SKILL.md` is required, declared resources must be supplied, and the initial release history is optional.
 
 Owners can manage submitted community skills through the store or CLI:
 
 ```bash
 open-data-products skills my-submissions --email contributor@example.org
-open-data-products skills submit-version SUBMISSION_ID ./my-skill --email contributor@example.org --change-note "Describe the change" --confirm-rights
 open-data-products skills refresh-version SUBMISSION_ID VERSION_ID --email contributor@example.org
 open-data-products skills cancel-version SUBMISSION_ID VERSION_ID --email contributor@example.org
 open-data-products skills unpublish-submission SUBMISSION_ID --email contributor@example.org
