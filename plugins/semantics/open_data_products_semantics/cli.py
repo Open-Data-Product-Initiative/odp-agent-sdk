@@ -335,11 +335,56 @@ def _vocabulary_cache(args, mode="normal"):
 def run(args):
     """Execute one semantics operation and return a process status."""
     try:
+        if args.semantics_action == "context":
+            from open_data_products._guided_handoff import (
+                _default_env_file,
+                _load_env_file,
+            )
+            from open_data_products.generation import (
+                create_generation_client,
+                resolve_generation_settings,
+            )
+            from .context import build_context
+
+            output = Path(args.output).resolve()
+            if output.exists():
+                raise ValueError("Context output must be a new file")
+            _professional_workflow(fresh=True)
+            _load_env_file(_default_env_file(None))
+            settings = resolve_generation_settings(config_path=args.llm_config)
+            artifact = build_context(
+                args.source_dir, create_generation_client(settings), settings.model
+            )
+            _write(output, json.dumps(artifact, indent=2, ensure_ascii=False) + "\n")
+            if artifact["ignored_files"]:
+                print(
+                    "semantics: Skipped {} unsupported or symbolic-link entries; see ignored_files in the context artifact".format(
+                        len(artifact["ignored_files"])
+                    ),
+                    file=sys.stderr,
+                )
+            if artifact["rendering"]["truncated"]:
+                print(
+                    "semantics: Context will be shortened during analysis; the artifact retains all statements",
+                    file=sys.stderr,
+                )
+            validation = artifact["evidence_validation"]
+            if validation["discarded_statements"] or validation["discarded_citations"]:
+                print(
+                    "semantics: Unsupported model claims or citations were omitted; see evidence_validation in the context artifact",
+                    file=sys.stderr,
+                )
+            return 0
         if args.semantics_action == "cache":
             _vocabulary_cache(args).clear()
             print("Vocabulary cache cleared")
             return 0
         if args.semantics_action in ("search", "analyze"):
+            if args.semantics_action == "analyze":
+                if args.derived_context and (args.context or not args.llm):
+                    raise ValueError(
+                        "--derived-context requires --llm and cannot be combined with --context"
+                    )
             professional_method = args.match_method in ("jaro-winkler", "jaccard")
             use_llm = args.semantics_action == "analyze" and args.llm
             if professional_method:
@@ -461,7 +506,13 @@ def run(args):
                 )
                 protected = {
                     Path(p).resolve()
-                    for p in (args.input, args.product, args.odps_output, args.output)
+                    for p in (
+                        args.input,
+                        args.product,
+                        args.odps_output,
+                        args.output,
+                        args.derived_context,
+                    )
                     if p
                 }
                 if profile_file in protected:
@@ -472,11 +523,26 @@ def run(args):
                     raise ValueError("Semantic profile output already exists")
                 if args.product and args.placement == "external" and not args.artifact:
                     args.artifact = str(profile_file)
-                context = args.context or (
-                    _product_context(source_product)
-                    if args.llm and source_product
-                    else None
-                )
+                context_omitted = 0
+                context_unverified = False
+                if args.derived_context:
+                    from .context import _render_context
+
+                    context_artifact = load_json(args.derived_context)
+                    context, context_omitted = _render_context(context_artifact)
+                    validation = context_artifact.get("evidence_validation", {})
+                    if not isinstance(validation, dict):
+                        raise ValueError("Invalid derived context evidence validation")
+                    context_unverified = bool(
+                        validation.get("discarded_statements")
+                        or validation.get("discarded_citations")
+                    )
+                else:
+                    context = args.context or (
+                        _product_context(source_product)
+                        if args.llm and source_product
+                        else None
+                    )
                 if args.llm and not profile.sparql_url:
                     raise ValueError(
                         "--llm requires sparql_url in the semantics connection"
@@ -600,6 +666,16 @@ def run(args):
                         match_method=args.match_method,
                         _parallel_workers=cache.rest_workers,
                     )
+                if context_omitted:
+                    result["partial"] = True
+                    result.setdefault("limitations", []).append(
+                        "Derived context shortened; see the context artifact"
+                    )
+                if context_unverified:
+                    result["partial"] = True
+                    result.setdefault("limitations", []).append(
+                        "Unsupported derived context claims or citations were omitted"
+                    )
                 document = _semantic_document(result)
                 from .assessment import build_assessment
 
@@ -615,11 +691,23 @@ def run(args):
                     result,
                     relative(profile_file, assessment_file.parent),
                     context_source=(
-                        "userProvided" if args.context else "productMetadata"
+                        "other"
+                        if args.derived_context
+                        else ("userProvided" if args.context else "productMetadata")
                     ),
                     model=model_used[0] if model_used else None,
                     artifact=document,
                 )
+                if (
+                    args.derived_context
+                    and "other" in assessment["process"]["context"]["sources"]
+                ):
+                    assessment["process"]["context"]["description"] = (
+                        "Derived context artifact: "
+                        + relative(Path(args.derived_context), assessment_file.parent)
+                    )
+                    if context_omitted:
+                        assessment["process"]["context"]["truncated"] = True
                 report_text = (
                     json.dumps(assessment, indent=2, ensure_ascii=False) + "\n"
                 )

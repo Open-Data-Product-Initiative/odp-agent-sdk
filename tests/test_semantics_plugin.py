@@ -1680,3 +1680,115 @@ def test_semantics_connection_rejects_invalid_retry_delay(tmp_path, delay):
     )
     with pytest.raises(ConfigurationError, match="Retry delay"):
         load_integration_config(path)
+
+
+@pytest.mark.usefixtures("professional_semantics")
+@pytest.mark.parametrize("condition", ["normal", "truncated", "discarded"])
+def test_derived_source_context_is_used_in_analysis(tmp_path, monkeypatch, condition):
+    from types import SimpleNamespace
+    from open_data_products import generation
+    from open_data_products_semantics import sparql
+    from open_data_products_semantics.context import build_context
+
+    monkeypatch.chdir(tmp_path)
+    Path("connections.yaml").write_text(
+        "version: 1\nconnections:\n  semantics:\n    platform: semantics\n"
+        "    base_url: https://example.test\n    sparql_url: https://example.test/sparql\n"
+    )
+    Path("payload.json").write_text('{"bar": 42}')
+    Path("generation.config.yaml").write_text("provider: example\n")
+    Path("context-sources").mkdir()
+    Path("context-sources/source.md").write_text(
+        "Weather station measures atmospheric pressure."
+    )
+    content = {
+        "domain": [
+            {
+                "statement": "Weather observations include atmospheric pressure.",
+                "basis": "stated",
+                "evidence": [{"source": "S1", "quote": "atmospheric pressure"}],
+            }
+        ],
+        "product_purpose": [],
+        "use_cases": [],
+        "terminology": [],
+        "relationships": [],
+        "uncertainties": [],
+    }
+    if condition == "truncated":
+        content["terminology"] = [
+            {
+                "statement": "Measurement meaning " + str(i) + " " + "detail " * 40,
+                "basis": "inferred",
+                "evidence": [{"source": "S1", "quote": "atmospheric pressure"}],
+            }
+            for i in range(12)
+        ]
+    artifact = build_context(
+        Path("context-sources"), lambda *_: json.dumps(content), "test"
+    )
+    if condition == "discarded":
+        artifact["evidence_validation"]["discarded_statements"] = 1
+    Path("context.json").write_text(json.dumps(artifact))
+    candidates = [
+        {"uri": "urn:pressure", "evidence": [{"label": "bar", "match_type": "exact"}]},
+        {"uri": "urn:place", "evidence": [{"label": "bar", "match_type": "exact"}]},
+    ]
+    monkeypatch.setattr(
+        sparql,
+        "search_exact_batch",
+        lambda terms, **kwargs: {
+            term: {"candidates": candidates, "truncated": False} for term in terms
+        },
+    )
+    monkeypatch.setattr(
+        generation,
+        "resolve_generation_settings",
+        lambda **kwargs: SimpleNamespace(model="test"),
+    )
+    prompts = []
+
+    def generate(prompt, model):
+        prompts.append(prompt)
+        return json.dumps(
+            {
+                "assessments": [
+                    {
+                        "field_id": "F1",
+                        "candidate_id": "C1",
+                        "confidence": 80,
+                        "reason": "weather",
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr(
+        generation, "create_generation_client", lambda settings: generate
+    )
+    assert main(
+        [
+            "semantics",
+            "analyze",
+            "--payload",
+            "payload.json",
+            "--output",
+            "report.json",
+            "--llm",
+            "--derived-context",
+            "context.json",
+        ]
+    ) == (0 if condition == "normal" else 1)
+    assert any(
+        "Weather observations include atmospheric pressure" in prompt
+        for prompt in prompts
+    )
+    report = json.loads(Path("report.json").read_text())
+    assert "other" in report["process"]["context"]["sources"]
+    assert (
+        report["process"]["context"]["description"]
+        == "Derived context artifact: context.json"
+    )
+    if condition == "truncated":
+        assert report["process"]["context"]["truncated"] is True
+    assert all("42" not in prompt for prompt in prompts)
