@@ -308,7 +308,7 @@ def test_unsupported_claim_is_omitted_after_correction_attempt(tmp_path):
 
 def test_citation_with_folded_whitespace_resolves_to_exact_source(tmp_path):
     text = "The weather\n  observations come from a station."
-    (tmp_path / "product.yaml").write_text(text)
+    (tmp_path / "product.yaml").write_bytes(text.encode("utf-8"))
     artifact = build_context(tmp_path, lambda *_: json.dumps(_response()), "model")
     quote = artifact["context"]["domain"][0]["evidence"][0]["quote"]
     assert quote == "weather\n  observations"
