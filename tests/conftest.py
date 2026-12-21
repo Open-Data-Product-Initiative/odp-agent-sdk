@@ -13,6 +13,7 @@ from open_data_products.odps.models import ProductDetails
 def disable_activity_logging_by_default(monkeypatch):
     """Keep unrelated CLI tests from writing workspace activity logs."""
     monkeypatch.setenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", "0")
+    monkeypatch.setenv("ODPS_DISABLE_INSTALL_METRICS", "1")
 
 
 @pytest.fixture
@@ -111,3 +112,48 @@ def isolated_cli_generation_configuration(tmp_path, monkeypatch):
         return original(config_path, env_file, **kwargs)
 
     monkeypatch.setattr(_config_setup, "require_llm_configuration", resolve)
+
+
+@pytest.fixture(autouse=True)
+def semantics_storage_for_cli_tests(request, tmp_path, monkeypatch):
+    """Give CLI integration tests explicit, isolated initialized storage."""
+    if request.node.module.__name__.split(".")[-1] not in {
+        "test_semantics_plugin",
+        "test_semantics_batch_workflow",
+        "test_semantics_assessment",
+        "test_semantics_expansion",
+    }:
+        return
+    from open_data_products_semantics import cli
+
+    original = cli._vocabulary_cache
+    initialized = [False]
+    fixture_config = tmp_path / "fixture-storage-connections.yaml"
+
+    def cache_for_test(args, mode="normal"):
+        if not initialized[0]:
+            import os
+
+            if os.name != "posix":
+                pytest.skip("Private SQLite storage is not verified on this platform")
+            from open_data_products.plugins import open_workspace
+
+            db = tmp_path / "private" / "cache.sqlite3"
+            fixture_config.write_text(
+                "version: 1\nstorage:\n  path: "
+                + str(db)
+                + "\n  journal_mode: delete\n"
+            )
+            open_workspace(
+                tmp_path, connections_file=fixture_config
+            ).storage.initialize()
+            initialized[0] = True
+        previous_workspace = getattr(args, "cache_workspace", None)
+        previous_config = getattr(args, "config", None)
+        args.cache_workspace, args.config = str(tmp_path), str(fixture_config)
+        try:
+            return original(args, mode)
+        finally:
+            args.cache_workspace, args.config = previous_workspace, previous_config
+
+    monkeypatch.setattr(cli, "_vocabulary_cache", cache_for_test)

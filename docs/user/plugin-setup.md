@@ -46,3 +46,5 @@ This hook adds **configuration** options only. It does not automatically
 register CLI commands, platform adapters, MCP tools, or plugin functionality;
 those integration contracts must be provided separately. The SDK's built-in
 setup options continue to work without plugins.
+
+Plugin-owned YAML and SDK-wide storage/connection settings are described in [SDK and plugin configuration](plugin-configuration.md).

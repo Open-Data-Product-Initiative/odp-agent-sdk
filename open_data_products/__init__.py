@@ -45,6 +45,8 @@ from .plugins import (
 )
 
 from .plugin_contract import discover_plugins
+from .skill_library import SkillLibrary, SkillLibraryError
+from .skill_submission import SkillSubmissionClient
 
 from .cli_core import print_error_payload
 from .odpc.catalog import iter_catalog_input_files
@@ -297,6 +299,14 @@ from .results import Reference, Resource, ValidationResult
 from .summary import load_summary
 
 __all__ = [
+    "StorageError",
+    "StorageProfile",
+    "StoreManager",
+    "StorageSession",
+    "CacheRepository",
+    "SkillLibrary",
+    "SkillLibraryError",
+    "SkillSubmissionClient",
     "print_error_payload",
     "iter_catalog_input_files",
     "parse_configuration_mapping",
@@ -574,6 +584,16 @@ __all__ = [
 
 def __getattr__(name):
     """Load optional integration exports when requested."""
+    if name in {
+        "StorageError",
+        "StorageProfile",
+        "StoreManager",
+        "StorageSession",
+        "CacheRepository",
+    }:
+        from . import persistence
+
+        return getattr(persistence, name)
     from . import integrations
 
     if any(name in names for names in integrations._OPTIONAL_RESULTS.values()):

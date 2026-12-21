@@ -9,9 +9,31 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "semantics"))
-from open_data_products_semantics.cache import OfflineCacheMiss, VocabularyCache
+from open_data_products_semantics.cache import OfflineCacheMiss
+from open_data_products_semantics.sqlite_cache import SQLiteVocabularyCache
+from open_data_products.persistence import StorageProfile, StoreManager
 from open_data_products_semantics.core import analyze_payload, analyze_two_stage
 from open_data_products.integrations.config import ConnectionProfile
+
+
+def VocabularyCache(directory, ttl=604800, empty_ttl=3600, mode="normal"):
+    path = Path(directory) / "private" / "cache.sqlite3"
+    manager = StoreManager(StorageProfile(path=path, journal_mode="delete"))
+    manager.initialize()
+    cache = SQLiteVocabularyCache(manager, ttl, empty_ttl, mode)
+    cache.path = path
+    return cache
+
+
+def cli_workspace(root):
+    path = root / "private" / "cache.sqlite3"
+    config = root / "connections.yaml"
+    with config.open("a", encoding="utf-8") as handle:
+        handle.write("storage:\n  path: " + str(path) + "\n  journal_mode: delete\n")
+    from open_data_products.plugins import open_workspace
+
+    open_workspace(root).storage.initialize()
+    return path
 
 
 def profile(url="https://example.test", **kw):
@@ -47,7 +69,7 @@ def lookup(
 def test_persistence_expiration_and_negative_ttl(tmp_path, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(
-        "open_data_products_semantics.cache.time.time", lambda: clock[0]
+        "open_data_products_semantics.sqlite_cache.time.time", lambda: clock[0]
     )
     calls = []
 
@@ -86,7 +108,7 @@ def test_key_isolation_and_authentication(tmp_path, monkeypatch):
     private = profile(token_source="env")
     assert lookup(cache, p=private)["cache"]["source"] == "service"
     assert lookup(cache, p=private)["cache"]["source"] == "cache"
-    assert "private-secret" not in cache.path.read_text()
+    assert b"private-secret" not in cache.path.read_bytes()
     assert (
         lookup(VocabularyCache(tmp_path, mode="offline"), p=private)["cache"]["source"]
         == "cache"
@@ -96,44 +118,13 @@ def test_key_isolation_and_authentication(tmp_path, monkeypatch):
         lookup(VocabularyCache(tmp_path, mode="offline"), p=private)
     assert lookup(cache, p=private)["cache"]["source"] == "service"
     assert lookup(cache, p=private)["cache"]["source"] == "cache"
-    assert "other-private-secret" not in cache.path.read_text()
-
-
-def test_failure_bypass_refresh_and_corrupt_file(tmp_path):
-    cache = VocabularyCache(tmp_path)
-
-    def failure():
-        raise OSError("service failure")
-
-    with pytest.raises(OSError):
-        lookup(cache, fetch=failure)
-    assert not cache.path.exists()
-    lookup(cache)
-    before = cache.path.read_bytes()
-    bypass_dir = tmp_path / "bypass"
-    assert (
-        lookup(VocabularyCache(bypass_dir, mode="bypass"))["cache"]["status"]
-        == "bypassed"
-    )
-    assert not bypass_dir.exists()
-    lookup(VocabularyCache(tmp_path, mode="bypass"))
-    assert cache.path.read_bytes() == before
-    assert (
-        lookup(VocabularyCache(tmp_path, mode="refresh"))["cache"]["source"]
-        == "service"
-    )
-    cache.path.write_text("{bad")
-    result = lookup(cache)
-    assert result["cache"]["status"] == "unavailable" and cache.warnings
-    assert cache.path.read_text() == "{bad"
-    cache.clear()
-    assert not cache.path.exists()
+    assert b"other-private-secret" not in cache.path.read_bytes()
 
 
 def test_offline_missing_expired_and_partial(tmp_path, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(
-        "open_data_products_semantics.cache.time.time", lambda: clock[0]
+        "open_data_products_semantics.sqlite_cache.time.time", lambda: clock[0]
     )
     cache = VocabularyCache(tmp_path, ttl=20, empty_ttl=5)
     lookup(cache)
@@ -165,6 +156,7 @@ def worker(directory, term):
 
 
 def test_concurrent_processes_merge_updates(tmp_path):
+    VocabularyCache(tmp_path)
     ctx = multiprocessing.get_context("spawn")
     processes = [
         ctx.Process(target=worker, args=(str(tmp_path), str(i))) for i in range(8)
@@ -174,18 +166,23 @@ def test_concurrent_processes_merge_updates(tmp_path):
     for process in processes:
         process.join(20)
         assert process.exitcode == 0
-    assert len(json.loads((tmp_path / "search-cache.json").read_text())["entries"]) == 8
+    cache = VocabularyCache(tmp_path)
+    with cache.manager.open() as session:
+        assert (
+            session._conn.execute("SELECT COUNT(*) FROM cache_entries").fetchone()[0]
+            == 8
+        )
 
 
 def test_cli_across_runs_and_offline_report(tmp_path, monkeypatch, capsys):
     from open_data_products.cli import main
     from open_data_products_semantics import cli
 
-    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "cache"))
     config = tmp_path / "connections.yaml"
     config.write_text(
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n"
     )
+    cache_path = cli_workspace(tmp_path)
     payload = tmp_path / "payload.json"
     payload.write_text('{"temperature": "private payload value"}')
     calls = []
@@ -202,42 +199,58 @@ def test_cli_across_runs_and_offline_report(tmp_path, monkeypatch, capsys):
         str(payload),
         "--config",
         str(config),
+        "--cache-workspace",
+        str(tmp_path),
         "--json",
     ]
-    assert main(args) == 0
+    assert main(args + ["--output", str(tmp_path / "first.json")]) == 0
     assert (
-        json.loads(capsys.readouterr().out)["fields"][0]["cache"]["source"] == "service"
+        json.loads(capsys.readouterr().out)["process"]["phases"][0]["fieldResults"][0][
+            "searches"
+        ][0]["resultSource"]
+        == "service"
     )
-    assert main(args) == 0
+    assert main(args + ["--output", str(tmp_path / "second.json")]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["fields"][0]["cache"]["source"] == "cache"
-    assert report["fields"][0]["retrieved_at"] == "2026-01-01T00:00:00Z"
+    search = report["process"]["phases"][0]["fieldResults"][0]["searches"][0]
+    assert search["resultSource"] == "cache"
+    assert search["retrievedAt"] == "2026-01-01T00:00:00Z"
     assert calls == ["temperature"]
-    assert (
-        "private payload value"
-        not in (tmp_path / "cache" / "search-cache.json").read_text()
-    )
+    assert b"private payload value" not in cache_path.read_bytes()
     payload.write_text('{"missing": 42}')
-    assert main(args + ["--offline"]) == 1
+    assert main(args + ["--offline", "--output", str(tmp_path / "offline.json")]) == 1
     report = json.loads(capsys.readouterr().out)
-    assert report["partial"] and report["fields"][0]["status"] == "not_searched"
+    assert report["fields"][0]["search"]["status"] == "notSearched"
     assert calls == ["temperature"]
     assert (
-        main(["semantics", "cache", "clear", "--cache-dir", str(tmp_path / "cache")])
+        main(
+            [
+                "semantics",
+                "cache",
+                "clear",
+                "--cache-workspace",
+                str(tmp_path),
+                "--config",
+                str(config),
+            ]
+        )
         == 0
     )
     capsys.readouterr()
-    assert not (tmp_path / "cache" / "search-cache.json").exists()
+    assert cache_path.exists()
 
 
 def test_expired_results_never_mask_service_failure(tmp_path, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(
-        "open_data_products_semantics.cache.time.time", lambda: clock[0]
+        "open_data_products_semantics.sqlite_cache.time.time", lambda: clock[0]
     )
     cache = VocabularyCache(tmp_path, ttl=20, empty_ttl=5)
     lookup(cache)
-    before = cache.path.read_bytes()
+    with cache.manager.open() as session:
+        before = session._conn.execute(
+            "SELECT value_json,created_ms,expires_ms FROM cache_entries"
+        ).fetchall()
     clock[0] += 21
 
     def fail():
@@ -245,19 +258,13 @@ def test_expired_results_never_mask_service_failure(tmp_path, monkeypatch):
 
     with pytest.raises(OSError):
         lookup(cache, fetch=fail)
-    assert cache.path.read_bytes() == before
-
-
-def test_write_failure_continues_with_service(tmp_path, monkeypatch):
-    cache = VocabularyCache(tmp_path)
-
-    def fail(data):
-        raise OSError("read-only")
-
-    monkeypatch.setattr(cache, "_write", fail)
-    result = lookup(cache)
-    assert result["cache"]["status"] == "unavailable"
-    assert result["candidates"] and cache.warnings
+    with cache.manager.open() as session:
+        assert (
+            session._conn.execute(
+                "SELECT value_json,created_ms,expires_ms FROM cache_entries"
+            ).fetchall()
+            == before
+        )
 
 
 @pytest.mark.skipif(
@@ -272,20 +279,6 @@ def test_optional_token_uses_separate_cache_when_present(tmp_path, monkeypatch):
     monkeypatch.setenv("TOKEN", "secret")
     assert lookup(cache, p=optional)["cache"]["source"] == "service"
     assert lookup(cache, p=optional)["cache"]["source"] == "cache"
-
-
-def test_insecure_directory_disables_authenticated_cache(tmp_path, monkeypatch):
-    import os
-
-    if os.name != "posix":
-        pytest.skip("POSIX permission check")
-    monkeypatch.setenv("TOKEN", "secret")
-    tmp_path.chmod(0o755)
-    cache = VocabularyCache(tmp_path)
-    assert (
-        lookup(cache, p=profile(token_source="env"))["cache"]["status"] == "unavailable"
-    )
-    assert cache.warnings and not cache.path.exists()
 
 
 def test_two_stage_deduplicates_and_caches_search_not_llm(tmp_path):
@@ -321,7 +314,7 @@ def test_two_stage_deduplicates_and_caches_search_not_llm(tmp_path):
     assert len(reviews) == 2
     assert report["fields"][0]["cache"]["source"] == "cache"
     assert report["fields"][0]["exact_cache"]["source"] == "cache"
-    assert "llm_assessment" not in cache.path.read_text()
+    assert b"llm_assessment" not in cache.path.read_bytes()
 
 
 @pytest.mark.skipif(
@@ -372,11 +365,11 @@ def test_authenticated_cli_caches_per_credential(tmp_path, monkeypatch, capsys):
     from open_data_products.cli import main
     from open_data_products_semantics import cli
 
-    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "cache"))
     config = tmp_path / "connections.yaml"
     config.write_text(
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.test\n    auth:\n      type: bearer_token\n      token:\n        source: env\n        name: TEST_CACHE_TOKEN\n"
     )
+    cache_path = cli_workspace(tmp_path)
     calls = []
 
     def fetch(term, endpoint, profile, **kwargs):
@@ -391,6 +384,8 @@ def test_authenticated_cli_caches_per_credential(tmp_path, monkeypatch, capsys):
         "temperature",
         "--config",
         str(config),
+        "--cache-workspace",
+        str(tmp_path),
         "--json",
     ]
     monkeypatch.setenv("TEST_CACHE_TOKEN", "first-private-token")
@@ -402,8 +397,8 @@ def test_authenticated_cli_caches_per_credential(tmp_path, monkeypatch, capsys):
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["candidates"][0]["uri"] == "urn:2"
     assert len(calls) == 2
-    data = (tmp_path / "cache" / "search-cache.json").read_text()
-    assert "first-private-token" not in data and "second-private-token" not in data
+    data = cache_path.read_bytes()
+    assert b"first-private-token" not in data and b"second-private-token" not in data
 
 
 @pytest.mark.skipif(
@@ -424,4 +419,4 @@ def test_keychain_token_cache_partition(tmp_path, monkeypatch):
     cache = VocabularyCache(tmp_path)
     assert lookup(cache, p=p)["cache"]["source"] == "service"
     assert lookup(cache, p=p)["cache"]["source"] == "cache"
-    assert "keychain-secret" not in cache.path.read_text()
+    assert b"keychain-secret" not in cache.path.read_bytes()

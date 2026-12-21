@@ -21,6 +21,16 @@
     "service": {
       "type": "string"
     },
+    "llm_context": {
+      "type": "object",
+      "required": ["source", "fields_included", "fields_total", "truncated"],
+      "properties": {
+        "source": {"enum": ["payload_structure", "provided_and_payload_structure"]},
+        "fields_included": {"type": "integer", "minimum": 0},
+        "fields_total": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"}
+      }
+    },
     "fields": {
       "type": "array",
       "maxItems": 500,
@@ -47,6 +57,27 @@
               "search_failed"
             ]
           },
+          "llm_query_suggestions": {
+            "type": "object",
+            "required": ["status"],
+            "properties": {
+              "status": {"enum": ["suggested", "no_suggestions", "failed"]},
+              "terms": {"type": "array", "maxItems": 2, "items": {"type": "string", "minLength": 1, "maxLength": 200}}
+            }
+          },
+          "alternative_searches": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "required": ["query", "status", "candidate_uris"],
+              "properties": {
+                "query": {"type": "string", "minLength": 1},
+                "status": {"enum": ["completed", "failed"]},
+                "candidate_uris": {"type": "array", "items": {"type": "string"}}
+              }
+            }
+          },
           "candidates": {
             "type": "array",
             "maxItems": 50,
@@ -66,6 +97,19 @@
                   "minItems": 1,
                   "items": {
                     "type": "object"
+                  }
+                },
+                "discovery": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["method", "query"],
+                    "properties": {
+                      "method": {"enum": ["direct_exact", "direct_broad", "llm_suggested_exact", "llm_suggested_broad"]},
+                      "query": {"type": "string", "minLength": 1},
+                      "match_assessment": {"type": "object"}
+                    }
                   }
                 },
                 "match_assessment": {

@@ -82,6 +82,18 @@
               "object",
               "null"
             ]
+          },
+          "discovery": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["method", "query"],
+              "properties": {
+                "method": {"enum": ["direct_exact", "direct_broad", "llm_suggested_exact", "llm_suggested_broad"]},
+                "query": {"type": "string", "minLength": 1}
+              }
+            }
           }
         }
       }

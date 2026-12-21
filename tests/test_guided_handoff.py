@@ -474,7 +474,8 @@ def test_folder_prepares_each_document_and_keeps_individual_reviews(
     assert events.count("odps") == 2 and "create" not in events
     output = capsys.readouterr().out
     assert "ignore.png" in output and "2 prepared, 0 stopped" in output
-    assert output.count("jira deliver") == 2
+    for workspace in workspaces:
+        assert "Prepared workspace: " + str(workspace) in output
 
 
 def test_folder_continues_after_failure_or_decline(tmp_path, monkeypatch, capsys):

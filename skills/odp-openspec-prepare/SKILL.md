@@ -5,7 +5,9 @@ description: Prepare a local OpenSpec handover from a business brief with the op
 
 # Openspec Prepare
 
-Inspect `open-data-products handover prepare --help`; use the installed SDK to create a local draft workspace for the selected input. Identify generation provider and what content is sent before an external model call. Present proposal, specification, tasks, assumptions and unresolved decisions. The generated artifacts are drafts; preparing them does not change a repository or prove implementation readiness.
+Inspect `open-data-products handover prepare --help`; use the installed SDK to create a local draft OpenSpec workspace and package for the selected input and coding assistant. This is an OpenSpec workflow, not a prerequisite for a Jira issue. Identify generation provider and what content is sent before an external model call. Present proposal, specification, tasks, assumptions and unresolved decisions. The generated artifacts are drafts; preparing them does not change a repository or prove implementation readiness. Deliver an existing package to Jira only when explicitly requested.
+
+When the user requests delivery to Jira and Professional Jira is available, pass the prepared workspace or results JSON to `professional-jira deliver --input WORKSPACE`. Review the destination, issue and exact attachments before execution. If Jira is unavailable, keep the package and report the missing capability.
 
 ## Setup and diagnostics
 

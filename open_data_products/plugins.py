@@ -308,12 +308,7 @@ class ConnectionService:
         self._root = root
         self._config = config
 
-    def select(
-        self, name: Optional[str] = None, expected_platform: Optional[str] = None
-    ) -> PluginConnection:
-        """Select and validate a profile without network access."""
-        from ._guided_handoff import _resolve_discovery_profile
-
+    def _configuration_selection(self):
         config = self._config
         selection = {}
         selection_path = self._root / ".open-data-products" / "integrations.yaml"
@@ -339,6 +334,30 @@ class ConnectionService:
         path = Path(configured).expanduser()
         if not path.is_absolute():
             path = self._root / path
+        return path, selection
+
+    def settings(self):
+        """Read the selected connections file for workspace-wide settings."""
+        from .configuration import parse_configuration_mapping, read_configuration_file
+
+        path, _ = self._configuration_selection()
+        try:
+            data = parse_configuration_mapping(
+                read_configuration_file(path), "connection configuration"
+            )
+            if data and (type(data.get("version")) is not int or data["version"] != 1):
+                raise ValueError("Unsupported connection configuration version")
+            return data
+        except (ValueError, OSError, IntegrationError):
+            raise ConfigurationError("Invalid connection configuration") from None
+
+    def select(
+        self, name: Optional[str] = None, expected_platform: Optional[str] = None
+    ) -> PluginConnection:
+        """Select and validate a profile without network access."""
+        from ._guided_handoff import _resolve_discovery_profile
+
+        path, selection = self._configuration_selection()
         if not path.is_file():
             raise ConfigurationError(
                 "Connection configuration is required; run open-data-products config setup"
@@ -353,7 +372,7 @@ class ConnectionService:
             raise ConnectionNotSelectedError("Select a platform connection by name")
         if (
             not isinstance(root, dict)
-            or set(root) - {"version", "default_connection", "connections"}
+            or set(root) - {"version", "default_connection", "connections", "storage"}
             or type(root.get("version")) is not int
             or root.get("version") != 1
             or not isinstance(root.get("connections"), dict)
@@ -518,6 +537,50 @@ class Workspace:
     root: Path
     connections: ConnectionService
     llm: LLMService
+
+    @property
+    def storage(self):
+        """Resolve workspace-scoped storage without creating a database."""
+        import hashlib
+        from .persistence import StorageError, StorageProfile, StoreManager
+
+        marker = self.root / ".open-data-products" / "workspace.yaml"
+        if marker.is_file():
+            try:
+                prior = yaml.load(
+                    marker.read_text(encoding="utf-8"), Loader=_UniqueLoader
+                )
+                if isinstance(prior, dict) and ({"storage", "semantics"} & set(prior)):
+                    raise StorageError(
+                        "MIGRATION_REQUIRED",
+                        "Move storage to connections.yaml and Semantics settings to the plugin configuration",
+                    )
+            except StorageError:
+                raise
+            except (OSError, UnicodeError, yaml.YAMLError, IntegrationError):
+                raise StorageError(
+                    "INVALID_RECORD", "Invalid workspace metadata"
+                ) from None
+        try:
+            settings = self.connections.settings().get("storage", {})
+            if not isinstance(settings, dict) or set(settings) - {
+                "path",
+                "journal_mode",
+                "busy_timeout_ms",
+                "max_cache_entries",
+                "max_cache_bytes",
+                "workspace",
+            }:
+                raise ValueError("Invalid storage settings")
+        except (ValueError, IntegrationError):
+            raise StorageError(
+                "INVALID_RECORD", "Invalid connection storage settings"
+            ) from None
+        settings = dict(settings)
+        workspace_key = settings.pop("workspace", None) or (
+            "ws-" + hashlib.sha256(str(self.root).encode("utf-8")).hexdigest()
+        )
+        return StoreManager(StorageProfile(**settings), workspace=workspace_key)
 
     def plugin_data(self, plugin_id: str) -> PluginData:
         """Return a plugin-specific workspace namespace."""

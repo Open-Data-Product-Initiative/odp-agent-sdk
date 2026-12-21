@@ -3,6 +3,17 @@
 import importlib
 import sys
 
+_FORMATS = (
+    "text/turtle",
+    "application/rdf+xml",
+    "application/ld+json",
+    "application/n-triples",
+    "application/trig",
+    "application/n-quads",
+    "application/json",
+    "application/yaml",
+)
+
 
 def add_semantics_parser(subparsers):
     """Register the optional semantics command without importing the plugin."""
@@ -37,20 +48,22 @@ def add_semantics_parser(subparsers):
     )
     analyze.add_argument(
         "--format",
-        choices=(
-            "text/turtle",
-            "application/rdf+xml",
-            "application/ld+json",
-            "application/n-triples",
-            "application/trig",
-            "application/n-quads",
-            "application/json",
-            "application/yaml",
-        ),
+        choices=_FORMATS,
         default="application/json",
         help="ODPS semantic document media type",
     )
     analyze.add_argument("--artifact", help="External semantic document output path")
+    analyze.add_argument(
+        "--output",
+        required=True,
+        help="Assessment report JSON path; the semantic document is written alongside it",
+    )
+    analyze.add_argument(
+        "--search-time-limit",
+        type=int,
+        default=60,
+        help="Time in seconds for starting original field searches (default: 60)",
+    )
     analyze.add_argument(
         "--language",
         default="en",
@@ -59,7 +72,7 @@ def add_semantics_parser(subparsers):
     analyze.add_argument(
         "--llm",
         action="store_true",
-        help="Send ambiguous fields, candidate definitions and context to the configured model",
+        help="Use the configured model to suggest vocabulary searches and assess candidates",
     )
     analyze.add_argument(
         "--context",
@@ -81,17 +94,21 @@ def add_semantics_parser(subparsers):
         modes.add_argument(
             "--offline", action="store_true", help="Use only unexpired cached results"
         )
-        action.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
+        action.add_argument(
+            "--cache-workspace",
+            default=".",
+            help="Workspace containing storage configuration",
+        )
         action.add_argument(
             "--cache-ttl",
             type=int,
-            default=604800,
+            default=None,
             help="Positive result TTL in seconds (default: 604800)",
         )
         action.add_argument(
             "--cache-empty-ttl",
             type=int,
-            default=3600,
+            default=None,
             help="Empty result TTL in seconds (default: 3600)",
         )
         action.add_argument(
@@ -112,11 +129,17 @@ def add_semantics_parser(subparsers):
             help="Named semantics connection (default: semantics)",
         )
         action.add_argument("--json", action="store_true", help="Print JSON to stdout")
-        action.add_argument("--output", help="Write JSON report without overwriting")
+        if action is search:
+            action.add_argument(
+                "--output", help="Write JSON report without overwriting"
+            )
     cache = actions.add_parser("cache", help="Manage the persistent vocabulary cache")
     cache_actions = cache.add_subparsers(dest="cache_action", required=True)
     clear = cache_actions.add_parser("clear", help="Clear vocabulary search results")
-    clear.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
+    clear.add_argument("--cache-workspace", default=".")
+    clear.add_argument(
+        "--config", default="connections.yaml", help="Connection configuration file"
+    )
     export = actions.add_parser(
         "export", help="Export reviewed mappings and ODPS 4.3 development snippet"
     )
@@ -133,16 +156,7 @@ def add_semantics_parser(subparsers):
     )
     export.add_argument(
         "--format",
-        choices=(
-            "text/turtle",
-            "application/rdf+xml",
-            "application/ld+json",
-            "application/n-triples",
-            "application/trig",
-            "application/n-quads",
-            "application/json",
-            "application/yaml",
-        ),
+        choices=_FORMATS,
         default="application/json",
         help="ODPS semantic document media type",
     )

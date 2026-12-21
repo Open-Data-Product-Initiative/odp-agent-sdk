@@ -80,8 +80,9 @@ open-data-products semantics analyze --payload payload.json \
 
 Inline JSON semantics is the default. `--placement inline|external` selects
 where the semantic document goes; `--format` selects its ODPS media type.
-For example, to create an external Turtle document, add
-`--placement external --format text/turtle --artifact payload-semantics.ttl`.
+For example, to reference an external Turtle document, add
+`--placement external --format text/turtle`. The document name is derived from
+`--output`; `--artifact` can select a different path.
 The original ODPS file is preserved. The updated file must be in the original
 file's directory so existing relative references keep their meaning; JSON
 output is selected by a `.json` extension, otherwise YAML is written. Both
@@ -91,8 +92,9 @@ semantics or a referenced `product.semantics` object are not overwritten.
 
 Use `--connection NAME` and `--config PATH` to select a non-default profile or
 file. Both commands contact the configured service. Search sends the term;
-analysis sends normalized attribute names, which can themselves be sensitive.
-Payload values and full field paths are not sent to vocabulary services. Reports
+analysis sends normalized attribute names and, with `--llm`, model-suggested
+alternative terms. These terms can themselves be sensitive. Payload values and
+full field paths are not sent to vocabulary services. Reports
 contain local paths within the JSON structure, so handle them as potentially
 sensitive. No values or input document bodies are written to reports.
 
@@ -107,8 +109,8 @@ open-data-products semantics analyze --payload payload.json \
   --language en --output report.json
 ```
 
-For each unique term, the first phase queries the configured SPARQL endpoint;
-the second phase calls `/search` only when no exact label was returned. If the
+For each unique term, the first phase queries the configured SPARQL endpoint; uncached terms are grouped into batches of up to 20, while a single remaining term uses an individual query. The same batching applies to LLM-suggested alternatives. Cached entries and offline mode retain their existing per-term behavior.
+The second phase calls `/search` only when no exact label was returned. If the
 SPARQL query fails, the broader search is attempted but the report is marked
 partial. Exact results can include multiple distinct concepts; a single exact
 label is still an automatically generated candidate, not an approved mapping. The
@@ -116,18 +118,30 @@ exact phase searches preferred labels in the selected language only; a missing
 match in that language does not prove there is no matching concept.
 
 Add `--llm` to assess ambiguous exact results and broad-search results with the
-SDK's configured model. Supply `--context` or a `--product` containing product
-name, description or value proposition for domain/purpose context:
+SDK's configured model. `--llm` also enables an extra search round. For fields
+without candidates, or whose candidates the model
+rejects, it suggests at most two alternative search terms per field.
+The extension searches each alternative against the same configured vocabulary
+service: exact SPARQL first, then broad search if needed. Searches are bounded to
+three concurrent requests and reuse the same vocabulary cache. The model then
+assesses any newly found candidates. Model-generated terms are search queries,
+not concept identifiers or definitions. The payload snapshot alone is sufficient
+as analysis input: the extension builds bounded model context from observed
+field paths and types, without sending sample values. Optionally supply
+`--context` or a `--product` containing product name, description or value
+proposition to add domain and purpose:
 
 ```sh
+open-data-products semantics analyze --payload payload.json --llm --output report.json
+
+# Or add a known domain context:
 open-data-products semantics analyze --payload payload.json \
   --llm \
-  --context "Weather station observations, including wind speed" \
-  --llm-config generation.config.yaml --output report.json
+  --context "Weather station observations, including wind speed" --output report.json
 ```
 
 Without `--llm` the model is never called. With it, the explicit context,
-ambiguous field paths, names, types and bounded candidate labels, definitions
+ambiguous or unmatched field paths, names, types and bounded candidate labels, definitions
 and graph identifiers are sent to the configured provider. Input values and the
 full payload are not sent. Treat context and field paths as potentially
 sensitive; choose an appropriate provider. Requests contain at most ten fields
@@ -135,20 +149,45 @@ and 50 candidates; definitions are bounded. Candidate and context content are
 untrusted. The model proposes a listed candidate or none and returns a reason
 and an uncalibrated 0–100 estimate for a selected candidate. This is not a
 measured probability or an approved mapping. A failed or invalid assessment is
-marked failed and makes the report partial. The resulting mappings can be exported automatically; model estimates and their
+marked failed and makes the report partial; other valid assessments in the same
+response are retained. If the whole response cannot be parsed or the model
+request fails, all fields in that request are marked failed. The resulting mappings can be exported automatically; model estimates and their
 uncalibrated status remain visible. An explicit decisions file is optional. No aggregate ODPS `mappingConfidence`
 is generated from model estimates.
 
+The `llm_context` report field states whether only the payload structure or
+also an explicit/product context was used, how many fields fit in the bounded
+context, and whether it was truncated. Truncation makes the report partial.
+Field names and types alone may not reveal the domain, units or meaning of an
+abbreviation; model suggestions remain proposals and must be verified against
+the vocabulary and actual data product context.
+
 Each field has `needs_review`, `no_candidates`, `search_failed`, or
-`not_searched` status. Results carry the source graph, label, optional definition,
+`not_searched` status. Each alternative search records its query, status,
+candidate URIs, search stage, retrieval time and available cache metadata.
+If an initially rejected field is reviewed again after expansion, the initial
+assessment is preserved as `initial_llm_assessment` alongside the final one.
+Candidates carry `discovery` entries recording the actual query and whether they
+came from `direct_exact`, `direct_broad`, `llm_suggested_exact` or
+`llm_suggested_broad`. These record the search path, not proof of semantic
+correctness. Each discovery entry preserves its own available match assessment;
+its `label_similarity` compares the candidate label with that entry's query,
+which for an alternative search is not the original field name. A candidate
+can have multiple discovery entries. Failed alternative
+searches and invalid model suggestions make the report partial. Results carry the source graph, label, optional definition,
 match type and score when provided by the service. Scores are service ranking,
 not probabilities or evidence of semantic equivalence. Duplicate concept URIs
 are grouped while retaining graph evidence. Empty containers and truncated
 analysis are reported; only fields observed in the sample are covered. Limits:
 2 MiB input and service response, 30 nesting levels, 100 elements per array,
-200 distinct fields, 50 candidate URIs per search, 10 seconds per request and
-30 seconds before starting further searches. Search is sequential. A running
-request can extend the overall duration beyond 30 seconds. Failures or skipped
+200 distinct fields, 50 candidate URIs per search, a 60-second socket timeout
+and 60 seconds before starting further searches. The semantics connection
+defaults to a 60-second HTTP timeout; `http.timeout_seconds` can set a shorter
+timeout. Initial searches are sequential and stop starting new terms after 60
+seconds. LLM-suggested searches run at most three at a time and are bounded by
+two alternatives per field; they do not share the initial phase's deadline.
+The full LLM workflow can therefore take considerably longer than 60 seconds.
+Failures or skipped
 searches produce a partial report and nonzero exit code; do not read a failed
 search as evidence that a concept does not exist.
 
@@ -178,8 +217,8 @@ and one sample do not establish the complete production schema.
 
 ## Automatic ODPS output and optional decisions
 
-Analysis includes `odps_semantics`, an ODPS 4.3 development semantics object
-in the selected format. The extension selects a single unambiguous exact match or a
+Analysis writes a semantic document and a separate ODPS 4.3 development
+assessment report. The semantic document uses the selected format. The extension selects a single unambiguous exact match or a
 valid model-suggested candidate. It records these as `proposed`, not human
 approved. Multiple exact matches without a model selection, unsupported broad
 matches, failed assessments and missing matches remain in `unresolved_paths`.
@@ -215,7 +254,7 @@ The supported `--format` values match the ODPS 4.3 development draft:
 mapping model; the six RDF serializations use the same field-to-concept mapping
 as an RDF graph. The RDF vocabulary is defined by the extension under
 `urn:odp-sdk:semantics:v1:`; it is not an ODPS-standardized mapping vocabulary.
-Field paths, concept URIs, provenance and unresolved paths are retained. Match
+Field paths, concept URIs, discovery methods and queries, provenance and unresolved paths are retained. Match
 and LLM assessment details are JSON literals in the RDF graph. Choose an
 artifact extension appropriate to the media type, because a standalone external
 `$ref` does not carry its media type.
@@ -243,7 +282,7 @@ snippet's location. The extension does not publish a product or infer Data Acces
 bindings.
 
 The snippet's semantics object is structurally checked against the bundled ODPS
-4.3 development schema from revision `8a5cd0d0c373ff023566b7b4b87f7878858ae03c`
+4.3 development schema from revision `c190c4cd7a6c8d93638d60601a897e89d4dc9714`
 of the semantics source; the internal mapping object is checked against the
 extension's own schema before serialization. When `--product` is supplied, its
 input and output are also checked against the pinned schema. These checks do not
@@ -254,65 +293,92 @@ explicit decisions supplied by the user.
 
 ## Persistent vocabulary cache
 
-Successful vocabulary searches are cached across SDK runs in a local JSON file.
-Results with candidates expire after seven days; successful empty results expire
-in one hour. Search failures and LLM assessments are never cached. The existing
-per-run deduplication remains in effect. Expired results are not used when the
-service fails. Expired entries remain on disk until replaced or cleared.
+Semantics CLI searches, analysis and the independent Semantics MCP server use the SDK's workspace-scoped SQLite cache. Initialize the storage profile before first use:
 
-The default location is `$XDG_CACHE_HOME/open-data-products/semantics/` or,
-if `XDG_CACHE_HOME` is unset, `~/.cache/open-data-products/semantics/`.
-Set `ODP_SEMANTICS_CACHE_DIR` or pass `--cache-dir PATH` to choose a directory.
-The file is `search-cache.json`; the directory and new files are private to the
-user where operating-system permissions support this.
+```sh
+open-data-products storage init --workspace . --journal-mode delete
+open-data-products semantics analyze --payload sample.json --output report.json
+```
 
-Both `search` and `analyze` accept `--cache-ttl SECONDS` (default 604800) and
-`--cache-empty-ttl SECONDS` (default 3600). Both must be positive and the empty
-result TTL must be shorter. These settings apply when reading entries, so a
-changed TTL also affects entries already saved.
+For a persistent journal-mode choice and quota, set `storage` in the selected `connections.yaml` as described in [SDK and plugin configuration](plugin-configuration.md). Use `--cache-workspace PATH` to select a different workspace. SQLite starts with a fresh cache; old cache files are not imported, read, changed or deleted. Windows storage is unavailable until ACL checks are verified. The default WAL mode requires an approved SQLite runtime; `delete` selects the rollback journal mode, not WAL.
 
-- `--no-cache` bypasses the persistent cache completely, without reading or
-  changing its files. `--refresh` fetches fresh results and updates the cache.
-- `--offline` uses only unexpired cached results, makes no vocabulary network
-  requests, and cannot be combined with `--llm`. Missing, expired, unavailable
-  and inaccessible entries are reported as unavailable, rather than as
-  successful empty searches. An incomplete analysis remains partial and exits
-  with a nonzero status.
-- `open-data-products semantics cache clear [--cache-dir PATH]` clears the
-  stored results. A search already in flight can subsequently repopulate them.
+Successful nonempty results expire after seven days and successful empty results after one hour. Search failures and LLM assessments are not cached. `--cache-ttl` and `--cache-empty-ttl` can lower the applicable TTL when reading; extending a TTL does not revive an entry already expired under the TTL used when it was written. `--refresh` fetches new results, `--offline` uses only fresh cached results and `--no-cache` bypasses persistent storage. `open-data-products semantics cache clear --cache-workspace PATH` clears this workspace's Semantics namespace. An in-flight request may repopulate it after clearing.
 
-The search report and analyzed fields include additive `cache` metadata:
-`source` identifies `service`, `cache`, or `offline`; `status` explains a hit,
-miss, bypass or disabled cache; and cache hits include the original `retrieved_at`
-and `age_seconds`. In the two-stage workflow, `exact_cache` reports the SPARQL
-stage separately from the final `cache` result. Cache failures are listed in
-`cache_warnings`; online searches continue even if the file is unreadable,
-invalid or unwritable. A damaged file is left intact until explicitly cleared.
+Cache keys distinguish the service, term, language, search method, operation, limit, transport and credential context. Credentials and input values are not stored as cache values. Token changes use a separate partition; token revocation is not rechecked on an offline hit. The database is not encrypted, so its private filesystem permissions matter. A missing or incompatible store must first be initialized or migrated. If coordination is unavailable before a search starts, the search fails instead of issuing an uncoordinated request; if storage fails after a successful response, the response is returned with a warning. The cache coordinates concurrent misses across local SDK processes with expiring leases. Exact searches and batches are serialized per endpoint and credential scope so overlapping batches can share results; REST lookups coordinate per request. Explicit `--no-cache` and `--refresh` can cause new requests, and a lease expiry or provider failure can permit a retry, so this is not an exactly-once guarantee.
 
-Keys distinguish the service URL, term, language, matching method, search stage,
-limit and transport settings. Cached vocabulary results can contain terms,
-labels and definitions, but never payload values or LLM selections. Credentials
-are not stored. Authenticated searches use a keyed HMAC-SHA-256
-cache key derived from the credential and search parameters; different tokens
-have separate entries, including for separately authenticated SPARQL searches.
-Use high-entropy credentials: someone able to read the cache could test guesses
-against the keyed hashes. The cache cannot detect a permission change or
-revocation affecting the same token; use `--refresh` or clear it after such a
-change. Offline cache hits do not revalidate credentials against the service.
-The same credential must still be available locally to identify its partition.
+Analysis runs one REST fallback at a time by default. Set `settings.search.rest_workers` to an integer from 1 to 8 in the Semantics plugin configuration to enable bounded concurrency when the service can handle it. The search deadline controls starting new requests, and in-flight requests may finish afterward.
 
-Authenticated caching requires a cache directory and file owned by the current
-user with no group or other access, as checked on POSIX systems. If permissions
-cannot be verified, including on Windows, persistent caching of authenticated
-results is unavailable: online searches continue and report a cache warning;
-offline searches report a miss. Optional environment-token authentication is
-treated as anonymous only while its token is absent. Token rotation creates a
-new cache partition; old entries remain until cleared.
-The cache is not encrypted: access controls and filesystem ACLs must prevent
-other users from reading it. Separate people sharing one OS account can read
-each other's local cache file even though lookups use distinct token keys.
+### ODPS draft assessment report
 
-Processes coordinate using an advisory lock and merge updates under that lock;
-writes use a temporary file and atomic replacement. Concurrent misses can still
-issue duplicate service requests, and all participating processes must honor
-the lock. The lock file remains after clearing to preserve coordination.
+Analysis produces two separate files. `--output` names the process report;
+the semantic document is written alongside it using a derived name:
+
+```sh
+open-data-products semantics analyze --payload payload.json --llm --output report.json
+```
+
+This writes `report.json` (the assessment report) and `report.semantics.json`
+(the semantic document). The report refers to the semantic document by a
+relative path. No separate SDK analysis file is required. The `--output` path
+is required; add `--json` to print the report as well. Neither file is
+overwritten. With another `--format`, the semantic document receives the
+corresponding file extension.
+
+To attach both to an ODPS 4.3 development product:
+
+```sh
+open-data-products semantics analyze --payload payload.json --llm \
+  --product product.yaml --odps-output product-with-semantics.yaml \
+  --placement external --output report.json
+```
+
+The resulting payload profile has an `artifact` reference to the semantic
+document and a `report` reference to the process report. The default inline
+placement embeds the same semantic document in the product while the report
+continues to refer to the separate file. An explicit `--artifact PATH` can
+choose the external document path. References are relative to their containing
+files. `semantics export --report report.json` can use the report and its JSON
+semantic document; accepting a new mapping for an unresolved array path requires
+a new analysis because the report does not retain a representative array index.
+
+The report follows the local, unreleased ODPS 4.3 draft and may change before
+approval. The extension bundles the draft schema as
+`data/assessment-report.schema.json`.
+
+The report describes observed field types, direct exact and broader searches,
+cache or service provenance where known, model query suggestions, searches for
+those suggestions, candidate assessments and any automatic exact-label
+selection. It records failed, partial and skipped operations separately from
+successful searches with no candidates. A model recommendation and an automatic
+selection remain **proposals**, not human-approved mappings. Coverage metrics use
+the draft field-coverage method, expose counts and omit ratios with a zero
+denominator. Incomplete searches are excluded. Model estimates are uncalibrated;
+lexical similarity is not semantic confidence.
+
+Original field searches have a 60-second time budget by default. Use
+`--search-time-limit 1200` to allow starting searches for up to 1,200 seconds.
+The budget is checked before starting an original term not yet searched in the
+current run, even if it may exist in the persistent cache; it
+does not interrupt an in-progress request and does not limit later LLM calls or
+LLM-suggested searches. Individual service request timeouts still apply. Fields
+skipped when the budget expires appear as `notRun` with the local error code
+`search_time_limit_reached` in the affected assessment-report search phases.
+Such fields remain `notSearched` and are excluded from coverage denominators.
+
+The extension does not copy payload values or credentials into the report.
+User-provided context, vocabulary content, or model explanations can themselves
+contain sensitive information; when free-form context is sent to a model the
+report marks whether payload values were sent as unknown. Field paths, search terms,
+vocabulary labels and definitions, and model explanations can nevertheless be
+sensitive: handle the report accordingly. The generated report records which
+context sources and field paths were sent to the model, not private prompts or
+model chain-of-thought. Its schema reference identifies a development profile;
+the corresponding online schema is not necessarily published yet. The report
+can be checked with the draft ODPS reference validator; validation does not
+verify semantic correctness, vocabulary evidence or model claims.
+
+### Independent Semantics MCP server
+
+Run `python -m open_data_products_semantics.mcp --config connections.yaml --connection NAME --cache-workspace .` from the environment with the SDK and Semantics extension installed. The server uses local stdio and the configured read-only Semantics profile; it is separate from the SDK MCP server. Configure your MCP client to launch that command. This does not provide a hosted HTTP endpoint.
+
+The server exposes `ping`, `searchExact`, `searchExactBatch`, and `searchConcepts`. Exact searches require the profile's `sparql_url` and match SKOS preferred labels in the requested language (`en` by default). The batch tool sends up to 20 terms in one SPARQL query and reports truncation for each result. Broad search uses the profile's existing `/search` service and expected response format; it is not a generic adapter for every Skosmos REST API. Search results are candidates and an exact label is not proof of semantic equivalence. Search terms are sent to the configured service.

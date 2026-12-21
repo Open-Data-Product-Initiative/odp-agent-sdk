@@ -156,7 +156,9 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
     except (OSError, UnicodeError, yaml.YAMLError):
         raise ConfigurationError("Cannot read integration configuration") from None
     root = _object(
-        root, {"version", "default_connection", "connections"}, "configuration"
+        root,
+        {"version", "default_connection", "connections", "storage"},
+        "configuration",
     )
     if type(root.get("version")) is not int or root["version"] != 1:
         raise ConfigurationError("Unsupported integration configuration version")
@@ -383,7 +385,9 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
             {"timeout_seconds", "verify_tls", "allow_insecure_http", "ca_bundle"},
             "HTTP settings",
         )
-        timeout = http.get("timeout_seconds", 30)
+        timeout = http.get(
+            "timeout_seconds", 60 if raw["platform"] == "semantics" else 30
+        )
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))

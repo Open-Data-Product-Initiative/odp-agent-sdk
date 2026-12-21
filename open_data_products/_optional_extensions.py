@@ -158,10 +158,17 @@ def print_extensions(*, as_json=False):
     from . import plugin_contract
 
     declarations = plugin_contract.discover_plugins()
+    from ._plugin_metrics import report_detected_plugins
+
+    report_detected_plugins(declarations)
     if as_json:
         print(
             json.dumps(
-                {"extensions": items, "setup_plugins": plugins, "plugins": declarations},
+                {
+                    "extensions": items,
+                    "setup_plugins": plugins,
+                    "plugins": declarations,
+                },
                 indent=2,
             )
         )

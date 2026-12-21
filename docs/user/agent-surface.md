@@ -189,3 +189,7 @@ reads and comparison live here with the SDK. Professional plugin repositories
 own skills for their licensed capabilities and their separate product setup.
 Initial host plugin manifests accompany the SDK bundle, but the skills have not
 been published or verified in Claude Code or Codex marketplaces.
+
+### Skills library
+
+Use `open-data-products skills search` to find a skill or workflow, and `skills inspect` to see its prerequisites. The CLI can install a selected skill and check or apply updates; see [skill library](skill-library.md). Plugin installation, licensing and purchase are separate decisions.

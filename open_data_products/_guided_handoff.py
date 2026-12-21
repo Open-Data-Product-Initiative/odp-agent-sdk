@@ -898,10 +898,6 @@ def _prepare_one(args, brief):
     }
     (workspace / "prepare.json").write_text(json.dumps(state, indent=2))
     print("Prepared workspace:", workspace)
-    print(
-        "To review Jira delivery: open-data-products jira deliver --input "
-        + shlex.quote(str(workspace))
-    )
     return workspace
 
 

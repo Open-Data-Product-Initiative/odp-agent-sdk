@@ -61,6 +61,7 @@ Examples:
   open-data-products openmetadata products create products/ --domain "Banking"
   open-data-products databricks ontos products list
   open-data-products recipe list
+  open-data-products skills search education
 
 Next steps:
   Use open-data-products COMMAND --help for options and examples.
@@ -684,9 +685,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         required=True,
     )
 
+    from ._storage_cli import add_storage_parser
+
+    add_storage_parser(subparsers)
+
     from ._semantics_cli import add_semantics_parser
 
     add_semantics_parser(subparsers)
+
+    from .cli_skills import add_skills_parser
+
+    add_skills_parser(subparsers)
 
     diagnostics_parser = subparsers.add_parser(
         "diagnostics", help="Inspect the local SDK installation offline"
@@ -2034,6 +2043,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not diagnostics_invocation:
             _log_parse_failure(cli_argv, exit_code, parse_start_time)
         raise
+
+    if args.command == "storage":
+        from ._storage_cli import handle_storage_command
+
+        return handle_storage_command(args)
+
+    if args.command == "skills":
+        try:
+            from .cli_skills import handle_skills_command
+
+            return handle_skills_command(args)
+        except Exception as exc:
+            _print_error_payload(exc, as_json=bool(getattr(args, "json", False)))
+            return 1
 
     if args.command == "semantics":
         from ._semantics_cli import handle_semantics_command
