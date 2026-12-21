@@ -214,9 +214,13 @@ Choose `--method` for search or analysis: `exact`, `normalized-levenshtein`
 (the default), `jaro-winkler`, or `jaccard`. The latter two require the
 separately installed, activated [professional Semantics extension](https://github.com/Maysano/professional-semantics). The first compares normalized
 labels for equality, the next two measure character similarity, and Jaccard
-measures overlap between distinct whitespace-separated tokens. All produce
-integer scores from 0 to 100 using the definitions in the
-[ODPS semantics draft](https://opendataproducts.org/semantics/#data-semantics).
+measures overlap between distinct whitespace-separated tokens. These plugin
+methods score returned candidate labels on a 0–100 scale; they do not select the
+vocabulary endpoint or alter the exact-then-broad search order. The
+[ODPS semantics draft](https://opendataproducts.org/semantics/#data-semantics)
+describes informative matching examples, not a mandatory list of algorithms.
+Its examples also include embedding cosine similarity and vocabulary mapping
+relations; this plugin does not currently implement those as matching methods.
 Field names are split at ASCII camel-case boundaries, and underscores and
 hyphens become spaces; queries and labels are then normalized with Unicode
 NFKC, case folding and whitespace collapsing. The highest score across
