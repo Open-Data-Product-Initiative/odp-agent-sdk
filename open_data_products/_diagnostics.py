@@ -89,7 +89,12 @@ def _connections(path):
     if len(jira) != len(entries):
         load_integration_config(path)
     else:
-        if set(root) - {"version", "default_connection", "connections"}:
+        if set(root) - {
+            "version",
+            "default_connection",
+            "connections",
+            "storage",
+        }:
             raise ValueError("Invalid configuration")
         if (
             root.get("default_connection") is not None

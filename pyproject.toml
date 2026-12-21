@@ -134,6 +134,7 @@ packages = [
     "open_data_products.generation.fragments",
     "open_data_products.generation.source_docs",
     "open_data_products.mcp",
+    "open_data_products.persistence",
     "open_data_products.source_documents",
     "open_data_products.odpr",
     "open_data_products.odpr.data",

@@ -96,17 +96,21 @@ def add_semantics_parser(subparsers):
         modes.add_argument(
             "--offline", action="store_true", help="Use only unexpired cached results"
         )
-        action.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
+        action.add_argument(
+            "--cache-workspace",
+            default=".",
+            help="Workspace containing storage configuration",
+        )
         action.add_argument(
             "--cache-ttl",
             type=int,
-            default=604800,
+            default=None,
             help="Positive result TTL in seconds (default: 604800)",
         )
         action.add_argument(
             "--cache-empty-ttl",
             type=int,
-            default=3600,
+            default=None,
             help="Empty result TTL in seconds (default: 3600)",
         )
         action.add_argument(
@@ -134,7 +138,10 @@ def add_semantics_parser(subparsers):
     cache = actions.add_parser("cache", help="Manage the persistent vocabulary cache")
     cache_actions = cache.add_subparsers(dest="cache_action", required=True)
     clear = cache_actions.add_parser("clear", help="Clear vocabulary search results")
-    clear.add_argument("--cache-dir", help="Persistent vocabulary cache directory")
+    clear.add_argument("--cache-workspace", default=".")
+    clear.add_argument(
+        "--config", default="connections.yaml", help="Connection configuration file"
+    )
     export = actions.add_parser(
         "export", help="Export reviewed mappings and ODPS 4.3 development snippet"
     )

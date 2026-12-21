@@ -113,8 +113,8 @@ open-data-products semantics analyze --payload payload.json \
   --language en --output report.json
 ```
 
-For each unique term, the first phase queries the configured SPARQL endpoint;
-the second phase calls `/search` only when no exact label was returned. If the
+For each unique term, the first phase queries the configured SPARQL endpoint; uncached terms are grouped into batches of up to 10, while a single remaining term uses an individual query. The same batching applies to LLM-suggested alternatives. Cached entries and offline mode retain their existing per-term behavior.
+The second phase calls `/search` only when no exact label was returned. If the
 SPARQL query fails, the broader search is attempted but the report is marked
 partial. Exact results can include multiple distinct concepts; a single exact
 label is still an automatically generated candidate, not an approved mapping. The
@@ -130,7 +130,7 @@ service: exact SPARQL first, then broad search if needed. Expansion batches up t
 ten uncached exact terms in each SPARQL request. Each term keeps its own candidate
 limit and cache entry; a failed batch falls back to individual exact searches.
 Identical simultaneous searches within an analysis share an in-flight request.
-Broad searches are bounded to three concurrent requests and reuse the same
+Broad searches use the configured REST worker limit (one by default) and reuse the same
 vocabulary cache. The model then
 assesses any newly found candidates. Model-generated terms are search queries,
 not concept identifiers or definitions. The payload snapshot alone is sufficient
@@ -308,72 +308,20 @@ explicit decisions supplied by the user.
 
 ## Persistent vocabulary cache
 
-Successful vocabulary searches are cached across SDK runs in a local JSON file.
-Results with candidates expire after seven days; successful empty results expire
-in one hour. Search failures and LLM assessments are never cached. The existing
-per-run deduplication remains in effect. Expired results are not used when the
-service fails. Expired entries remain on disk until replaced or cleared.
+Semantics CLI searches, analysis and the independent Semantics MCP server use the SDK's workspace-scoped SQLite cache. Initialize the storage profile before first use:
 
-The default location is `$XDG_CACHE_HOME/open-data-products/semantics/` or,
-if `XDG_CACHE_HOME` is unset, `~/.cache/open-data-products/semantics/`.
-Set `ODP_SEMANTICS_CACHE_DIR` or pass `--cache-dir PATH` to choose a directory.
-The file is `search-cache.json`. On POSIX, authenticated entries are persisted only
-when the cache directory and file are private to the user. On Windows,
-authenticated entries are encrypted using the current user’s Windows Data
-Protection API (DPAPI); they normally cannot be decrypted by another user or
-on another machine. Public search entries remain unencrypted. If protection
-fails, online searches still work without caching the private result.
+```sh
+open-data-products storage init --workspace . --journal-mode delete
+open-data-products semantics analyze --payload sample.json --output report.json
+```
 
-Both `search` and `analyze` accept `--cache-ttl SECONDS` (default 604800) and
-`--cache-empty-ttl SECONDS` (default 3600). Both must be positive and the empty
-result TTL must be shorter. These settings apply when reading entries, so a
-changed TTL also affects entries already saved.
+For a persistent journal-mode choice and quota, set `storage` in the selected `connections.yaml` as described in [SDK and plugin configuration](plugin-configuration.md). Use `--cache-workspace PATH` to select a different workspace. SQLite starts with a fresh cache; old cache files are not imported, read, changed or deleted. Windows storage is unavailable until ACL checks are verified. The default WAL mode requires an approved SQLite runtime; `delete` selects the rollback journal mode, not WAL.
 
-- `--no-cache` bypasses the persistent cache completely, without reading or
-  changing its files. `--refresh` fetches fresh results and updates the cache.
-- `--offline` uses only unexpired cached results, makes no vocabulary network
-  requests, and cannot be combined with `--llm`. Missing, expired, unavailable
-  and inaccessible entries are reported as unavailable, rather than as
-  successful empty searches. An incomplete analysis remains partial and exits
-  with a nonzero status.
-- `open-data-products semantics cache clear [--cache-dir PATH]` clears the
-  stored results. A search already in flight can subsequently repopulate them.
+Successful nonempty results expire after seven days and successful empty results after one hour. Search failures and LLM assessments are not cached. `--cache-ttl` and `--cache-empty-ttl` can lower the applicable TTL when reading; extending a TTL does not revive an entry already expired under the TTL used when it was written. `--refresh` fetches new results, `--offline` uses only fresh cached results and `--no-cache` bypasses persistent storage. `open-data-products semantics cache clear --cache-workspace PATH` clears this workspace's Semantics namespace. An in-flight request may repopulate it after clearing.
 
-The search report and analyzed fields include additive `cache` metadata:
-`source` identifies `service`, `cache`, or `offline`; `status` explains a hit,
-miss, bypass or disabled cache; and cache hits include the original `retrieved_at`
-and `age_seconds`. In the two-stage workflow, `exact_cache` reports the SPARQL
-stage separately from the final `cache` result. Cache failures are listed in
-`cache_warnings`; online searches continue even if the file is unreadable,
-invalid or unwritable. A damaged file is left intact until explicitly cleared.
+Cache keys distinguish the service, term, language, search method, operation, limit, transport and credential context. Credentials and input values are not stored as cache values. Token changes use a separate partition; token revocation is not rechecked on an offline hit. The database is not encrypted, so its private filesystem permissions matter. A missing or incompatible store must first be initialized or migrated. If coordination is unavailable before a search starts, the search fails instead of issuing an uncoordinated request; if storage fails after a successful response, the response is returned with a warning. The cache coordinates concurrent misses across local SDK processes with expiring leases. Exact searches and batches are serialized per endpoint and credential scope so overlapping batches can share results; REST lookups coordinate per request. Explicit `--no-cache` and `--refresh` can cause new requests, and a lease expiry or provider failure can permit a retry, so this is not an exactly-once guarantee.
 
-Keys distinguish the service URL, term, language, matching method, search stage,
-limit and transport settings. Cached vocabulary results can contain terms,
-labels and definitions, but never payload values or LLM selections. Credentials
-are not stored. Authenticated searches use a keyed HMAC-SHA-256
-cache key derived from the credential and search parameters; different tokens
-have separate entries, including for separately authenticated SPARQL searches.
-Use high-entropy credentials: someone able to read the cache could test guesses
-against the keyed hashes. The cache cannot detect a permission change or
-revocation affecting the same token; use `--refresh` or clear it after such a
-change. Offline cache hits do not revalidate credentials against the service.
-The same credential must still be available locally to identify its partition.
-
-Authenticated caching requires a cache directory and file owned by the current
-user with no group or other access, as checked on POSIX systems. If permissions
-cannot be verified, including on Windows, persistent caching of authenticated
-results is unavailable: online searches continue and report a cache warning;
-offline searches report a miss. Optional environment-token authentication is
-treated as anonymous only while its token is absent. Token rotation creates a
-new cache partition; old entries remain until cleared.
-The cache is not encrypted: access controls and filesystem ACLs must prevent
-other users from reading it. Separate people sharing one OS account can read
-each other's local cache file even though lookups use distinct token keys.
-
-Processes coordinate using an advisory lock and merge updates under that lock;
-writes use a temporary file and atomic replacement. Concurrent misses can still
-issue duplicate service requests, and all participating processes must honor
-the lock. The lock file remains after clearing to preserve coordination.
+Analysis runs one REST fallback at a time by default. Set `settings.search.rest_workers` to an integer from 1 to 8 in the Semantics plugin configuration to enable bounded concurrency when the service can handle it. The search deadline controls starting new requests, and in-flight requests may finish afterward.
 
 ### ODPS draft assessment report
 
@@ -459,3 +407,9 @@ model chain-of-thought. Its schema reference identifies a development profile;
 the corresponding online schema is not necessarily published yet. The report
 can be checked with the draft ODPS reference validator; validation does not
 verify semantic correctness, vocabulary evidence or model claims.
+
+### Independent Semantics MCP server
+
+Run `python -m open_data_products_semantics.mcp --config connections.yaml --connection NAME --cache-workspace .` from the environment with the SDK and Semantics extension installed. The server uses local stdio and the configured read-only Semantics profile; it is separate from the SDK MCP server. Configure your MCP client to launch that command. This does not provide a hosted HTTP endpoint.
+
+The server exposes `ping`, `searchExact`, `searchExactBatch`, and `searchConcepts`. Exact searches require the profile's `sparql_url` and match SKOS preferred labels in the requested language (`en` by default). The batch tool sends up to 20 terms in one SPARQL query and reports truncation for each result. Broad search uses the profile's existing `/search` service and expected response format; it is not a generic adapter for every Skosmos REST API. Search results are candidates and an exact label is not proof of semantic equivalence. Search terms are sent to the configured service.

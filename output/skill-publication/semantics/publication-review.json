@@ -1,0 +1,43 @@
+{
+  "status": "preview-not-submitted",
+  "source": {
+    "mode": "working-tree",
+    "revision": null
+  },
+  "collection": "professional-semantics-skills",
+  "members": [
+    "odp-semantics-llm",
+    "odp-semantics-professional-methods"
+  ],
+  "source_files_sha256": {
+    "skills/odp-semantics-llm/RELEASE-HISTORY.md": "368e9b62f5be0403b3fc908b9749fb62437983b9f10dbd47c5e0c10f084835cd",
+    "skills/odp-semantics-llm/SKILL.md": "ec1e2706d3c4f16108f971d96e863ffbcaaa7dccf727ba2ed1c5849da295c916",
+    "skills/odp-semantics-professional-methods/RELEASE-HISTORY.md": "368e9b62f5be0403b3fc908b9749fb62437983b9f10dbd47c5e0c10f084835cd",
+    "skills/odp-semantics-professional-methods/SKILL.md": "4b4b762550f58b17181c5b458f0125a97ea1f961e17eb678cf066259747ef21f",
+    "catalog/index.json": "a388898ced9f33f77e315f4e4c57346a81ce757b796dd8cc154ea5b81ba52d9a",
+    "catalog/collections.json": "1d8d3baf82c5057136abddb2c0fe21e34608b88d303faef8a9057f6b70d07e20",
+    "catalog/collection-definitions.yaml": "073ede7fc81a18ed3c519fe8a16c34df14dcc7936a158f348aa84287a2119a1f"
+  },
+  "artifacts": {
+    "codex": {
+      "file": "professional-semantics-skills-codex-preview.zip",
+      "sha256": "23902e41c15abbf890124298fd1794fa93b32eb0428c2b06f834fdd4e25d4094"
+    },
+    "claude-code": {
+      "file": "professional-semantics-skills-claude-code-preview.zip",
+      "sha256": "8d973c7fc45ea2920adf86b51b12f83ffb5a1dbb656097a5d1160e362653376c"
+    }
+  },
+  "blockers": [
+    "Publication rights, commercial product readiness and directory review have not been verified by this preview builder",
+    "odp-semantics-llm: skill license and redistribution rights need review",
+    "odp-semantics-llm: experimental skill requires release review",
+    "odp-semantics-llm: codex compatibility is unverified",
+    "odp-semantics-llm: claude-code compatibility is unverified",
+    "odp-semantics-professional-methods: skill license and redistribution rights need review",
+    "odp-semantics-professional-methods: experimental skill requires release review",
+    "odp-semantics-professional-methods: codex compatibility is unverified",
+    "odp-semantics-professional-methods: claude-code compatibility is unverified",
+    "uncommitted snapshot: prepare again from a reviewed commit"
+  ]
+}

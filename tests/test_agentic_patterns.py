@@ -1264,3 +1264,57 @@ def test_community_skill_submission_uses_store_form_only(capsys):
     assert help_exit.value.code == 0
     help_text = capsys.readouterr().out
     assert "search" in help_text and "install" in help_text
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "posix",
+    reason="Secure storage permissions not yet verified on this platform",
+)
+def test_storage_cli_status_does_not_initialize_and_init_is_explicit(tmp_path, capsys):
+    from open_data_products.cli import main
+
+    path = tmp_path / "private" / "storage.sqlite3"
+    assert (
+        main(
+            [
+                "storage",
+                "status",
+                "--path",
+                str(path),
+                "--journal-mode",
+                "delete",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert not path.exists()
+    assert (
+        main(
+            [
+                "storage",
+                "init",
+                "--path",
+                str(path),
+                "--journal-mode",
+                "delete",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert path.is_file()
+    assert (
+        main(
+            [
+                "storage",
+                "status",
+                "--path",
+                str(path),
+                "--journal-mode",
+                "delete",
+                "--json",
+            ]
+        )
+        == 0
+    )
