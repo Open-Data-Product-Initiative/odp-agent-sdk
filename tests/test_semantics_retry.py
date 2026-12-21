@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import urllib.error
 
 import pytest
@@ -128,6 +129,9 @@ def test_invalid_local_term_is_not_retried(monkeypatch):
     assert sleeps == []
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="SQLite storage permissions are not verified on Windows"
+)
 def test_failed_retry_is_not_cached_as_an_empty_result(tmp_path, monkeypatch):
     from open_data_products_semantics.cache import OfflineCacheMiss
     from open_data_products_semantics.sqlite_cache import SQLiteVocabularyCache

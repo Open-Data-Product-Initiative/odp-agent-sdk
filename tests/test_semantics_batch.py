@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import json
+import os
 import pytest
 import threading
 import time
@@ -79,6 +80,9 @@ def test_batch_preserves_term_graph_and_independent_limit(monkeypatch):
     assert result["b"]["candidates"][0]["evidence"][0]["graph"] == "urn:other"
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="SQLite storage permissions are not verified on Windows"
+)
 def test_batch_cache_only_fetches_misses_and_falls_back_on_error(tmp_path):
     cache = VocabularyCache(tmp_path)
     p = profile()

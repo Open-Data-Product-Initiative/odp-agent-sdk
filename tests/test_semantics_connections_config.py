@@ -1,5 +1,6 @@
 """Shared storage settings use the explicitly selected connections file."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,10 @@ import pytest
 from open_data_products.integrations.config import load_integration_config
 from open_data_products.plugins import open_workspace
 from open_data_products.persistence import StorageError
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="SQLite storage permissions are not verified on Windows"
+)
 
 
 def test_storage_settings_are_read_from_selected_connection_file(tmp_path):
