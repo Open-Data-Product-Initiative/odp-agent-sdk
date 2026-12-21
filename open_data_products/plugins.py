@@ -662,3 +662,45 @@ def check_json_keys(value: object) -> None:
     from .integrations._serialization import _check_json_keys
 
     _check_json_keys(value)
+
+
+def default_environment_file(explicit):
+    """Select the optional environment file used by local plugin commands."""
+    from ._guided_handoff import _default_env_file
+
+    return _default_env_file(explicit)
+
+
+def load_environment_file(path):
+    """Load validated environment assignments without overwriting existing values."""
+    from ._guided_handoff import _load_env_file
+
+    return _load_env_file(path)
+
+
+def confirm_action(prompt):
+    """Ask for explicit confirmation on an interactive terminal."""
+    from ._guided_handoff import _confirm
+
+    return _confirm(prompt)
+
+
+def safe_terminal_text(value):
+    """Escape terminal controls in untrusted text."""
+    from ._guided_handoff import _safe_display
+
+    return _safe_display(value)
+
+
+def mcp_json_envelope(payload):
+    """Return a JSON MCP content envelope."""
+    from .mcp._response import json_envelope
+
+    return json_envelope(payload)
+
+
+def guard_mcp_handler(handler):
+    """Wrap a plugin MCP handler with sanitized error reporting."""
+    from .mcp._handover import _guard
+
+    return _guard(handler)
