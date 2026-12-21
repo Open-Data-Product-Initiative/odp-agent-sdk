@@ -4,6 +4,7 @@ import json
 import copy
 import os
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -24,7 +25,8 @@ from .core import (
     _professional_scorer,
     _professional_workflow,
 )
-from .cache import CredentialSnapshot, OfflineCacheMiss, VocabularyCache
+from .cache import CredentialSnapshot, OfflineCacheMiss
+from open_data_products.persistence import StorageError
 from open_data_products.integrations.config import (
     IntegrationError,
     load_integration_config,
@@ -312,11 +314,29 @@ def _write_odps(
     return odps
 
 
+def _vocabulary_cache(args, mode="normal"):
+    """Use the configured workspace's SQLite storage for vocabulary caching."""
+    from open_data_products.plugins import open_workspace
+    from .sqlite_cache import SQLiteVocabularyCache
+
+    config = getattr(args, "config", None)
+    workspace = open_workspace(
+        getattr(args, "cache_workspace", "."),
+        connections_file=Path(config).expanduser().resolve() if config else None,
+    )
+    return SQLiteVocabularyCache.from_workspace(
+        workspace,
+        getattr(args, "cache_ttl", None),
+        getattr(args, "cache_empty_ttl", None),
+        mode,
+    )
+
+
 def run(args):
     """Execute one semantics operation and return a process status."""
     try:
         if args.semantics_action == "cache":
-            VocabularyCache(directory=args.cache_dir).clear()
+            _vocabulary_cache(args).clear()
             print("Vocabulary cache cleared")
             return 0
         if args.semantics_action in ("search", "analyze"):
@@ -346,12 +366,7 @@ def run(args):
                     else "offline" if getattr(args, "offline", False) else "normal"
                 )
             )
-            cache = VocabularyCache(
-                getattr(args, "cache_dir", None),
-                getattr(args, "cache_ttl", 604800),
-                getattr(args, "cache_empty_ttl", 3600),
-                mode,
-            )
+            cache = _vocabulary_cache(args, mode)
             language = getattr(args, "language", "en")
             if args.semantics_action == "analyze" and mode == "offline" and args.llm:
                 raise ValueError("--offline cannot be combined with --llm")
@@ -472,6 +487,7 @@ def run(args):
                     search_time_limit = getattr(
                         profile, "search_time_limit_seconds", 60
                     )
+                model_used = []
                 if profile.sparql_url:
                     from .sparql import search_exact, search_exact_batch
 
@@ -534,7 +550,7 @@ def run(args):
                             ),
                         )
 
-                    def exact_many(terms):
+                    def exact_many(terms, deadline=None):
                         search_profile = CredentialSnapshot(sparql_profile)
                         return cache.search_many(
                             terms,
@@ -554,6 +570,7 @@ def run(args):
                                 language=args.language,
                                 match_method=args.match_method,
                             ),
+                            deadline=deadline,
                         )
 
                     result = analyze_two_stage(
@@ -568,6 +585,8 @@ def run(args):
                         search_time_limit=search_time_limit,
                         exact_batch=exact_many if args.llm else None,
                         match_method=args.match_method,
+                        initial_exact_prefetch=exact_many,
+                        parallel_workers=cache.rest_workers,
                     )
                     result["exact_service"] = sparql_profile.base_url
                     result["exact_language"] = args.language
@@ -579,6 +598,7 @@ def run(args):
                         record_trace=True,
                         search_time_limit=search_time_limit,
                         match_method=args.match_method,
+                        _parallel_workers=cache.rest_workers,
                     )
                 document = _semantic_document(result)
                 from .assessment import build_assessment
@@ -677,6 +697,13 @@ def run(args):
             file=sys.stderr,
         )
         return 1
-    except (ValueError, OSError, KeyError, TypeError, IntegrationError) as exc:
+    except (
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+        IntegrationError,
+        StorageError,
+    ) as exc:
         print("semantics: " + str(exc), file=sys.stderr)
         return 1

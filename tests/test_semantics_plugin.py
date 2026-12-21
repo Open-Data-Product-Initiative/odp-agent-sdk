@@ -19,11 +19,6 @@ from open_data_products.integrations.config import (
 from open_data_products.cli import main
 
 
-@pytest.fixture(autouse=True)
-def isolated_vocabulary_cache(tmp_path, monkeypatch):
-    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "vocabulary-cache"))
-
-
 def _product_fixture(name, description=None):
     source = Path(__file__).resolve().parent / "fixtures" / "odps_v42_profiles.yaml"
     product = yaml.safe_load(source.read_text())

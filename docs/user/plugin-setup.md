@@ -73,3 +73,4 @@ auth:
 ```
 
 On Windows, restrictive access to plaintext files such as `.env` depends on the containing directory's Windows ACL; Unix mode bits do not provide the same protection. Prefer process environment injection from a protected secret manager. Plugin license credentials are separate from SDK connection credentials; the reference plugin provides a configurable system keyring or encrypted-file store for those activations.
+Plugin-owned YAML and SDK-wide storage/connection settings are described in [SDK and plugin configuration](plugin-configuration.md).

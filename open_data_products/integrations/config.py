@@ -169,7 +169,9 @@ def load_integration_config(path: Union[str, Path]) -> IntegrationConfig:
     except (OSError, UnicodeError, yaml.YAMLError):
         raise ConfigurationError("Cannot read integration configuration") from None
     root = _object(
-        root, {"version", "default_connection", "connections"}, "configuration"
+        root,
+        {"version", "default_connection", "connections", "storage"},
+        "configuration",
     )
     if type(root.get("version")) is not int or root["version"] != 1:
         raise ConfigurationError("Unsupported integration configuration version")

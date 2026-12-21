@@ -685,6 +685,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         required=True,
     )
 
+    from ._storage_cli import add_storage_parser
+
+    add_storage_parser(subparsers)
+
     from ._semantics_cli import add_semantics_parser
 
     add_semantics_parser(subparsers)
@@ -2039,6 +2043,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not diagnostics_invocation:
             _log_parse_failure(cli_argv, exit_code, parse_start_time)
         raise
+
+    if args.command == "storage":
+        from ._storage_cli import handle_storage_command
+
+        return handle_storage_command(args)
 
     if args.command == "skills":
         try:

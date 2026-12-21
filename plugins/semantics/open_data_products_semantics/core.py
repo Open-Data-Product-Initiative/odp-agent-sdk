@@ -349,6 +349,10 @@ def _discovery(candidate, method, query):
     return discovery
 
 
+class _SearchTimeLimit(Exception):
+    """An additional search was not started after the deadline."""
+
+
 def analyze_payload(
     payload,
     endpoint,
@@ -358,6 +362,8 @@ def analyze_payload(
     _search_cache=None,
     _search_stages=None,
     match_method="normalized-levenshtein",
+    _prefetch=None,
+    _parallel_workers=1,
 ):
     """Analyze observed JSON fields without transmitting example values or paths."""
     if match_method not in CONFIDENCE_METHODS:
@@ -450,22 +456,86 @@ def analyze_payload(
     deadline = (
         time.monotonic() + search_time_limit if search_time_limit is not None else None
     )
+    prefetched = set()
+    if _prefetch:
+        terms = list(
+            dict.fromkeys(
+                f["query"]
+                for f in fields.values()
+                if f["query"]
+                and len(f["query"]) <= 200
+                and not any(ord(c) < 32 for c in f["query"])
+            )
+        )
+        prefetched = set(_prefetch(terms, deadline) or ())
+    parallel_results = {}
+    if _parallel_workers > 1:
+        terms = iter(
+            dict.fromkeys(
+                f["query"]
+                for f in fields.values()
+                if f["query"] and len(f["query"]) <= 200
+            )
+        )
+
+        def perform(term):
+            try:
+                return search(term, endpoint), None
+            except (OfflineCacheMiss, _SearchTimeLimit) as exc:
+                return None, exc
+            except (ValueError, OSError):
+                return None, "Vocabulary search failed"
+
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=_parallel_workers
+        ) as pool:
+            active = {}
+
+            def fill():
+                while len(active) < _parallel_workers and (
+                    deadline is None or time.monotonic() < deadline
+                ):
+                    try:
+                        term = next(terms)
+                    except StopIteration:
+                        break
+                    active[pool.submit(perform, term)] = term
+
+            fill()
+            while active:
+                done, _ = concurrent.futures.wait(
+                    active, return_when=concurrent.futures.FIRST_COMPLETED
+                )
+                for future in done:
+                    term = active.pop(future)
+                    parallel_results[term] = future.result()
+                fill()
+    seen = set()
     for field in fields.values():
         term = field["query"]
         if not term or len(term) > 200:
             if record_trace:
                 field["search_skip_reason"] = "invalid_search_term"
             continue
-        if deadline is not None and time.monotonic() >= deadline and term not in cache:
+        if (
+            deadline is not None
+            and time.monotonic() >= deadline
+            and term not in cache
+            and term not in prefetched
+            and term not in parallel_results
+        ):
             limitations.add("search time limit reached")
             if record_trace:
                 field["search_skip_reason"] = "search_time_limit_reached"
             continue
-        reused = term in cache
+        reused = term in seen or (term in cache and term not in parallel_results)
+        seen.add(term)
+        if term in parallel_results:
+            cache[term] = parallel_results[term]
         if term not in cache:
             try:
                 cache[term] = (search(term, endpoint), None)
-            except OfflineCacheMiss as exc:
+            except (OfflineCacheMiss, _SearchTimeLimit) as exc:
                 cache[term] = (None, exc)
             except (ValueError, OSError):
                 cache[term] = (None, "Vocabulary search failed")
@@ -473,7 +543,12 @@ def analyze_payload(
         if record_trace and reused:
             field["run_cache_hit"] = True
         if error:
-            if isinstance(error, OfflineCacheMiss):
+            if isinstance(error, _SearchTimeLimit):
+                field["status"] = "not_searched"
+                limitations.add("search time limit reached")
+                if record_trace:
+                    field["search_skip_reason"] = "search_time_limit_reached"
+            elif isinstance(error, OfflineCacheMiss):
                 field["status"] = "not_searched"
                 field["error"] = str(error)
                 field["cache"] = error.cache_info
@@ -570,12 +645,21 @@ def analyze_two_stage(
     search_time_limit=None,
     exact_batch=None,
     match_method="normalized-levenshtein",
+    initial_exact_prefetch=None,
+    parallel_workers=1,
 ):
     """Search exact labels before fallback, then assess only ambiguous fields."""
     workflow = _professional_workflow() if review or suggest else None
     stages = {}
     run_cache = {}
     prepared_exact = {}
+    deadline_ref, initial = [None], [True]
+
+    def prefetch_initial(terms, deadline):
+        deadline_ref[0] = deadline
+        values = initial_exact_prefetch(terms, deadline)
+        prepared_exact.update(values)
+        return set(values)
 
     def search_once(term, base_url):
         if term in run_cache and run_cache[term][1] is None:
@@ -621,6 +705,12 @@ def analyze_two_stage(
         if found_exact:
             run_cache[term] = (copy.deepcopy(exact), None)
             return exact
+        if (
+            initial[0]
+            and deadline_ref[0] is not None
+            and time.monotonic() >= deadline_ref[0]
+        ):
+            raise _SearchTimeLimit()
         try:
             result = broad_search(term, base_url)
         except OfflineCacheMiss:
@@ -652,7 +742,10 @@ def analyze_two_stage(
         _search_cache=run_cache,
         _search_stages=stages,
         match_method=match_method,
+        _prefetch=prefetch_initial if initial_exact_prefetch else None,
+        _parallel_workers=parallel_workers,
     )
+    initial[0] = False
     if review or suggest:
         context, context_info = workflow._payload_llm_context(report["fields"], context)
         report["llm_context"] = context_info
@@ -707,6 +800,21 @@ def analyze_two_stage(
     report["workflow"] = "exact_then_broad"
     report["llm_requested"] = bool(review)
     return report
+
+
+def _review_candidates(*args, **kwargs):
+    """Delegate compatibility calls to the authorized professional workflow."""
+    return _professional_workflow()._review_candidates(*args, **kwargs)
+
+
+def _payload_llm_context(*args, **kwargs):
+    """Delegate compatibility calls to the authorized professional workflow."""
+    return _professional_workflow()._payload_llm_context(*args, **kwargs)
+
+
+def _expand_queries(*args, **kwargs):
+    """Delegate compatibility calls to the authorized professional workflow."""
+    return _professional_workflow()._expand_queries(*args, **kwargs)
 
 
 def serialize_semantics(artifact, format):

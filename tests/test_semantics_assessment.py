@@ -135,7 +135,6 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
     from open_data_products_semantics import cli
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "cache"))
     Path("connections.yaml").write_text(
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.org\n    sparql_url: https://example.org/sparql\n"
     )
@@ -304,7 +303,6 @@ def test_report_and_profile_references_resolve_in_different_directories(
     from urllib.parse import unquote
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("ODP_SEMANTICS_CACHE_DIR", str(tmp_path / "cache"))
     Path("connections.yaml").write_text(
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n"
         "    base_url: https://example.org\n    sparql_url: https://example.org/sparql\n"
@@ -443,8 +441,8 @@ def test_cli_offline_miss_report_without_product(tmp_path, monkeypatch):
                 "--payload",
                 "payload.json",
                 "--offline",
-                "--cache-dir",
-                "empty-cache",
+                "--cache-workspace",
+                ".",
                 "--output",
                 "report.json",
             ]

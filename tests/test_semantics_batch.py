@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import json
+import os
 import pytest
 import threading
 import time
@@ -9,7 +10,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from open_data_products.integrations.config import ConnectionProfile
 from open_data_products_semantics import core, sparql
-from open_data_products_semantics.cache import VocabularyCache
+from open_data_products_semantics.sqlite_cache import SQLiteVocabularyCache
+from open_data_products.persistence import StorageProfile, StoreManager
+
+
+def VocabularyCache(directory, mode="normal"):
+    manager = StoreManager(
+        StorageProfile(
+            path=directory / "private" / "cache.sqlite3", journal_mode="delete"
+        )
+    )
+    if mode != "bypass":
+        manager.initialize()
+    return SQLiteVocabularyCache(manager, mode=mode)
 
 
 def profile():
@@ -67,6 +80,9 @@ def test_batch_preserves_term_graph_and_independent_limit(monkeypatch):
     assert result["b"]["candidates"][0]["evidence"][0]["graph"] == "urn:other"
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="SQLite storage permissions are not verified on Windows"
+)
 def test_batch_cache_only_fetches_misses_and_falls_back_on_error(tmp_path):
     cache = VocabularyCache(tmp_path)
     p = profile()

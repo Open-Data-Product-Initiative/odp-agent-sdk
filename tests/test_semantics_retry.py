@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import urllib.error
 
 import pytest
@@ -128,8 +129,20 @@ def test_invalid_local_term_is_not_retried(monkeypatch):
     assert sleeps == []
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="SQLite storage permissions are not verified on Windows"
+)
 def test_failed_retry_is_not_cached_as_an_empty_result(tmp_path, monkeypatch):
-    from open_data_products_semantics.cache import OfflineCacheMiss, VocabularyCache
+    from open_data_products_semantics.cache import OfflineCacheMiss
+    from open_data_products_semantics.sqlite_cache import SQLiteVocabularyCache
+    from open_data_products.persistence import StorageProfile, StoreManager
+
+    manager = StoreManager(
+        StorageProfile(
+            path=tmp_path / "private" / "cache.sqlite3", journal_mode="delete"
+        )
+    )
+    manager.initialize()
 
     calls = []
 
@@ -140,7 +153,7 @@ def test_failed_retry_is_not_cached_as_an_empty_result(tmp_path, monkeypatch):
 
     monkeypatch.setattr(core.urllib.request, "build_opener", lambda *args: Opener())
     monkeypatch.setattr(_retry.time, "sleep", lambda seconds: None)
-    cache = VocabularyCache(tmp_path)
+    cache = SQLiteVocabularyCache(manager)
     p = profile()
     with pytest.raises(ValueError, match="Vocabulary service request failed"):
         cache.search(
@@ -153,6 +166,6 @@ def test_failed_retry_is_not_cached_as_an_empty_result(tmp_path, monkeypatch):
         )
     assert len(calls) == 2
     with pytest.raises(OfflineCacheMiss):
-        VocabularyCache(tmp_path, mode="offline").search(
+        SQLiteVocabularyCache(manager, mode="offline").search(
             "wind", p, "en", "exact", "broad", lambda: None
         )

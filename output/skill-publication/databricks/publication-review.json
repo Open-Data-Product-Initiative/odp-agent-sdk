@@ -1,0 +1,43 @@
+{
+  "status": "preview-not-submitted",
+  "source": {
+    "mode": "working-tree",
+    "revision": null
+  },
+  "collection": "professional-databricks-skills",
+  "members": [
+    "odp-databricks-contract",
+    "odp-databricks-ontos-write"
+  ],
+  "source_files_sha256": {
+    "skills/odp-databricks-contract/RELEASE-HISTORY.md": "cbf84f6612c2051e2a72f8964e73f7555c4d5b7801970badee335c6d8fb341c0",
+    "skills/odp-databricks-contract/SKILL.md": "5f5aba0dbdb56d0438d0795c2c7e5f802e6b28415cb7873ced9714c87edf78c8",
+    "skills/odp-databricks-ontos-write/RELEASE-HISTORY.md": "cbf84f6612c2051e2a72f8964e73f7555c4d5b7801970badee335c6d8fb341c0",
+    "skills/odp-databricks-ontos-write/SKILL.md": "7de60544d4bb54acb4a189ca2dc1c533444ac8d3b52337ead55813a569635b0e",
+    "catalog/index.json": "a388898ced9f33f77e315f4e4c57346a81ce757b796dd8cc154ea5b81ba52d9a",
+    "catalog/collections.json": "1d8d3baf82c5057136abddb2c0fe21e34608b88d303faef8a9057f6b70d07e20",
+    "catalog/collection-definitions.yaml": "073ede7fc81a18ed3c519fe8a16c34df14dcc7936a158f348aa84287a2119a1f"
+  },
+  "artifacts": {
+    "codex": {
+      "file": "professional-databricks-skills-codex-preview.zip",
+      "sha256": "38b83b1e92e558d6156a12ee725f61b8777a1ca562d6d137c0a2d95b859b0400"
+    },
+    "claude-code": {
+      "file": "professional-databricks-skills-claude-code-preview.zip",
+      "sha256": "b49c0fef17c7ab12d9796d5a5fed5810c1a878933e6cf86ea01ca1fa69465830"
+    }
+  },
+  "blockers": [
+    "Publication rights, commercial product readiness and directory review have not been verified by this preview builder",
+    "odp-databricks-contract: skill license and redistribution rights need review",
+    "odp-databricks-contract: experimental skill requires release review",
+    "odp-databricks-contract: codex compatibility is unverified",
+    "odp-databricks-contract: claude-code compatibility is unverified",
+    "odp-databricks-ontos-write: skill license and redistribution rights need review",
+    "odp-databricks-ontos-write: experimental skill requires release review",
+    "odp-databricks-ontos-write: codex compatibility is unverified",
+    "odp-databricks-ontos-write: claude-code compatibility is unverified",
+    "uncommitted snapshot: prepare again from a reviewed commit"
+  ]
+}

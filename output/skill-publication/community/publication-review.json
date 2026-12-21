@@ -1,0 +1,30 @@
+{
+  "status": "preview-not-submitted",
+  "source": {
+    "mode": "working-tree",
+    "revision": null
+  },
+  "skill": "validate-product-definition",
+  "source_files_sha256": {
+    "skills/validate-product-definition/RELEASE-HISTORY.md": "6d72b0290b0c7357b5dbed0795247b3a84b739789def83217fd571b3d58ae218",
+    "skills/validate-product-definition/SKILL.md": "4162e3574fada3407133e5d20ec045ecae8b840cffe6f1c9bced0c5a77f00993"
+  },
+  "artifacts": {
+    "codex": {
+      "file": "validate-product-definition-codex-preview.zip",
+      "sha256": "bc7d340d9f0d1fb4a0c47aa432a465a2a9f8a9999dd3c10a4c28bce826516eea"
+    },
+    "claude-code": {
+      "file": "validate-product-definition-claude-code-preview.zip",
+      "sha256": "85fdfbf9cd523f53660cb088414419ded2df4a98ca671db4799fbcdfd69f1708"
+    }
+  },
+  "blockers": [
+    "Publication rights and directory review have not been verified by this preview builder",
+    "Skill license and redistribution rights need review",
+    "Experimental skill requires release review",
+    "codex compatibility is unverified",
+    "claude-code compatibility is unverified",
+    "Uncommitted snapshot: prepare again from a reviewed commit"
+  ]
+}
