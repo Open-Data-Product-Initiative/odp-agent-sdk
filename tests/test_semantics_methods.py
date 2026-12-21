@@ -34,6 +34,7 @@ def test_profile_report_and_llm_search_use_original_field_name(method, monkeypat
         get_llm_workflow=lambda: workflow,
         get_scorer=lambda name: lambda left, right: 100 if left == right else 25,
         clear_authorization=lambda: None,
+        _authorize=lambda: None,
     )
     monkeypatch.setitem(sys.modules, "professional_semantics", fake)
 
