@@ -42,6 +42,12 @@ from .plugins import (
     load_unambiguous_yaml,
     resolve_product_contract,
     check_json_keys,
+    default_environment_file,
+    load_environment_file,
+    confirm_action,
+    safe_terminal_text,
+    mcp_json_envelope,
+    guard_mcp_handler,
 )
 
 from .cli_core import print_error_payload
@@ -156,7 +162,6 @@ from .handoff import (
     HandoffPreview,
     preview_handoff,
     generate_handoff,
-    handoff_jira_request,
 )
 from ._handoff_implementation import (
     ImplementationHandoffPreview,
@@ -331,6 +336,12 @@ __all__ = [
     "load_unambiguous_yaml",
     "resolve_product_contract",
     "check_json_keys",
+    "default_environment_file",
+    "load_environment_file",
+    "confirm_action",
+    "safe_terminal_text",
+    "mcp_json_envelope",
+    "guard_mcp_handler",
     "AWSDiscovery",
     "AWSDiscoveryError",
     "CatalogFacade",
@@ -546,13 +557,10 @@ __all__ = [
     "write_dprod_export",
     "JiraCloudAdapter",
     "JiraConnection",
-    "JiraIssueRequest",
-    "JiraUnknownOutcome",
     "load_jira_connection",
     "HandoffPreview",
     "preview_handoff",
     "generate_handoff",
-    "handoff_jira_request",
     "ImplementationHandoffPreview",
     "preview_implementation_handoff",
     "generate_implementation_handoff",
@@ -596,8 +604,6 @@ def __getattr__(name):
     if name in {
         "JiraCloudAdapter",
         "JiraConnection",
-        "JiraIssueRequest",
-        "JiraUnknownOutcome",
         "load_jira_connection",
     }:
         from .integrations import jira

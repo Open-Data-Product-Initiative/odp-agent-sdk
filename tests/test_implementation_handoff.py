@@ -11,8 +11,6 @@ from open_data_products import (
     generate_implementation_handoff,
 )
 from open_data_products.generation import resolve_generation_settings
-from open_data_products.handoff import handoff_jira_request
-from open_data_products.integrations.jira import JiraCloudAdapter, JiraConnection
 
 FIXTURES = Path(__file__).parent / "fixtures" / "openmetadata_banking_poc"
 
@@ -755,151 +753,6 @@ def reply():
     )
 
 
-def test_complete_draft_and_jira_delivery(tmp_path, monkeypatch):
-    brief, product, context = setup_inputs(tmp_path)
-    settings = resolve_generation_settings()
-    preview = preview_implementation_handoff(
-        brief, product, settings, context_snapshot=context, asset_id="asset-1"
-    )
-    assert "secret sample" not in json.dumps(
-        preview.to_dict()["selected_catalog_evidence_sent"]
-    )
-    prompts = []
-
-    def client(settings):
-        def call(prompt, model):
-            prompts.append(prompt)
-            return reply()
-
-        return call
-
-    monkeypatch.setattr(
-        "open_data_products._handoff_implementation.create_generation_client", client
-    )
-    root = generate_implementation_handoff(
-        preview,
-        tmp_path / "out",
-        "holdings-change",
-        settings,
-        reviewed_sha256=preview.digest,
-    )
-    assert "Return only one valid JSON object" in prompts[0]
-    assert "secret sample" not in prompts[0]
-    assert (
-        "secret sample" not in (root / "supporting/catalog-evidence.yaml").read_text()
-    )
-    for path in (
-        "proposal.md",
-        "specs/data-product-draft/spec.md",
-        "design.md",
-        "tasks.md",
-        "preparation.md",
-        "supporting/product-enriched.odps.yaml",
-        "supporting/output-schema.yaml",
-        "supporting/odcs-draft.yaml",
-    ):
-        assert (root / path).is_file()
-    product_draft = yaml.safe_load(
-        (root / "supporting/product-enriched.odps.yaml").read_text()
-    )
-    quality = product_draft["product"]["dataQuality"]["declarative"]
-    assert "draft" not in quality
-    assert quality["default"]["dimensions"][0]["dimension"] == "completeness"
-    assert quality["default"]["dimensions"][0]["objective"] == 98
-    assert quality["default"]["dimensions"][0]["unit"] == "percentage"
-    assert product_draft["product"]["contract"]["$ref"] == "odcs-draft.yaml"
-    assert (
-        product_draft["product"]["details"]["en"]["valueProposition"]
-        == "Provide a holdings view"
-    )
-    contract = yaml.safe_load((root / "supporting/odcs-draft.yaml").read_text())
-    assert [x["name"] for x in contract["schema"][0]["properties"]] == [
-        "holding_id",
-        "customer_id",
-    ]
-    assert "required" not in contract["schema"][0]["properties"][0]
-    assert not (root / "supporting/business-brief.txt").exists()
-    assert not (root / "supporting/source-odps.yaml").exists()
-    from zipfile import ZipFile
-
-    archive = tmp_path / "handoff.zip"
-    with ZipFile(archive, "w") as zipped:
-        for file in root.rglob("*"):
-            if file.is_file():
-                zipped.write(file, file.relative_to(root).as_posix())
-    issue = handoff_jira_request(
-        root,
-        project="DATA",
-        issue_type_id="10",
-        package_attachment=archive,
-        attachments=(
-            str(brief),
-            str(root / "supporting/odcs-draft.yaml"),
-        ),
-    )
-    assert issue.summary.startswith("Implement data product:")
-    assert (
-        "Enriched ODPS deliverable (draft): Jira attachment product-enriched.odps.yaml"
-        in issue.description
-    )
-    assert "Original ODPS source: not delivered" in issue.description
-    with pytest.raises(ValueError, match="Do not attach the original ODPS"):
-        handoff_jira_request(
-            root,
-            project="DATA",
-            issue_type_id="10",
-            package_attachment=archive,
-            attachments=(str(product),),
-        )
-    with pytest.raises(ValueError, match="Original ODPS source URLs"):
-        handoff_jira_request(
-            root,
-            project="DATA",
-            issue_type_id="10",
-            package_attachment=archive,
-            product_url="https://example.org/original.yaml",
-        )
-    explicit = handoff_jira_request(
-        root,
-        project="DATA",
-        issue_type_id="10",
-        package_attachment=archive,
-        attachments=(str(root / "supporting/product-enriched.odps.yaml"),),
-    )
-    assert len(explicit.attachments) == 3
-    adapter = JiraCloudAdapter(
-        JiraConnection(
-            "test", "https://example.atlassian.net", "EMAIL", "TOKEN", read_only=False
-        )
-    )
-    monkeypatch.setattr(
-        adapter,
-        "_request",
-        lambda method, path, body=None: (
-            {"key": "DATA-1"}
-            if method == "POST"
-            else (
-                {"values": [{"fieldId": "summary", "required": True}]}
-                if path.startswith("issue/createmeta")
-                else {"issues": []}
-            )
-        ),
-    )
-    uploads = []
-    monkeypatch.setattr(
-        adapter, "_upload_attachment", lambda key, name, data: uploads.append(name)
-    )
-    review = adapter.review_issue(issue)
-    result = adapter.create_issue(issue, reviewed_sha256=review["reviewed_sha256"])
-    assert result["key"] == "DATA-1"
-    assert uploads == [
-        "handoff.zip",
-        "product-enriched.odps.yaml",
-        "brief.md",
-        "odcs-draft.yaml",
-    ]
-
-
 def test_no_asset_stays_open_without_integrations(tmp_path, monkeypatch):
     brief, product, _ = setup_inputs(tmp_path)
     settings = resolve_generation_settings()
@@ -924,14 +777,6 @@ def test_no_asset_stays_open_without_integrations(tmp_path, monkeypatch):
         (root / "supporting/product-enriched.odps.yaml").read_text()
     )
     assert product_draft["product"]["contract"]["$ref"] == "odcs-draft.yaml"
-    (root / "supporting/odcs-draft.yaml").unlink()
-    with pytest.raises(ValueError, match="requires an ODCS draft"):
-        handoff_jira_request(
-            root,
-            project="DATA",
-            issue_type_id="10",
-            shared_filesystem="/shared/package",
-        )
     assert (
         "No output attributes were extracted"
         in (root / "supporting/manifest.yaml").read_text()

@@ -182,10 +182,6 @@ EXPECTED_TOOLS = {
     "preview_business_handover",
     "create_business_odps_draft",
     "create_implementation_handover",
-    "review_jira_issue",
-    "create_jira_issue",
-    "review_jira_handover",
-    "deliver_jira_handover",
 }
 
 
@@ -643,10 +639,6 @@ class TestAgentManifest:
             "create-business-odps-draft",
             "preview-implementation-handover",
             "create-implementation-handover",
-            "review-jira-issue",
-            "create-jira-issue",
-            "review-jira-handover",
-            "deliver-jira-handover",
         }
         workflows = {item["id"]: item for item in manifest["workflows"]}
         assert workflows["configure-recipes"]["mcp_tools"] == [
@@ -909,8 +901,6 @@ class TestAgentManifest:
             "export_dprod",
             "create_implementation_handover",
             "create_business_odps_draft",
-            "create_jira_issue",
-            "deliver_jira_handover",
             "catalog_export",
             "catalog_apply",
             "catalog_apply_batch",
@@ -1187,3 +1177,14 @@ def test_sdk_mcp_never_imports_professional_plugin():
         node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
     ]
     assert not any(name.startswith("professional_databricks") for name in imports)
+
+
+def test_jira_delivery_tools_are_not_in_open_source_mcp():
+    from open_data_products.mcp.tools import TOOLS
+
+    assert not {
+        "review_jira_issue",
+        "create_jira_issue",
+        "review_jira_handover",
+        "deliver_jira_handover",
+    } & {tool["name"] for tool in TOOLS}
