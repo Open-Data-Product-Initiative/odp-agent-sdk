@@ -349,8 +349,8 @@ def run(args):
             output = Path(args.output).resolve()
             if output.exists():
                 raise ValueError("Context output must be a new file")
-            _professional_workflow(fresh=True)
             _load_env_file(_default_env_file(None))
+            _professional_workflow(fresh=True)
             settings = resolve_generation_settings(config_path=args.llm_config)
             artifact = build_context(
                 args.source_dir, create_generation_client(settings), settings.model

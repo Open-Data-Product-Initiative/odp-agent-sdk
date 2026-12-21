@@ -314,3 +314,50 @@ def test_citation_with_folded_whitespace_resolves_to_exact_source(tmp_path):
     assert quote == "weather\n  observations"
     assert quote in text
     assert artifact["evidence_validation"]["corrected_whitespace_citations"] == 1
+
+
+def test_context_cli_loads_environment_before_authorization(tmp_path, monkeypatch):
+    from open_data_products import generation, _guided_handoff
+    from open_data_products_semantics import cli
+
+    source = tmp_path / "sources"
+    source.mkdir()
+    (source / "product.md").write_text("weather observations")
+    monkeypatch.setattr(
+        _guided_handoff, "_default_env_file", lambda _: tmp_path / ".env"
+    )
+    monkeypatch.setattr(
+        _guided_handoff,
+        "_load_env_file",
+        lambda _: monkeypatch.setenv("CONTEXT_TEST_CONFIGURED", "yes"),
+    )
+
+    def authorize(**kwargs):
+        import os
+
+        assert os.environ.get("CONTEXT_TEST_CONFIGURED") == "yes"
+
+    monkeypatch.setattr(cli, "_professional_workflow", authorize)
+    monkeypatch.setattr(
+        generation,
+        "resolve_generation_settings",
+        lambda **kwargs: SimpleNamespace(model="configured"),
+    )
+    monkeypatch.setattr(
+        generation,
+        "create_generation_client",
+        lambda settings: lambda prompt, model: json.dumps(_response()),
+    )
+    assert (
+        main(
+            [
+                "semantics",
+                "context",
+                "--source-dir",
+                str(source),
+                "--output",
+                str(tmp_path / "context.json"),
+            ]
+        )
+        == 0
+    )
