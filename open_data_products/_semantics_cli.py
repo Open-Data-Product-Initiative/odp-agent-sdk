@@ -28,6 +28,16 @@ def add_semantics_parser(subparsers):
         "search", help="Search the configured vocabulary service"
     )
     search.add_argument("--term", required=True)
+    context = actions.add_parser(
+        "context", help="Build reusable LLM context from source documents"
+    )
+    context.add_argument(
+        "--source-dir",
+        required=True,
+        help="Folder whose supported documents are sent to the configured model, including subfolders",
+    )
+    context.add_argument("--output", required=True, help="Write derived context JSON")
+    context.add_argument("--llm-config", default="generation.config.yaml")
     analyze = actions.add_parser(
         "analyze",
         help="Analyze a JSON sample; field names are sent to the vocabulary service",
@@ -79,6 +89,9 @@ def add_semantics_parser(subparsers):
     analyze.add_argument(
         "--context",
         help="Data product domain and purpose, sent to the configured model",
+    )
+    analyze.add_argument(
+        "--derived-context", help="Source-backed context JSON from semantics context"
     )
     analyze.add_argument(
         "--llm-config",

@@ -174,6 +174,62 @@ request fails, all fields in that request are marked failed. The resulting mappi
 uncalibrated status remain visible. An explicit decisions file is optional. No aggregate ODPS `mappingConfidence`
 is generated from model estimates.
 
+### Build context from documents
+
+Create a reusable, source-backed context before analyzing a payload:
+
+```sh
+open-data-products semantics context \
+  --source-dir ./context-documents \
+  --output derived-context.json
+open-data-products semantics analyze --payload payload.json --llm \
+  --derived-context derived-context.json --output report.json
+```
+
+Put the documents together in the folder, including any documents referenced by
+a graph. The builder discovers supported files recursively, but does not follow
+graph references outside that folder. It reuses
+the SDK source-document extractor, including embedded PDF text where available;
+it does not perform OCR. Unreadable or empty documents fail rather than being
+silently omitted. Source text is sent to the configured model and may contain
+sensitive information. Every supported file in the folder is sent, so keep
+payload files or other private files elsewhere unless that is intended. Hidden
+files are ignored; unsupported formats and symbolic links are recorded in the
+artifact and reported by the CLI. Save generated context outside the input
+folder to avoid treating an earlier output as a source in a later run.
+
+Supported source types include text (`.txt`, `.md`), JSON and YAML, CSV,
+Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), email (`.eml`, and
+`.msg` with the optional email extra), and PDFs with extractable embedded text.
+Text-based knowledge graphs (`.jsonld`, `.ttl`, `.nt`, `.nq`, `.trig`, `.rdf`,
+`.owl`) must be UTF-8. Image files and scanned PDFs have no OCR extraction;
+if present, they cause an explicit no-extractable-text error. The SDK's CSV
+extractor includes at most 50 rows, which must be considered when choosing
+source material.
+
+The model is prompted to explain the domain, product purpose, use cases,
+terminology, relationships and uncertainties, distinguish stated information
+from inference, mark missing information as not established, and cite source
+quotations for stated and inferred claims. Missing information can be recorded
+without fabricating a quotation. The builder checks the format and
+that each quotation appears in its cited source, resolving whitespace-only
+differences to an exact source substring. It does not prove the model's
+interpretation. After one correction attempt, any unsupported statements or
+citations are discarded and recorded; analyses using that context are marked
+partial. Review the JSON before reuse. The output contains source paths,
+hashes, quotations and derived statements. It is not a verified knowledge graph.
+At most 20 files, 5 MiB per file and 100,000 extracted characters are accepted;
+the rendered context is limited to 2,200 characters. If the full result is
+longer, the artifact keeps every statement but marks how many were omitted from
+the analysis context; the analysis report records the truncation. The `context` command uses
+the same configured model and professional authorization as `--llm`. Existing
+`--context` and product-metadata handling remain available; `--derived-context`
+requires `--llm` and cannot be combined with `--context`.
+
+The derived text reaches the current candidate assessment and alternative-term
+suggestion workflow; it does not yet change the initial exact or REST searches.
+Each referenced source's text is used only when present in the input folder.
+
 The `llm_context` report field states whether only the payload structure or
 also an explicit/product context was used, how many fields fit in the bounded
 context, and whether it was truncated. Truncation makes the report partial.
