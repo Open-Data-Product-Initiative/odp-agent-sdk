@@ -1905,7 +1905,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     jira_parser = subparsers.add_parser(
         "jira",
-        help="Review or create a Jira Cloud issue",
+        help="Read, search, review or create Jira Cloud issues",
         description=(
             "Delivery reviews and attaches a prepared handover before creating "
             "a Jira issue. Human mode reviews interactively; agent mode creates issues "
@@ -1919,7 +1919,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     jira_parser.add_argument(
-        "action", nargs="?", help="Use 'deliver' for guided package delivery"
+        "action",
+        nargs="?",
+        help="Use read, search, or deliver for the corresponding Jira workflow",
+    )
+    jira_parser.add_argument(
+        "query", nargs="?", help="Issue key or JQL query for read/search"
+    )
+    jira_parser.add_argument(
+        "--limit", type=int, default=50, help="Maximum Jira search results"
     )
     jira_parser.add_argument(
         "--input",
@@ -2167,6 +2175,55 @@ def main(argv: Optional[List[str]] = None) -> int:
                 check_credentials=True,
             )
         if args.command == "jira":
+            if args.action in ("read", "search"):
+                if not args.query:
+                    raise ValueError(
+                        "Jira read/search requires an issue key or JQL query"
+                    )
+                if any(
+                    (
+                        args.workspace,
+                        args.request,
+                        args.handoff,
+                        args.project,
+                        args.issue_type_id,
+                        args.package_url,
+                        args.package_attachment,
+                        args.shared_filesystem,
+                        args.business_url,
+                        args.product_url,
+                        args.fields,
+                        args.attachment,
+                        args.execute,
+                        args.reviewed_sha256,
+                    )
+                ):
+                    raise ValueError(
+                        "Jira read/search cannot be combined with delivery options"
+                    )
+                from .integrations.jira import JiraCloudAdapter, load_jira_connection
+                from .plugins import default_environment_file, load_environment_file
+
+                load_environment_file(default_environment_file(args.env_file))
+                adapter = JiraCloudAdapter(
+                    load_jira_connection(
+                        args.config or "connections.yaml", args.connection or "jira"
+                    )
+                )
+                method = "get_issue" if args.action == "read" else "search_issues"
+                if not callable(getattr(adapter, method, None)):
+                    raise ValueError(
+                        "Jira read/search requires a compatible Jira integration built from the current SDK source"
+                    )
+                result = (
+                    adapter.get_issue(args.query)
+                    if args.action == "read"
+                    else adapter.search_issues(args.query, limit=args.limit)
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+                return 0
+            if args.query is not None:
+                jira_parser.error("unexpected Jira positional argument")
             if args.action == "deliver":
                 if not args.workspace:
                     raise ValueError(

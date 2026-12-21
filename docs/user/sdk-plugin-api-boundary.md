@@ -2,7 +2,7 @@
 
 **Status: development implementation, not a published release.** The workspace, connection and LLM services, generic connection-provider discovery, and independent Databricks CLI and MCP implementation are present on the accompanying development branches. They require compatible source builds. Development licensing clients exist in the professional Databricks, Jira and Semantics repositories; production licensing and release distribution remain unfinished.
 
-**Distribution direction:** Commercial products include assistant skills as well as Python extensions. Extensions may provide their own executable commands or use a supported SDK integration point. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
+**Distribution direction:** Commercial products include assistant skills as well as Python extensions. Plugins should provide their own independent root commands; existing SDK integration commands remain available for compatibility. Installing the plugin resolves a compatible SDK dependency in the same Python environment. The Databricks plugin build compiles its implementation into native extension modules; wheels are specific to Python version, operating system and architecture. A separate SDK service is not required.
 
 The SDK and each plugin are independently owned and distributed. A plugin may depend on public SDK services; the SDK must work without knowing that a particular plugin exists. The SDK owns shared workspace services, connections and LLM configuration. Each plugin owns its commands, workflows, platform-specific operations, MCP tools, distribution and licensing.
 
@@ -11,7 +11,7 @@ The SDK and each plugin are independently owned and distributed. A plugin may de
 | Area | SDK responsibility | Plugin responsibility |
 | --- | --- | --- |
 | Core capabilities | Standards, validation and reusable public services. | Product- and platform-specific behavior. |
-| Commands | Own `open-data-products` and supported generic integration contracts. | Own its workflows and CLI interface, either independently or through an established SDK integration point. |
+| Commands | Own `open-data-products` and supported generic integration contracts. | Own an independent root command and its workflows. Existing SDK integration commands remain available for compatibility. |
 | MCP | Own its own server and tools. | Own its own MCP server, tools, handlers and safety classifications when MCP is offered. |
 | Workspace | Define discovery, opening, format and shared services. | Use those services and own data inside a documented plugin namespace. |
 | Connections | Own the shared registry, common setup, selection, validation and credential references. | Reuse compatible profiles; supply platform-specific fields and validation through a generic contract when needed. |
@@ -48,7 +48,7 @@ Separate packaging does not determine whether a plugin is open source or proprie
 
 Databricks names in this document are examples, not reserved SDK commands or required SDK code. Another plugin follows the same pattern using its own identifiers:
 
-1. Choose a unique plugin ID and distribution name. Choose an independent root command or a documented SDK integration point; the plugin owns its workflows.
+1. Choose a unique plugin ID and distribution name. Choose an independent root command; the plugin owns its workflows. Existing SDK integration entry points remain available for compatibility.
 2. Declare compatible SDK and plugin API versions in the plugin's distribution. Import only the public SDK services needed by the plugin.
 3. Open the existing workspace using `open_workspace()`. Request `plugin_data("acme-quality")` for plugin-owned files and use shared connections and LLM services only when needed.
 4. Select an existing connection by name and expected platform. If the platform is new, the plugin can provide a connection provider through the generic metadata contract when that contract is implemented. It must not require a plugin-named branch in SDK code.
@@ -166,6 +166,10 @@ connections:
 
 The SDK returns the validated settings as an immutable view and resolves the referenced token only when requested. The provider validates its own fields without contacting the service. The SDK rejects credential-like keys in `settings`; credential references belong in `auth`.
 
+### Shared command and MCP helpers
+
+The SDK provides public helpers in `open_data_products.plugins`: `default_environment_file`, `load_environment_file`, `confirm_action`, `safe_terminal_text`, `mcp_json_envelope` and `guard_mcp_handler`. They provide shared environment-file validation, terminal-safe display and sanitized MCP error responses without requiring plugins to import private SDK modules. Environment loading does not override existing variables. These helpers are development API until released; they do not yet make Jira Basic-auth profiles selectable through `workspace.connections`.
+
 ### LLM configuration and generation
 
 ```python
@@ -223,6 +227,47 @@ connection.require_write_access()
 # Plugin-owned: check entitlement, validate review and digest,
 # authenticate, execute the Ontos action and report its outcome.
 ```
+
+The [plugin compatibility assessment](plugin-compatibility-assessment.md) records the tested components, limits and open design inputs.
+
+## Inputs for defining the reference plugin
+
+This section collects evidence, existing decisions and candidate acceptance criteria for defining the reference model and plugin. The independent command-root and naming conventions above are decisions; other implementation choices require design and verification. A useful reference would be independently installable, use a fictional platform and test service, contain no real credentials, and demonstrate the production plugin pattern without platform-specific SDK branches. A separate reference plugin now exists; these criteria remain inputs for assessing and extending it.
+
+| Topic | Input for the reference model |
+| --- | --- |
+| Identity | One unique marketplace ID and matching executable slug derived from the display name. Declare the Python distribution, import package, console script, provider ID, optional MCP server name and license product ID explicitly; they are separate identifiers even where their text is the same. Reserve names after normalization and check command collisions outside the marketplace too. |
+| Distribution | A Python distribution with `[project.scripts]` mapping its root command to its own entry point. Declare supported Python and SDK versions, including `open-data-products>=1.0,<2`, and check the separate plugin API major version at startup. Build and install wheels; native wheels, if used, require a supported-platform matrix. |
+| Standalone execution | The executable owns its command parser, help, errors and workflows. It imports only public SDK APIs and starts independently of other plugins; the SDK never imports or dispatches to the plugin by name. A plugin may call SDK library services. |
+| Shared services | Open an existing workspace through the public API. Use a plugin-owned namespace for local data; reuse named SDK-managed profiles and credential handles when the chosen auth type is supported. A new platform registers a generic connection provider as shown above; no platform-specific SDK dispatch is added. LLM configuration is shared only if the plugin needs it. |
+| Review and writes | Demonstrate a local review that binds the proposed operation, target and input to a digest; require an explicit execute decision and matching digest for simulated mutation. Enforce read-only profiles. A simulated destructive action also requires explicit confirmation. Report partial or unknown outcomes without blindly retrying. |
+| Licensing | Licensing is optional to the architecture. A commercial example must make the product identifier, activation, online entitlement checks, credential storage and failure behavior explicit, separate from platform credentials. The SDK and other plugins must remain usable when licensing is unavailable. Use a fake service in the reference tests. |
+| MCP | If supplied, the plugin owns its server and tool handlers and exposes it through its own root command, for example `example-plugin serve`. Define input schemas, safe/write/destructive classifications, read-only mode, bounded messages and redacted errors. A reviewed digest does not itself establish human approval. |
+| Assistant integration | Supply plugin-owned setup and capability skills and any host manifests, with instructions that distinguish installing a skill, installing a Python distribution, configuring MCP, platform authentication and commercial activation. |
+| Documentation | Include installation, version compatibility, commands, configuration, representative workflows, expected errors, supported platforms, licensing state and recovery steps. Clearly label mock integrations and development-only behavior. |
+
+### Candidate reference acceptance tests
+
+1. Build the reference wheel and install it with a supported SDK into an empty environment. Invoke its root command from outside the source checkout and check that installed imports resolve to the wheel. Reject an incompatible SDK and plugin API version clearly.
+2. Install two independently named plugins together. Verify their executables, workspace namespaces, connection profiles, licenses and MCP tools do not collide. Uninstall one and confirm the SDK and the other plugin still work and the remaining data is preserved. Exercise normalized distribution-name and executable-name collision checks separately.
+3. Verify opening a workspace and selecting a profile make no remote calls and resolve no credentials. Test missing, wrong-platform and read-only profiles; credential failures; duplicate providers; provider validation; and secret-free logs and errors.
+4. Exercise review, changed input or target, stale and matching digest, explicit execution, deletion confirmation, partial and uncertain outcomes, and recovery against a deterministic fake platform. Verify an SDK-only installation cannot perform the plugin's professional actions.
+5. Where provided, exercise MCP initialization, tool discovery and read-only filtering, malformed arguments, output bounds, secret and path redaction, entitlement failures and independent startup. Test packaging and integration with actual installed artifacts rather than only imports from source.
+6. Run supported Python and operating-system combinations in CI, including install, upgrade, uninstall and coexistence. Perform a separate opt-in test against an authorized disposable platform; passing fake-service tests does not prove live platform compatibility.
+
+### Evidence from the compatibility check
+
+A temporary fictional `sample-catalog` distribution was built and installed alongside the Databricks, Jira and Semantics development wheels and a simulated SDK 1.0.0 wheel. Its independently installed command selected a named fictional-platform profile through an entry-point provider and resolved a plugin-owned workspace path. After uninstalling it, the SDK and the other three plugins still imported and `pip check` passed. This demonstrates the basic provider and command boundary in that environment; it did not exercise the reference review, MCP, licensing, platform-write, collision-detection or supported-platform acceptance tests. The temporary example is a test fixture, not the reference plugin.
+
+### Current gaps before calling the pattern complete
+
+- Professional Databricks has an independent root command and MCP server and uses the shared SDK workspace API. Its package and SDK compatibility tests use development builds; live Ontos and production licensing remain release work.
+- Professional Jira has its own command and MCP server. Its existing Basic-auth profile is not yet selectable through the shared workspace connection service, whose generic provider flow currently supports bearer-token references. Jira Basic-auth integration remains plugin-owned; the SDK also retains its existing reviewed Jira delivery compatibility APIs pending a separate migration.
+- Professional Semantics uses SDK Semantics-specific integration hooks; independent operation and installed-wheel compatibility require continued verification.
+- A Professional OpenMetadata implementation was not located in the reviewed repositories. The open integration remains in scope; a professional product needs its own defined capabilities and implementation before compatibility can be tested.
+- The four reviewed AWS DataZone, Dawiso, GitHub and OpenSpec professional repositories contain skills and plans, not installable plugin runtimes. They cannot yet pass runtime or clean-wheel checks.
+- Marketplace name uniqueness and local executable collision detection are requirements; this document does not establish that either is implemented or enforced across marketplaces or machines.
+
 
 ## Implementation sequence and verification
 

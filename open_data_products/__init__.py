@@ -42,6 +42,12 @@ from .plugins import (
     load_unambiguous_yaml,
     resolve_product_contract,
     check_json_keys,
+    default_environment_file,
+    load_environment_file,
+    confirm_action,
+    safe_terminal_text,
+    mcp_json_envelope,
+    guard_mcp_handler,
 )
 
 from .plugin_contract import discover_plugins
@@ -347,6 +353,12 @@ __all__ = [
     "load_unambiguous_yaml",
     "resolve_product_contract",
     "check_json_keys",
+    "default_environment_file",
+    "load_environment_file",
+    "confirm_action",
+    "safe_terminal_text",
+    "mcp_json_envelope",
+    "guard_mcp_handler",
     "AWSDiscovery",
     "AWSDiscoveryError",
     "CatalogFacade",

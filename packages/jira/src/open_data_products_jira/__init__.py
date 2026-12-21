@@ -263,6 +263,28 @@ class JiraCloudAdapter:
             or (isinstance(total, int) and total > len(values)),
         }
 
+    def get_issue(self, key: str) -> dict:
+        """Read a Jira issue by its key."""
+        if not isinstance(key, str) or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_]{0,63}-[0-9]+", key
+        ):
+            raise IntegrationError("Invalid Jira issue key")
+        return self._request("GET", "issue/" + quote(key, safe=""))
+
+    def search_issues(self, jql: str, *, limit: int = 50) -> dict:
+        """Search Jira issues using a bounded JQL query."""
+        if not isinstance(jql, str) or not jql.strip() or len(jql) > 4096:
+            raise IntegrationError("A JQL query of at most 4096 characters is required")
+        if (
+            not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or not 1 <= limit <= 100
+        ):
+            raise IntegrationError("Search limit must be between 1 and 100")
+        return self._request(
+            "GET", "search/jql?" + urlencode({"jql": jql, "maxResults": limit})
+        )
+
     def _request(self, method: str, path: str, body: Optional[dict] = None) -> dict:
         email, token = self._credentials()
         encoded = base64.b64encode((email + ":" + token).encode()).decode("ascii")
