@@ -562,7 +562,10 @@ def build_assessment(
             "NFKC, case folding and whitespace collapsing to query and labels."
         ),
         "profileSchema": PROFILE_SCHEMA,
-        "artifact": {"reference": artifact_reference, "version": "1.0"},
+        "artifact": {
+            "reference": artifact_reference,
+            "version": artifact["format_version"],
+        },
         "scope": {
             "kind": "observedSample",
             "description": "Fields observed in the supplied JSON sample",

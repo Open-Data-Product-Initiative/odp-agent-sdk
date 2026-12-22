@@ -90,6 +90,24 @@ results and identifies the model and configured generation provider.
 For products saved against the earlier 4.3 draft, move each source map key
 into the corresponding list item as its `id` before analysis.
 
+The plugin's JSON artifact (format version 1.1) starts with an optional dataset
+description and a `fields` array. Each entry pairs the original payload field
+and its path with its dataset description, mapping status and matched concept.
+The concept includes its vocabulary label, URI and returned definitions.
+An unresolved field has a null matched concept. A selected concept with no
+returned definition is explicitly marked `none_returned`. Proposed mappings
+remain proposals. This is the plugin's JSON format inside the ODPS envelope.
+
+Use `--payload-schema payload.schema.json` with `analyze` or `export` to
+supply dataset meanings from JSON Schema `description` annotations. For
+example, an array of records can document its rate field at
+`items.properties.rate.description`. The exporter reads descriptions along
+inline `properties` and `items` paths for observed fields. It does not resolve
+references or select schema composition branches. Missing descriptions remain
+null. Providing this file supplies export metadata; its contents are not sent
+to the vocabulary or model services. The JSON keeps the mappings and unresolved
+paths for programmatic use. Export also accepts the earlier 1.0 artifact.
+
 Inline JSON semantics is the default. `--placement inline|external` selects
 where the semantic document goes; `--format` selects its ODPS media type.
 For example, to reference an external Turtle document, add

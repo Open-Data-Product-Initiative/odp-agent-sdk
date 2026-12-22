@@ -864,6 +864,10 @@ def serialize_semantics(artifact, format):
                     ),
                 )
             )
+    if artifact.get("fields"):
+        from rdflib.namespace import DCTERMS
+
+        graph.add((root, DCTERMS.description, Literal(_payload_description(artifact))))
     for path in artifact["unresolved_paths"]:
         graph.add((root, vocab.unresolvedPath, Literal(path)))
     for mapping in artifact["mappings"]:
@@ -923,6 +927,8 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
         if inline
         else {"$ref": artifact_reference}
     )
+    if inline and artifact.get("fields"):
+        profile = {"description": _payload_description(artifact), **profile}
     snippet = {
         "product": {
             "semantics": {
@@ -947,7 +953,135 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
     return snippet
 
 
-def _semantic_document(report, decisions=None, generated_at=None):
+def _schema_description(schema, path):
+    """Read description annotations on inline JSON Schema properties and array items."""
+    node = schema
+    for token in path.split("/")[1:]:
+        if not isinstance(node, dict):
+            return None
+        name = token.replace("~2", "*").replace("~1", "/").replace("~0", "~")
+        properties = node.get("properties", {})
+        if not isinstance(properties, dict):
+            raise ValueError("Invalid properties in payload schema")
+        node = node.get("items") if token == "*" else properties.get(name)
+    return node.get("description") if isinstance(node, dict) else None
+
+
+def _matched_concept(mapping, field):
+    candidate = next(
+        (
+            c
+            for c in field.get("candidates", [])
+            if c.get("uri", c.get("conceptUri")) == mapping["concept_uri"]
+        ),
+        {},
+    )
+    evidence = [e for e in candidate.get("evidence", []) if isinstance(e, dict)]
+    label = candidate.get("label") or next(
+        (
+            e["label"]
+            for e in evidence
+            if isinstance(e.get("label"), str) and e["label"]
+        ),
+        None,
+    )
+    definitions = []
+    for entry in evidence:
+        if isinstance(entry.get("definition"), str) and entry["definition"].strip():
+            item = {
+                k: entry[k]
+                for k in ("definition", "definition_language", "graph")
+                if isinstance(entry.get(k), str) and entry[k]
+            }
+            if item not in definitions:
+                definitions.append(item)
+    return {
+        "label": label,
+        "uri": mapping["concept_uri"],
+        "definition_status": "provided" if definitions else "none_returned",
+        "vocabulary_definitions": definitions,
+    }
+
+
+def _described_document(document, report, payload_schema=None):
+    """Explain the payload and vocabulary decisions using their separate evidence."""
+    previous = {
+        f["payload_path"]: f["payload_description"] for f in document.get("fields", [])
+    }
+    if payload_schema is not None and not isinstance(payload_schema, dict):
+        raise ValueError("Expected a JSON Schema object for the payload")
+    description = (payload_schema or {}).get("description", document.get("description"))
+    fields = []
+    mappings = {m["structural_path"]: m for m in document["mappings"]}
+    for field in report["fields"]:
+        path = field.get("structural_path", field.get("path"))
+        token = path.rsplit("/", 1)[-1]
+        name = (
+            None
+            if token == "*"
+            else token.replace("~2", "*").replace("~1", "/").replace("~0", "~")
+        )
+        annotation = _schema_description(payload_schema, path)
+        mapping = mappings.get(path)
+        fields.append(
+            {
+                "payload_field": name,
+                "payload_path": path,
+                "payload_description": (
+                    annotation
+                    if isinstance(annotation, str) and annotation.strip()
+                    else previous.get(path)
+                ),
+                "mapping_status": mapping["decision"] if mapping else "unresolved",
+                "matched_concept": (
+                    _matched_concept(mapping, field) if mapping else None
+                ),
+            }
+        )
+    technical = {
+        k: v
+        for k, v in document.items()
+        if k not in ("description", "fields", "format_version")
+    }
+    overview = (
+        {"description": description}
+        if isinstance(description, str) and description.strip()
+        else {}
+    )
+    return {**overview, "fields": fields, "format_version": "1.1", **technical}
+
+
+def _payload_description(document):
+    sections = [document["description"]] if document.get("description") else []
+    for field in document["fields"]:
+        term = (
+            field["payload_field"]
+            if field["payload_field"] is not None
+            else "Array item"
+        )
+        lines = [
+            f"{term} ({field['payload_path']})",
+            "Dataset meaning: " + (field["payload_description"] or "Undocumented."),
+        ]
+        concept = field["matched_concept"]
+        if concept is None:
+            lines.append("Vocabulary match: unresolved.")
+        else:
+            label, uri = concept["label"], concept["uri"]
+            target = f"{label} ({uri})" if label else uri
+            lines.append(f"{field['mapping_status'].capitalize()} concept: {target}")
+            definitions = dict.fromkeys(
+                e["definition"] for e in concept["vocabulary_definitions"]
+            )
+            lines.extend(
+                "Vocabulary definition: " + text
+                for text in definitions or ["none returned."]
+            )
+        sections.append("\n".join(lines))
+    return "\n\n".join(sections)
+
+
+def _semantic_document(report, decisions=None, generated_at=None, payload_schema=None):
     """Produce a semantic document from analysis and optional decisions."""
     if (
         report.get("report_version") != "1.0"
@@ -1078,6 +1212,7 @@ def _semantic_document(report, decisions=None, generated_at=None):
         "mappings": mappings,
         "unresolved_paths": unresolved,
     }
+    artifact = _described_document(artifact, report, payload_schema)
     artifact_schema = json.loads(
         (Path(__file__).parent / "data" / "semantic-document.schema.json").read_text(
             encoding="utf-8"
@@ -1160,9 +1295,10 @@ def export_semantics(
     inline=False,
     format="application/json",
     generated_at=None,
+    payload_schema=None,
 ):
     """Produce a semantic document and an ODPS 4.3 development snippet."""
-    artifact = _semantic_document(report, decisions, generated_at)
+    artifact = _semantic_document(report, decisions, generated_at, payload_schema)
     snippet = _semantic_snippet(artifact, artifact_reference, inline, format)
     semantics = snippet["product"]["semantics"]
     _add_vocabulary_sources(semantics, report, semantics["payloads"]["default"])
