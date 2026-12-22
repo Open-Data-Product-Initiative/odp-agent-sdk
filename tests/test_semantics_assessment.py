@@ -117,6 +117,14 @@ def test_report_records_direct_and_llm_searches_and_metrics():
         schema, format_checker=jsonschema.FormatChecker()
     ).validate(output)
     phases = {p["id"]: p for p in output["process"]["phases"]}
+    assert "automatic-selection" not in phases
+    rows, snippet = core.export_semantics(report, inline=True, json_layout="fields")
+    assert (
+        json.loads(snippet["product"]["semantics"]["payloads"]["default"]["spec"])
+        == rows
+    )
+    assert rows == core.field_meanings(core._semantic_document(report), output)
+    assert rows[0]["confidence"] == 80
     assert (
         phases["direct-exact"]["fieldResults"][0]["searches"][0]["candidateCount"] == 0
     )
@@ -616,8 +624,8 @@ def test_export_does_not_propose_partially_searched_candidate(tmp_path, monkeypa
             "default"
         ]["spec"]
     )
-    assert artifact["mappings"] == []
-    assert artifact["unresolved_paths"] == ["/wind"]
+    assert artifact[0]["source_term"] == "wind"
+    assert artifact[0]["url"] is None
 
 
 def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch):
@@ -669,12 +677,8 @@ def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch)
             "default"
         ]["spec"]
     )
-    assert result["mappings"][0]["concept_uri"] == "urn:b"
-    assert result["mappings"][0]["decision"] == "accepted"
-    assert result["fields"][0]["matched_concept"]["uri"] == "urn:b"
-    assert result["fields"][0]["mapping_status"] == "accepted"
-    assert result["mappings"][0]["confidence"] == 100
-    assert result["mappings"][0]["selection"] == "explicit"
+    assert result[0]["url"] == "urn:b"
+    assert result[0]["confidence"] is None
     assert profile["fields"][0]["candidates"][1]["evidence"][0]["label"] == "wind"
 
 
@@ -747,6 +751,8 @@ def test_export_without_decisions_preserves_semantic_document(tmp_path, monkeypa
                 "export",
                 "--report",
                 "report.json",
+                "--json-layout",
+                "detailed",
                 "--placement",
                 "inline",
                 "--snippet",
@@ -866,3 +872,74 @@ def test_inline_description_explains_payload_and_distinguishes_vocabulary():
     assert "Proposed concept: wind speed (urn:wind)" in text
     assert "Vocabulary definition: Vocabulary definition" in text
     assert "Internal counter." in text and "Vocabulary match: unresolved" in text
+
+
+def test_reader_json_adds_paths_only_for_repeated_names():
+    fields = [
+        {
+            "payload_field": name,
+            "payload_path": path,
+            "payload_description": desc,
+            "matched_concept": concept,
+        }
+        for name, path, desc, concept in [
+            ("status", "/order/status", "Order state.", None),
+            (
+                "year",
+                "/year",
+                "Calendar year.",
+                {"label": "year", "uri": "urn:year", "vocabulary_definitions": []},
+            ),
+            ("status", "/billing/status", "Billing state.", None),
+        ]
+    ]
+    rows = core.field_meanings({"fields": fields}, {"fields": []})
+    keys = ["source_term", "found_semantic_term", "description", "url", "confidence"]
+    assert [list(row) for row in rows] == [
+        keys + ["source_path"],
+        keys,
+        keys + ["source_path"],
+    ]
+    assert rows[0]["source_path"] == "/order/status"
+    assert rows[2]["source_path"] == "/billing/status"
+    assert rows[0]["url"] is rows[0]["found_semantic_term"] is None
+    assert rows[1] == dict(
+        zip(keys, ["year", "year", "Calendar year.", "urn:year", None])
+    )
+
+
+def test_reader_confidence_belongs_to_selected_field_and_concept():
+    fields = [
+        {
+            "payload_field": "status",
+            "payload_path": path,
+            "payload_description": "Status of this record.",
+            "matched_concept": {"label": "status", "uri": "urn:a"},
+        }
+        for path in ["/billing/status", "/order/status"]
+    ]
+    scale = {"minimum": 0, "maximum": 100}
+    lexical = {"kind": "lexicalSimilarity", "value": 100, "scale": scale}
+    model = {"kind": "modelEstimate", "value": 0, "scale": scale}
+    report = {
+        "fields": [
+            {
+                "path": "/billing/status",
+                "candidates": [
+                    {"conceptUri": "urn:a", "scores": [lexical]},
+                    {"conceptUri": "urn:b", "scores": [dict(model, value=89)]},
+                ],
+            },
+            {
+                "path": "/order/status",
+                "candidates": [
+                    {"conceptUri": "urn:a", "scores": [lexical, model]},
+                ],
+            },
+        ]
+    }
+    rows = core.field_meanings({"fields": fields}, report)
+    assert [(row["source_path"], row["confidence"]) for row in rows] == [
+        ("/billing/status", None),
+        ("/order/status", 0),
+    ]
