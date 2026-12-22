@@ -100,7 +100,15 @@ class _QuotedTimestamp(str):
 
 
 class _SemanticsDumper(yaml.SafeDumper):
-    pass
+    """Render multiline text, including inline semantic documents, as YAML blocks."""
+
+
+_SemanticsDumper.add_representer(
+    str,
+    lambda dumper, value: dumper.represent_scalar(
+        "tag:yaml.org,2002:str", value, style="|" if "\n" in value else None
+    ),
+)
 
 
 _SemanticsDumper.add_representer(

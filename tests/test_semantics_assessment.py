@@ -214,6 +214,7 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         == 0
     )
     assert len(builds) == 1
+    assert "spec: |\n" in Path("enriched.yaml").read_text()
     enriched_semantics = yaml.safe_load(Path("enriched.yaml").read_text())["product"][
         "semantics"
     ]
