@@ -20,6 +20,7 @@ from .core import (
     search_concepts,
     serialize_semantics,
     _semantic_snippet,
+    _add_vocabulary_sources,
     _semantic_document,
     _now,
     _professional_scorer,
@@ -74,6 +75,10 @@ def _validate_product(product):
         raise ValueError(
             "Product does not match the pinned ODPS 4.3 development schema"
         )
+
+    sources = product["product"].get("semantics", {}).get("sources", [])
+    if len({s["id"] for s in sources}) != len(sources):
+        raise ValueError("Duplicate semantic source id")
 
 
 def _product_context(product):
@@ -241,6 +246,7 @@ def _write_odps(
     assessment_reference=None,
     document=None,
     serialized_document=None,
+    assessment=None,
 ):
     """Write an ODPS development output without changing its source."""
     snippet = Path(output_path).resolve()
@@ -296,8 +302,14 @@ def _write_odps(
         semantics["generatedAt"] = odps["product"]["semantics"]["generatedAt"]
         payloads = semantics.setdefault("payloads", {})
         payloads["default"] = odps["product"]["semantics"]["payloads"]["default"]
-        _validate_product(product)
         odps = product
+    semantics = odps["product"]["semantics"]
+    profile = semantics["payloads"]["default"]
+    _add_vocabulary_sources(
+        semantics, assessment or report, profile.get("artifact", profile)
+    )
+    if args.product:
+        _validate_product(odps)
     if inline:
         _write(snippet, _serialize_odps(snippet, odps))
         return odps
@@ -591,7 +603,10 @@ def run(args):
                                     config_path=args.llm_config
                                 )
                                 client = create_generation_client(settings)
-                                model_used[:] = [settings.model]
+                                model_used[:] = [
+                                    settings.model,
+                                    getattr(settings, "provider", None),
+                                ]
                                 llm_client.append((client, settings.model))
                             return llm_client[0]
 
@@ -704,6 +719,7 @@ def run(args):
                     ),
                     model=model_used[0] if model_used else None,
                     artifact=document,
+                    provider=model_used[1] if model_used else None,
                 )
                 if (
                     args.derived_context
@@ -743,6 +759,7 @@ def run(args):
                                 assessment_reference=assessment_reference,
                                 document=document,
                                 serialized_document=profile_text,
+                                assessment=assessment,
                             )
                             product_created = True
                             if args.placement == "external":

@@ -1087,6 +1087,71 @@ def _semantic_document(report, decisions=None, generated_at=None):
     return artifact
 
 
+def _vocabulary_endpoints(report):
+    """Yield vocabulary operations whose source can be identified."""
+    if "process" in report:
+        for phase in report["process"].get("phases", []):
+            for field in phase.get("fieldResults", []):
+                for search in field.get("searches", []):
+                    if search.get("source") and search["status"] != "notRun":
+                        yield search.get("searchMethod"), search["source"]
+        return
+    for field in report.get("fields", []):
+        if field.get("status") == "not_searched":
+            continue
+        for search in (field, *field.get("alternative_searches", [])):
+            if report.get("exact_service") and search.get("exact_search_status") in (
+                "completed",
+                "truncated",
+                "failed",
+            ):
+                yield "exactLabel", report["exact_service"]
+            if (
+                report.get("service")
+                and not search.get("broad_offline_miss")
+                and (
+                    report.get("workflow") != "exact_then_broad"
+                    or search.get("search_stage") == "broad"
+                )
+            ):
+                yield "broad", report["service"]
+
+
+def _add_vocabulary_sources(semantics, report, artifact):
+    """Link recorded vocabulary endpoints to the generated payload."""
+    sources = semantics.get("sources", [])
+    used = []
+    for method, endpoint in dict.fromkeys(_vocabulary_endpoints(report)):
+        if method == "exactLabel":
+            base, name = "skos", "SKOS preferred-label lookup (SPARQL)"
+        elif method == "broad":
+            base, name = "vocabularySearch", "Vocabulary search API"
+            endpoint = endpoint.rstrip("/") + "/search"
+        else:
+            continue
+        match = next((s for s in sources if s.get("apiURL") == endpoint), None)
+        if match is None:
+            ids = {s["id"] for s in sources}
+            source_id = base
+            suffix = 2
+            while source_id in ids:
+                source_id = f"{base}{suffix}"
+                suffix += 1
+            match = {
+                "id": source_id,
+                "name": name,
+                "type": "vocabulary-service",
+                "apiURL": endpoint,
+            }
+            sources.append(match)
+        if match["id"] not in used:
+            used.append(match["id"])
+    if used:
+        semantics["sources"] = sources
+        if "$ref" not in artifact:
+            artifact["sources"] = used
+
+
 def export_semantics(
     report,
     decisions=None,
@@ -1098,4 +1163,7 @@ def export_semantics(
 ):
     """Produce a semantic document and an ODPS 4.3 development snippet."""
     artifact = _semantic_document(report, decisions, generated_at)
-    return artifact, _semantic_snippet(artifact, artifact_reference, inline, format)
+    snippet = _semantic_snippet(artifact, artifact_reference, inline, format)
+    semantics = snippet["product"]["semantics"]
+    _add_vocabulary_sources(semantics, report, semantics["payloads"]["default"])
+    return artifact, snippet

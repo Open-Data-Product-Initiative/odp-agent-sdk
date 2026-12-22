@@ -82,6 +82,14 @@ open-data-products semantics analyze --payload payload.json \
   --output report.json
 ```
 
+The generated product lists the vocabulary services used in
+`product.semantics.sources`. Each service has an ID, name, type and API URL.
+Inline payload artifacts refer to these IDs. External artifact references
+remain standalone. The assessment report distinguishes service and cached
+results and identifies the model and configured generation provider.
+For products saved against the earlier 4.3 draft, move each source map key
+into the corresponding list item as its `id` before analysis.
+
 Inline JSON semantics is the default. `--placement inline|external` selects
 where the semantic document goes; `--format` selects its ODPS media type.
 For example, to reference an external Turtle document, add

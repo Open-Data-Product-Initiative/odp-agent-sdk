@@ -130,7 +130,7 @@ def _field_search(path, item):
 
 
 def build_assessment(
-    report, artifact_reference, artifact, context_source=None, model=None
+    report, artifact_reference, artifact, context_source=None, model=None, provider=None
 ):
     """Build an assessment using recorded results, never payload values."""
     mappings = {m["structural_path"]: m for m in artifact["mappings"]}
@@ -548,6 +548,10 @@ def build_assessment(
             )
         )
         context["pathNotation"] = PATH_NOTATION
+    if provider:
+        for phase in phases:
+            if "model" in phase:
+                phase["model"]["provider"] = provider
     result = {
         "reportType": "odps-semantic-assessment-report",
         "reportVersion": "1.0-draft",
