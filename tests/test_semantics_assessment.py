@@ -671,6 +671,8 @@ def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch)
     )
     assert result["mappings"][0]["concept_uri"] == "urn:b"
     assert result["mappings"][0]["decision"] == "accepted"
+    assert result["fields"][0]["matched_concept"]["uri"] == "urn:b"
+    assert result["fields"][0]["mapping_status"] == "accepted"
     assert result["mappings"][0]["confidence"] == 100
     assert result["mappings"][0]["selection"] == "explicit"
     assert profile["fields"][0]["candidates"][1]["evidence"][0]["label"] == "wind"
@@ -826,3 +828,41 @@ def test_unlimited_search_processes_fields_without_deadline(monkeypatch):
     result = core.analyze_payload({"a": 1, "b": 2}, "https://example.test", search)
     assert seen == ["a", "b"]
     assert result["partial"] is False
+
+
+def test_inline_description_explains_payload_and_distinguishes_vocabulary():
+    report = core.analyze_payload(
+        {"windSpeed": 10, "unmapped": 1},
+        "https://example.org",
+        search=lambda term, endpoint: {
+            "candidates": (
+                [candidate("urn:wind", "wind speed")]
+                if term.lower() == "wind speed"
+                else []
+            )
+        },
+    )
+    payload_schema = {
+        "properties": {
+            "windSpeed": {"description": "Hourly mean in m/s."},
+            "unmapped": {"description": "Internal counter."},
+        }
+    }
+    document, snippet = core.export_semantics(
+        report, inline=True, payload_schema=payload_schema
+    )
+    text = snippet["product"]["semantics"]["payloads"]["default"]["description"]
+    fields = {f["payload_field"]: f for f in document["fields"]}
+    assert fields["windSpeed"]["matched_concept"]["label"] == "wind speed"
+    assert (
+        fields["windSpeed"]["matched_concept"]["vocabulary_definitions"][0][
+            "definition"
+        ]
+        == "Vocabulary definition"
+    )
+    assert fields["unmapped"]["payload_description"] == "Internal counter."
+    assert fields["unmapped"]["matched_concept"] is None
+    assert "windSpeed (/windSpeed)" in text and "Hourly mean in m/s." in text
+    assert "Proposed concept: wind speed (urn:wind)" in text
+    assert "Vocabulary definition: Vocabulary definition" in text
+    assert "Internal counter." in text and "Vocabulary match: unresolved" in text
