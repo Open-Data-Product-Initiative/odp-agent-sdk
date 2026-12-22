@@ -178,7 +178,7 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
     existing_semantics = {
         "productSemantics": {"format": "application/json", "spec": "{}"},
-        "sources": {"glossary": {"name": "Enterprise glossary"}},
+        "sources": [{"id": "glossary", "name": "Enterprise glossary"}],
     }
     product["product"]["semantics"] = existing_semantics
     Path("product.yaml").write_text(yaml.safe_dump(product))
@@ -218,10 +218,15 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         "semantics"
     ]
     assert (
-        enriched_semantics["productSemantics"]
-        == existing_semantics["productSemantics"]
+        enriched_semantics["productSemantics"] == existing_semantics["productSemantics"]
     )
-    assert enriched_semantics["sources"] == existing_semantics["sources"]
+    assert enriched_semantics["sources"][0] == existing_semantics["sources"][0]
+    assert [item["id"] for item in enriched_semantics["sources"]] == [
+        "glossary",
+        "skos",
+    ]
+    assert enriched_semantics["sources"][1]["apiURL"] == "https://example.org/sparql"
+    assert enriched_semantics["payloads"]["default"]["artifact"]["sources"] == ["skos"]
     profile = enriched_semantics["payloads"]["default"]
     assert profile["report"]["$ref"] == "report.json"
     result = json.loads(Path("report.json").read_text())

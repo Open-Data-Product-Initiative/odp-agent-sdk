@@ -121,6 +121,10 @@ def test_export_requires_explicit_matching_review_and_validates_draft():
     assert snippet["product"]["semantics"]["payloads"]["default"] == {
         "$ref": "payload.json"
     }
+    assert snippet["product"]["semantics"]["sources"] == [{
+        "id": "vocabularySearch", "type": "vocabulary-service",
+        "name": "Vocabulary search API", "apiURL": "https://example.test/search",
+    }]
     decisions["decisions"][0]["uri"] = "urn:unrelated"
     with pytest.raises(ValueError, match="reported candidate"):
         core.export_semantics(report, decisions, "payload.json")
