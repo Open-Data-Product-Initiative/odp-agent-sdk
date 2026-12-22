@@ -90,7 +90,7 @@ results and identifies the model and configured generation provider.
 For products saved against the earlier 4.3 draft, move each source map key
 into the corresponding list item as its `id` before analysis.
 
-The plugin's JSON artifact (format version 1.1) starts with an optional dataset
+The detailed JSON artifact produced by analysis (format version 1.1) starts with an optional dataset
 description and a `fields` array. Each entry pairs the original payload field
 and its path with its dataset description, mapping status and matched concept.
 The concept includes its vocabulary label, URI and returned definitions.
@@ -105,7 +105,7 @@ example, an array of records can document its rate field at
 inline `properties` and `items` paths for observed fields. It does not resolve
 references or select schema composition branches. Missing descriptions remain
 null. Providing this file supplies export metadata; its contents are not sent
-to the vocabulary or model services. The JSON keeps the mappings and unresolved
+to the vocabulary or model services. The detailed JSON keeps the mappings and unresolved
 paths for programmatic use. Export also accepts the earlier 1.0 artifact.
 
 Inline JSON semantics is the default. `--placement inline|external` selects
@@ -148,7 +148,8 @@ exact phase searches preferred labels in the selected language only; a missing
 match in that language does not prove there is no matching concept.
 
 The separately installed and activated [professional Semantics extension](https://github.com/Maysano/professional-semantics) is required for `--llm`. Add `--llm` to assess ambiguous exact results and broad-search results with the
-SDK's configured model. `--llm` also enables an extra search round. For fields
+SDK's configured model. When the caller supplies domain context or product details,
+the model also checks single exact matches against that context. `--llm` also enables an extra search round. For fields
 without candidates, or whose candidates the model
 rejects, it suggests at most two alternative search terms per field.
 The extension searches each alternative against the same configured vocabulary
@@ -321,6 +322,24 @@ matches, failed assessments and missing matches remain in `unresolved_paths`.
 The output is usable as a draft semantic description without a review step; the
 report preserves candidate evidence and any uncalibrated model assessment.
 
+By default, JSON export writes one object per observed field. Each object gives
+the `source_term`, the vocabulary label in `found_semantic_term`, a
+`description`, the concept `url`, and `confidence`, in that order. When a field
+name occurs at several structural paths, each occurrence also has a trailing
+`source_path`. The description combines the dataset annotation with available
+vocabulary definitions. If neither exists, a model explanation for that
+selected concept can supply the description. Unresolved fields retain their
+dataset description and have null vocabulary label, URL and confidence.
+
+Confidence is the model's estimate of how well the selected concept describes
+this field, on a 0–100 scale. It is null when the report has no model estimate
+for that field and concept. The report records the model, method and calibration
+status. Lexical similarity is recorded separately in the detailed evidence.
+For the mapping document with discovery and review decisions, use
+`semantics export --json-layout detailed`. Python callers of `export_semantics`
+can request the reader format with `json_layout="fields"`; the Python default
+remains the detailed document.
+
 To save an external semantic document and a snippet with a relative `$ref`:
 
 ```sh
@@ -346,7 +365,7 @@ ODPS product. The output filename must not exist.
 The supported `--format` values match the ODPS 4.3 development draft:
 `text/turtle`, `application/rdf+xml`, `application/ld+json`,
 `application/n-triples`, `application/trig`, `application/n-quads`,
-`application/json` and `application/yaml`. JSON and YAML use the extension's
+`application/json` and `application/yaml`. Detailed JSON and YAML use the extension's
 mapping model; the six RDF serializations use the same field-to-concept mapping
 as an RDF graph. The RDF vocabulary is defined by the extension under
 `urn:odp-sdk:semantics:v1:`; it is not an ODPS-standardized mapping vocabulary.

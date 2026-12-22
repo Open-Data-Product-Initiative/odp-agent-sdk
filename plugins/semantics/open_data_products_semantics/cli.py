@@ -15,7 +15,7 @@ import jsonschema
 from .core import (
     analyze_payload,
     analyze_two_stage,
-    export_semantics,
+    field_meanings,
     load_json,
     search_concepts,
     serialize_semantics,
@@ -278,18 +278,16 @@ def _write_odps(
         ref = os.path.relpath(artifact, snippet.parent).replace(os.sep, "/")
         ref = "/".join(quote(part, safe="-._~") for part in ref.split("/"))
     if document is None:
-        document, odps = export_semantics(
-            report,
-            decisions,
-            ref,
-            inline=inline,
-            format=args.format,
-            payload_schema=payload_schema,
+        document = _semantic_document(report, decisions, payload_schema=payload_schema)
+    if (
+        args.semantics_action == "export"
+        and args.format == "application/json"
+        and args.json_layout == "fields"
+    ):
+        serialized_document = serialize_semantics(
+            field_meanings(document, report), args.format
         )
-    else:
-        odps = _semantic_snippet(
-            document, ref, inline, args.format, serialized_document
-        )
+    odps = _semantic_snippet(document, ref, inline, args.format, serialized_document)
     if assessment_reference:
         payloads = odps["product"]["semantics"]["payloads"]
         payloads["default"] = {

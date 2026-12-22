@@ -1,6 +1,7 @@
 """Bounded vocabulary search, sample analysis and reviewed draft export."""
 
 import datetime
+from collections import Counter
 import concurrent.futures
 import copy
 import json
@@ -746,6 +747,7 @@ def analyze_two_stage(
         _parallel_workers=parallel_workers,
     )
     initial[0] = False
+    has_context = bool(context and context.strip())
     if review or suggest:
         context, context_info = workflow._payload_llm_context(report["fields"], context)
         report["llm_context"] = context_info
@@ -778,7 +780,8 @@ def analyze_two_stage(
             if limitation not in report["limitations"]:
                 report["limitations"].append(limitation)
         if field["status"] == "needs_review" and (
-            stage["search_stage"] == "broad"
+            has_context
+            or stage["search_stage"] == "broad"
             or len(field["candidates"]) != 1
             or stage["exact_search_status"] != "completed"
         ):
@@ -815,6 +818,72 @@ def _payload_llm_context(*args, **kwargs):
 def _expand_queries(*args, **kwargs):
     """Delegate compatibility calls to the authorized professional workflow."""
     return _professional_workflow()._expand_queries(*args, **kwargs)
+
+
+def _selected_confidence(field, uri):
+    if not uri:
+        return None
+    model = field.get("llm_assessment") or {}
+    if model.get("candidate_uri") == uri and model.get("status") == "suggested":
+        return model.get("confidence")
+    for candidate in field.get("candidates", []):
+        if candidate.get("conceptUri") != uri:
+            continue
+        for score in candidate.get("scores", []):
+            if score["kind"] == "modelEstimate":
+                low, high = score["scale"]["minimum"], score["scale"]["maximum"]
+                value = score["value"]
+                if low <= value <= high and high > low:
+                    return (
+                        value
+                        if (low, high) == (0, 100)
+                        else round(100 * (value - low) / (high - low), 2)
+                    )
+    return None
+
+
+def field_meanings(artifact, report):
+    """Render payload meanings with candidate-specific model confidence."""
+    counts = Counter(field["payload_field"] for field in artifact["fields"])
+    evidence = {
+        field.get("path", field.get("structural_path")): field
+        for field in report["fields"]
+    }
+    reasons = {
+        (result["path"], result["outcome"]["conceptUri"]): result["reason"]
+        for phase in report.get("process", {}).get("phases", [])
+        if phase["kind"] == "candidateAssessment" and phase.get("model")
+        for result in phase.get("fieldResults", [])
+        if result.get("outcome", {}).get("conceptUri") and result.get("reason")
+    }
+    rows = []
+    for field in artifact["fields"]:
+        term, path = field["payload_field"], field["payload_path"]
+        concept = field["matched_concept"] or {}
+        label = concept.get("label")
+        uri = concept.get("uri")
+        source = evidence.get(path, {})
+        model = source.get("llm_assessment") or {}
+        texts = [field.get("payload_description")]
+        texts.extend(d["definition"] for d in concept.get("vocabulary_definitions", []))
+        description = " ".join(
+            dict.fromkeys(t.strip() for t in texts if t and t.strip())
+        )
+        if not description and uri:
+            description = reasons.get((path, uri))
+            if not description and model.get("candidate_uri") == uri:
+                description = model.get("reason")
+        row = {
+            "source_term": term,
+            "found_semantic_term": label or None,
+            "description": description or "No description is documented.",
+            "url": uri,
+            "confidence": _selected_confidence(source, uri),
+        }
+        if counts[term] > 1:
+            row["source_path"] = path
+        rows.append(row)
+    return rows
 
 
 def serialize_semantics(artifact, format):
@@ -1296,10 +1365,17 @@ def export_semantics(
     format="application/json",
     generated_at=None,
     payload_schema=None,
+    json_layout="detailed",
 ):
     """Produce a semantic document and an ODPS 4.3 development snippet."""
     artifact = _semantic_document(report, decisions, generated_at, payload_schema)
-    snippet = _semantic_snippet(artifact, artifact_reference, inline, format)
+    if json_layout not in ("detailed", "fields"):
+        raise ValueError("Unsupported JSON export layout")
+    if json_layout == "fields" and format != "application/json":
+        raise ValueError("Field meanings require application/json")
+    content = field_meanings(artifact, report) if json_layout == "fields" else artifact
+    serialized = serialize_semantics(content, format) if inline else None
+    snippet = _semantic_snippet(artifact, artifact_reference, inline, format, serialized)
     semantics = snippet["product"]["semantics"]
     _add_vocabulary_sources(semantics, report, semantics["payloads"]["default"])
-    return artifact, snippet
+    return content, snippet

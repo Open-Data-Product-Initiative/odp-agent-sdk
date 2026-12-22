@@ -462,7 +462,7 @@ def build_assessment(
     automatic = []
     for field in report["fields"]:
         mapping = mappings.get(field["structural_path"])
-        if mapping and not mapping.get("llm_assessment"):
+        if mapping and mapping.get("selection") == "automatic":
             automatic.append(
                 {
                     "path": field["structural_path"],

@@ -163,6 +163,12 @@ def add_semantics_parser(subparsers):
             "--payload-schema",
             help="Local JSON Schema with dataset and field description annotations",
         )
+    export.add_argument(
+        "--json-layout",
+        choices=("fields", "detailed"),
+        default="fields",
+        help="JSON export layout (default: concise field meanings)",
+    )
     export.add_argument("--report", required=True)
     export.add_argument(
         "--decisions",
