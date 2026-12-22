@@ -410,7 +410,7 @@ def test_selectable_exact_method(monkeypatch):
 
 
 @pytest.mark.usefixtures("professional_semantics")
-def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
+def test_two_stage_uses_exact_first_and_reviews_with_context():
     from open_data_products_semantics.core import analyze_two_stage
 
     def candidate(uri, label):
@@ -444,11 +444,16 @@ def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
     def review(fields, context):
         llm_fields.extend(f["structural_path"] for f in fields)
         return {
+            "/temperature": {
+                "candidate_uri": "urn:temp",
+                "reason": "Temperature measurement",
+                "confidence": 80,
+            },
             "/wind": {
                 "candidate_uri": "urn:wind",
                 "reason": "Wind measurement",
                 "confidence": 75,
-            }
+            },
         }
 
     report = analyze_two_stage(
@@ -462,7 +467,7 @@ def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
     fields = {f["structural_path"]: f for f in report["fields"]}
     assert exact_calls == ["temperature", "wind"]
     assert broad_calls == ["wind"]
-    assert llm_fields == ["/wind"]
+    assert llm_fields == ["/temperature", "/wind"]
     assert fields["/temperature"]["search_stage"] == "exact"
     assert fields["/temperature"]["status"] == "needs_review"
     assert fields["/wind"]["llm_assessment"]["candidate_uri"] == "urn:wind"
@@ -495,7 +500,7 @@ def test_llm_rejects_hallucinated_uri_and_invalid_confidence():
     ]
 
     def hallucinate(prompt, model):
-        return '{"assessments":[{"field_id":"F1","candidate_id":"C99","confidence":90,"reason":"x"}]}'
+        return '{"assessments":[{"field_id":"F1","candidate_id":"C99", "suitability": "suitable", "relation": "equivalent","confidence":90,"reason":"x"}]}'
 
     result = assess_fields(fields, "test", hallucinate, "model")
     assert result["/x"]["status"] == "failed"
@@ -561,6 +566,8 @@ def test_llm_uses_untrusted_context_and_produces_auditable_suggestion():
                     {
                         "field_id": "F1",
                         "candidate_id": "C1",
+                        "suitability": "suitable",
+                        "relation": "equivalent",
                         "confidence": 72,
                         "reason": "Candidate describes wind measurement",
                     }
@@ -632,6 +639,8 @@ def test_cli_llm_is_opt_in_and_uses_configured_provider(tmp_path, monkeypatch, c
                         {
                             "field_id": "F1",
                             "candidate_id": "C2",
+                            "suitability": "suitable",
+                            "relation": "equivalent",
                             "confidence": 70,
                             "reason": "weather context",
                         }
@@ -902,6 +911,8 @@ def test_llm_can_use_product_context_without_payload_values(
                         {
                             "field_id": "F1",
                             "candidate_id": "C1",
+                            "suitability": "suitable",
+                            "relation": "equivalent",
                             "confidence": 80,
                             "reason": "weather",
                         }
@@ -1368,6 +1379,8 @@ def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
             {
                 "field_id": "F2",
                 "candidate_id": None,
+                "suitability": "no_suitable_candidate",
+                "relation": "unknown",
                 "confidence": 95,
                 "reason": "None found",
             }
@@ -1376,15 +1389,26 @@ def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
             {
                 "field_id": "F2",
                 "candidate_id": "C99",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 90,
                 "reason": "Unknown",
             }
         ],
         [
-            {"field_id": "F2", "candidate_id": "C1", "confidence": 90, "reason": "One"},
             {
                 "field_id": "F2",
                 "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
+                "confidence": 90,
+                "reason": "One",
+            },
+            {
+                "field_id": "F2",
+                "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 90,
                 "reason": "Duplicate",
             },
@@ -1394,6 +1418,8 @@ def test_semantics_analysis_allows_searches_after_thirty_seconds(monkeypatch):
             {
                 "field_id": "F2",
                 "candidate_id": ["C1"],
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 90,
                 "reason": "Invalid",
             }
@@ -1417,6 +1443,8 @@ def test_llm_invalid_field_does_not_discard_other_fields(bad_items):
             {
                 "field_id": "F1",
                 "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 80,
                 "reason": "First",
             },
@@ -1424,6 +1452,8 @@ def test_llm_invalid_field_does_not_discard_other_fields(bad_items):
             {
                 "field_id": "F3",
                 "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 90,
                 "reason": "Last",
             },
@@ -1449,18 +1479,24 @@ def test_llm_one_invalid_field_marks_partial_and_keeps_valid_suggestions():
             {
                 "field_id": "F1",
                 "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 80,
                 "reason": "First",
             },
             {
                 "field_id": "F2",
                 "candidate_id": None,
+                "suitability": "no_suitable_candidate",
+                "relation": "unknown",
                 "confidence": 95,
                 "reason": "Invalid",
             },
             {
                 "field_id": "F3",
                 "candidate_id": "C1",
+                "suitability": "suitable",
+                "relation": "equivalent",
                 "confidence": 90,
                 "reason": "Last",
             },
@@ -1756,6 +1792,8 @@ def test_derived_source_context_is_used_in_analysis(tmp_path, monkeypatch, condi
                     {
                         "field_id": "F1",
                         "candidate_id": "C1",
+                        "suitability": "suitable",
+                        "relation": "equivalent",
                         "confidence": 80,
                         "reason": "weather",
                     }

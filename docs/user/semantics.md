@@ -122,9 +122,11 @@ exact phase searches preferred labels in the selected language only; a missing
 match in that language does not prove there is no matching concept.
 
 The separately installed and activated [professional Semantics extension](https://github.com/Maysano/professional-semantics) is required for `--llm`. Add `--llm` to assess ambiguous exact results and broad-search results with the
-SDK's configured model. `--llm` also enables an extra search round. For fields
-without candidates, or whose candidates the model
-rejects, it suggests at most two alternative search terms per field.
+SDK's configured model. When product context is supplied, even a single exact
+label is assessed against that context. `--llm` also enables an extra search
+round. For fields without candidates, or whose candidates the model finds
+unsuitable, overly specific, overly broad, or uncertain, it suggests at most two
+alternative search terms per field.
 The extension searches each alternative against the same configured vocabulary
 service: exact SPARQL first, then broad search if needed. Expansion batches up to
 ten uncached exact terms in each SPARQL request. Each term keeps its own candidate
@@ -154,8 +156,12 @@ and graph identifiers are sent to the configured provider. Input values and the
 full payload are not sent. Treat context and field paths as potentially
 sensitive; choose an appropriate provider. Requests contain at most ten fields
 and 50 candidates; definitions are bounded. Candidate and context content are
-untrusted. The model proposes a listed candidate or none and returns a reason
-and an uncalibrated 0–100 estimate for a selected candidate. This is not a
+untrusted. The model classifies suitability and semantic relation separately;
+only a suitable candidate with an equivalent relation can be proposed. A
+related but unsuitable candidate is retained as review evidence, not selected.
+Missing or inconsistent structured responses cannot create a proposal. The
+model gives a reason and an uncalibrated 0–100 estimate for a selected
+candidate; an estimate is not used as an automatic cutoff. This is not a
 measured probability or an approved mapping. A failed or invalid assessment is
 marked failed and makes the report partial; other valid assessments in the same
 response are retained. If the whole response cannot be parsed or the model

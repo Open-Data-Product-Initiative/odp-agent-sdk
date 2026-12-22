@@ -778,7 +778,11 @@ def analyze_two_stage(
             if limitation not in report["limitations"]:
                 report["limitations"].append(limitation)
         if field["status"] == "needs_review" and (
-            stage["search_stage"] == "broad"
+            (
+                review is not None
+                and context_info["source"] == "provided_and_payload_structure"
+            )
+            or stage["search_stage"] == "broad"
             or len(field["candidates"]) != 1
             or stage["exact_search_status"] != "completed"
         ):
