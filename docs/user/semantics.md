@@ -353,9 +353,11 @@ snippet's location. The extension does not publish a product or infer Data Acces
 bindings.
 
 The snippet's semantics object is structurally checked against the bundled ODPS
-4.3 development schema based on revision `c190c4cd7a6c8d93638d60601a897e89d4dc9714`
-of the semantics source, with the proposed `generatedAt` semantics timestamp; the internal mapping object is checked against the
-extension's own schema before serialization. When `--product` is supplied, its
+4.3 development schema snapshot based on revision `c5bb79f` and subsequent
+local semantics alignment. The internal mapping object is checked against the
+extension's own schema before serialization. The 4.3 draft changes contract
+profiles from `contractVersion` and `contractURL` to `version` and `url`;
+updating a 4.2 version label alone does not migrate a product. When `--product` is supplied, its
 input and output are also checked against the pinned schema. These checks do not
 prove semantic correctness, verify access operations or fetch references.
 The draft may change. The plugin does not claim ODPS 4.2 compatibility, released
@@ -403,10 +405,11 @@ open-data-products semantics analyze --payload payload.json --llm \
   --placement external --output report.json
 ```
 
-The generated `product.semantics.generatedAt` records when the semantics object
-was constructed, independently of the assessment's `assessedAt`. The same
+The generated `product.semantics.generatedAt` records the latest generated
+update to the semantics object, independently of the assessment's `assessedAt`. The same
 instant appears as `generated_at` in the generated semantic document. This
-reflects construction of the semantics object, not updates to source data.
+does not assert that other profiles or vocabularies were generated or reviewed
+at that time, or that source data changed.
 
 The resulting payload profile has an `artifact` reference to the semantic
 document and a `report` reference to the process report. The default inline
@@ -420,6 +423,8 @@ a new analysis because the report does not retain a representative array index.
 The report follows the local, unreleased ODPS 4.3 draft and may change before
 approval. The extension bundles the draft schema as
 `data/assessment-report.schema.json`.
+The report's `profileSchema` is a draft URN identifying that profile; it is not
+a published schema download URL. Use a trusted local copy to validate it.
 
 The report describes observed field types, direct exact and broader searches,
 cache or service provenance where known, model query suggestions, searches for

@@ -21,8 +21,8 @@ import yaml
 from .cache import OfflineCacheMiss
 from ._retry import retry_once
 
-# Base revision; the bundled draft additionally proposes semantics.generatedAt.
-SCHEMA_REVISION = "c190c4cd7a6c8d93638d60601a897e89d4dc9714"
+# The bundled schemas are a snapshot of the unpublished ODPS 4.3 draft.
+SCHEMA_REVISION = "c5bb79f + local semantics alignment"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
 MAX_DEPTH = 30
@@ -897,6 +897,8 @@ def serialize_semantics(artifact, format):
 
 def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=None):
     """Wrap a validated semantic document in an ODPS semantics snippet."""
+    from .assessment import require_format_checker
+
     if format not in SEMANTIC_FORMATS:
         raise ValueError("Unsupported semantic document format")
     if not inline and (
@@ -939,7 +941,9 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
         "$defs": schema["$defs"],
         "$ref": "#/$defs/Semantics",
     }
-    jsonschema.Draft202012Validator(check).validate(snippet["product"]["semantics"])
+    jsonschema.Draft202012Validator(
+        check, format_checker=require_format_checker()
+    ).validate(snippet["product"]["semantics"])
     return snippet
 
 

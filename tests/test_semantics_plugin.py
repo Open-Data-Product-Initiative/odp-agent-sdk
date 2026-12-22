@@ -20,7 +20,7 @@ from open_data_products.cli import main
 
 
 def _product_fixture(name, description=None):
-    source = Path(__file__).resolve().parent / "fixtures" / "odps_v42_profiles.yaml"
+    source = Path(__file__).resolve().parent / "fixtures" / "odps_v43_profiles.yaml"
     product = yaml.safe_load(source.read_text())
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"

@@ -61,9 +61,16 @@ def _read_product(path):
 
 
 def _validate_product(product):
+    from .assessment import require_format_checker
+
     schema_path = Path(__file__).parent / "data" / "odps-4.3-development.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    if next(jsonschema.Draft202012Validator(schema).iter_errors(product), None):
+    if next(
+        jsonschema.Draft202012Validator(
+            schema, format_checker=require_format_checker()
+        ).iter_errors(product),
+        None,
+    ):
         raise ValueError(
             "Product does not match the pinned ODPS 4.3 development schema"
         )
@@ -125,16 +132,16 @@ def _check_product_semantics(product):
 
 def _assessed_artifact(report, report_path, decisions):
     """Load the assessed document and apply only explicit review decisions."""
-    from .assessment import FORMAT_CHECKER
+    from .assessment import require_format_checker
 
     schema = json.loads(
         (Path(__file__).parent / "data" / "assessment-report.schema.json").read_text(
             encoding="utf-8"
         )
     )
-    jsonschema.Draft202012Validator(schema, format_checker=FORMAT_CHECKER).validate(
-        report
-    )
+    jsonschema.Draft202012Validator(
+        schema, format_checker=require_format_checker()
+    ).validate(report)
     ref = urlsplit(report["artifact"]["reference"])
     if ref.scheme or ref.netloc or ref.query or ref.fragment:
         raise ValueError("Export requires a local JSON semantic artifact reference")

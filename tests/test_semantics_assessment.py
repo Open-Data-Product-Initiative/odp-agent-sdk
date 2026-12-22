@@ -32,6 +32,39 @@ def candidate(uri, label):
     }
 
 
+def test_date_time_checker_is_required(monkeypatch):
+    monkeypatch.setattr(
+        assessment, "FORMAT_CHECKER", jsonschema.FormatChecker(formats=[])
+    )
+    with pytest.raises(ValueError, match="rfc3339-validator"):
+        assessment.require_format_checker()
+
+
+def test_product_validation_rejects_invalid_generated_timestamp():
+    from open_data_products_semantics.cli import _validate_product
+
+    product = yaml.safe_load(
+        (Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml").read_text()
+    )
+    product["product"]["semantics"] = {
+        "generatedAt": "yesterday",
+        "payloads": {"default": {"format": "application/json"}},
+    }
+    with pytest.raises(ValueError, match="pinned ODPS"):
+        _validate_product(product)
+
+
+def test_product_validation_rejects_unmigrated_42_contract():
+    from open_data_products_semantics.cli import _validate_product
+
+    product = yaml.safe_load(
+        (Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml").read_text()
+    )
+    product["version"] = "4.3"
+    with pytest.raises(ValueError, match="pinned ODPS"):
+        _validate_product(product)
+
+
 @pytest.mark.usefixtures("professional_semantics")
 def test_report_records_direct_and_llm_searches_and_metrics():
     def exact(term):
@@ -139,10 +172,15 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.org\n    sparql_url: https://example.org/sparql\n"
     )
     Path("payload.json").write_text('{"wind":42}')
-    source = Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml"
+    source = Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml"
     product = yaml.safe_load(source.read_text())
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
+    existing_semantics = {
+        "productSemantics": {"format": "application/json", "spec": "{}"},
+        "sources": {"glossary": {"name": "Enterprise glossary"}},
+    }
+    product["product"]["semantics"] = existing_semantics
     Path("product.yaml").write_text(yaml.safe_dump(product))
     monkeypatch.setattr(
         sparql,
@@ -176,9 +214,15 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         == 0
     )
     assert len(builds) == 1
-    profile = yaml.safe_load(Path("enriched.yaml").read_text())["product"]["semantics"][
-        "payloads"
-    ]["default"]
+    enriched_semantics = yaml.safe_load(Path("enriched.yaml").read_text())["product"][
+        "semantics"
+    ]
+    assert (
+        enriched_semantics["productSemantics"]
+        == existing_semantics["productSemantics"]
+    )
+    assert enriched_semantics["sources"] == existing_semantics["sources"]
+    profile = enriched_semantics["payloads"]["default"]
     assert profile["report"]["$ref"] == "report.json"
     result = json.loads(Path("report.json").read_text())
     assert result["artifact"]["reference"] == "report.semantics.json"
@@ -188,7 +232,8 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
     assert not Path("analysis.json").exists()
     assert result["fields"][0]["mapping"]["status"] == "proposed"
     assert (
-        "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
+        yaml.safe_load(Path("product.yaml").read_text())["product"]["semantics"]
+        == existing_semantics
     )
     assert (
         main(
@@ -309,7 +354,7 @@ def test_report_and_profile_references_resolve_in_different_directories(
     )
     Path("payload.json").write_text('{"wind":1}')
     product = yaml.safe_load(
-        (Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml").read_text()
+        (Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml").read_text()
     )
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"

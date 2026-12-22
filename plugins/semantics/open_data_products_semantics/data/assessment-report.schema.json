@@ -270,12 +270,7 @@
     },
     "confidenceMethod": {
       "type": "string",
-      "enum": [
-        "exact",
-        "normalized-levenshtein",
-        "jaro-winkler",
-        "jaccard"
-      ]
+      "minLength": 1
     },
     "confidenceNormalization": {
       "type": "string",
@@ -973,6 +968,26 @@
         "outcome": {
           "$ref": "#/$defs/mapping"
         },
+        "suitability": {
+          "enum": [
+            "suitable",
+            "related_but_unsuitable",
+            "no_suitable_candidate",
+            "uncertain"
+          ]
+        },
+        "semanticRelation": {
+          "enum": [
+            "equivalent",
+            "candidate_narrower",
+            "candidate_broader",
+            "different",
+            "unknown"
+          ]
+        },
+        "relatedCandidateUri": {
+          "$ref": "#/$defs/uri"
+        },
         "reason": {
           "type": "string",
           "minLength": 1
@@ -980,7 +995,70 @@
         "error": {
           "$ref": "#/$defs/processError"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "suitability": {
+                "enum": [
+                  "related_but_unsuitable",
+                  "no_suitable_candidate",
+                  "uncertain"
+                ]
+              }
+            },
+            "required": [
+              "suitability"
+            ]
+          },
+          "then": {
+            "properties": {
+              "outcome": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "unresolved",
+                      "notEvaluated"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "suitability": {
+                "const": "suitable"
+              }
+            },
+            "required": [
+              "suitability"
+            ]
+          },
+          "then": {
+            "properties": {
+              "semanticRelation": {
+                "const": "equivalent"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "relatedCandidateUri"
+            ]
+          },
+          "then": {
+            "required": [
+              "candidateUris"
+            ]
+          }
+        }
+      ]
     },
     "phase": {
       "type": "object",
