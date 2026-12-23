@@ -1,7 +1,6 @@
-"""Add or edit vocabulary-service profiles in the SDK connection file."""
+"""Add or edit plugin-owned vocabulary-service connection profiles."""
 
 import re
-import tempfile
 from pathlib import Path
 
 import yaml
@@ -17,35 +16,51 @@ except ModuleNotFoundError as exc:
         raise
     # SDK 0.9 installations predate the public configuration interface.
     from open_data_products._config_setup import _mapping, _read, _write
-from open_data_products.integrations.config import load_integration_config
 
 
-def configure(connection_name=None):
-    """Review and save a read-only semantics connection and optional SPARQL endpoint."""
-    path = Path("connections.yaml")
+def configure(connection_name=None, workspace_path="."):
+    """Review and save a plugin-owned vocabulary connection."""
+    from open_data_products.plugins import open_workspace
+    from .connections import plugin_profiles, plugin_settings, validate_profile
+
+    workspace = open_workspace(workspace_path)
+    path = workspace.plugin_data("semantics").path("config.yaml")
     previous = _read(path)
-    root = _mapping(previous, "connection configuration") or {
-        "version": 1,
-        "connections": {},
-    }
-    if root.get("version") != 1 or not isinstance(root.get("connections"), dict):
-        raise ValueError("Invalid connections.yaml")
+    settings = plugin_settings(workspace)
+    group = settings.setdefault("connections", {"profiles": {}})
+    if (
+        not isinstance(group, dict)
+        or set(group) - {"default_connection", "profiles"}
+        or not isinstance(group.get("profiles"), dict)
+    ):
+        raise ValueError("Invalid Semantics plugin connections")
+    entries = group["profiles"]
+    if entries:
+        plugin_profiles(settings)
+    elif "default_connection" in group:
+        raise ValueError("Default Semantics connection is not configured")
     name = (
         connection_name or input("Connection name [semantics]: ").strip() or "semantics"
     )
-    entries = root["connections"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
         raise ValueError("Invalid connection name")
     if not connection_name and name in entries:
         raise ValueError("Connection name already exists")
     existing = entries.get(name, {})
-    if connection_name and (
-        not isinstance(existing, dict) or existing.get("platform") != "semantics"
-    ):
-        raise ValueError("Semantics connection not found")
-    profile = (
-        dict(existing) if existing else {"platform": "semantics", "read_only": True}
-    )
+    if connection_name and name not in entries:
+        legacy_path = Path(workspace_path) / "connections.yaml"
+        legacy = _mapping(_read(legacy_path), "legacy connection configuration")
+        legacy_entries = legacy.get("connections", {})
+        candidate = (
+            legacy_entries.get(name) if isinstance(legacy_entries, dict) else None
+        )
+        if not isinstance(candidate, dict) or candidate.get("platform") != "semantics":
+            raise ValueError("Semantics connection not found")
+        validate_profile(name, candidate)
+        existing = {key: value for key, value in candidate.items() if key != "platform"}
+    if not isinstance(existing, dict):
+        raise ValueError("Invalid Semantics connection")
+    profile = dict(existing) if existing else {"read_only": True}
     url = input(
         "Vocabulary API URL [{}]: ".format(profile.get("base_url", ""))
     ).strip() or profile.get("base_url", "")
@@ -101,13 +116,7 @@ def configure(connection_name=None):
     http["retry_delay_seconds"] = retry_delay
     profile["http"] = http
     profile["search_time_limit_seconds"] = search_limit
-    profiles = {name: profile}
-    with tempfile.TemporaryDirectory() as directory:
-        candidate = Path(directory) / "connections.yaml"
-        candidate.write_text(
-            yaml.safe_dump({"version": 1, "connections": profiles}), encoding="utf-8"
-        )
-        load_integration_config(candidate)
+    validate_profile(name, profile)
     print(
         "Connection: {}; URL: {}; read-only; credentials are stored as references.".format(
             name, url
@@ -128,12 +137,28 @@ def configure(connection_name=None):
     if input("Save these settings? [y/N]: ").strip().lower() not in ("y", "yes"):
         print("No files changed.")
         return 0
-    entries.update(profiles)
-    root.setdefault("default_connection", name)
-    _write(path, yaml.safe_dump(root, sort_keys=False).encode(), previous)
+    entries[name] = profile
+    group.setdefault("default_connection", name)
+    payload = {"version": 1, "plugin_id": "semantics", "settings": settings}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path = workspace.plugin_data("semantics").path("config.yaml")
+    _write(path, yaml.safe_dump(payload, sort_keys=False).encode(), previous)
     print(
-        "Saved. Run open-data-products semantics search --connection {} --term wheat".format(
+        "Saved plugin connection. Run open-data-products semantics search --connection {} --term wheat".format(
             name
         )
     )
     return 0
+
+
+def owns_connection(name):
+    """Determine whether this workspace has a plugin-owned named profile."""
+    from open_data_products.plugins import open_workspace
+    from .connections import plugin_settings
+
+    group = plugin_settings(open_workspace(".")).get("connections", {})
+    profiles = group.get("profiles", {}) if isinstance(group, dict) else {}
+    return isinstance(profiles, dict) and name in profiles
+
+
+configure.owns_connection = owns_connection

@@ -507,6 +507,28 @@ def run_setup(
         entries = root.get("connections")
         entry = entries.get(connection_name) if isinstance(entries, dict) else None
         platform = entry.get("platform") if isinstance(entry, dict) else None
+        if entry is None:
+            from ._optional_extensions import discover_setup_plugins
+
+            owners = []
+            for _, _, _, setup_entry in discover_setup_plugins():
+                try:
+                    setup = setup_entry.load()
+                    owns = getattr(setup, "owns_connection", None)
+                    if (
+                        callable(owns)
+                        and owns(connection_name)
+                        and all(existing is not setup for existing in owners)
+                    ):
+                        owners.append(setup)
+                except (ImportError, ValueError, OSError):
+                    raise ValueError(
+                        "Cannot inspect plugin-owned connection settings"
+                    ) from None
+            if len(owners) > 1:
+                raise ValueError("Connection name belongs to multiple plugins")
+            if owners:
+                return owners[0](connection_name)
         if platform == "semantics":
             return _setup_semantics_connection(connection_name)
         if platform == "aws":

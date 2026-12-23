@@ -38,30 +38,9 @@ class SQLiteVocabularyCache:
     @classmethod
     def from_workspace(cls, workspace, ttl=None, empty_ttl=None, mode="normal"):
         """Read plugin-owned settings from its workspace configuration."""
-        from open_data_products.configuration import read_configuration_file
-        from open_data_products.plugins import load_unambiguous_yaml
+        from .connections import plugin_settings
 
-        path = workspace.plugin_data("semantics").path("config.yaml")
-        try:
-            exists = path.exists()
-            raw = read_configuration_file(path)
-            data = load_unambiguous_yaml(raw.decode("utf-8")) if exists else None
-        except Exception:
-            raise ValueError("Invalid Semantics plugin configuration") from None
-        if data is None and not exists:
-            settings = {}
-        elif (
-            not isinstance(data, dict)
-            or set(data) != {"version", "plugin_id", "settings"}
-            or type(data["version"]) is not int
-            or data["version"] != 1
-            or data["plugin_id"] != "semantics"
-            or not isinstance(data["settings"], dict)
-            or set(data["settings"]) - {"cache", "search"}
-        ):
-            raise ValueError("Invalid Semantics plugin configuration")
-        else:
-            settings = data["settings"]
+        settings = plugin_settings(workspace)
         cache_settings = settings.get("cache", {})
         search_settings = settings.get("search", {})
         if (

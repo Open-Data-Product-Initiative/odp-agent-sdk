@@ -27,10 +27,7 @@ from .core import (
 )
 from .cache import CredentialSnapshot, OfflineCacheMiss
 from open_data_products.persistence import StorageError
-from open_data_products.integrations.config import (
-    IntegrationError,
-    load_integration_config,
-)
+from open_data_products.integrations.config import IntegrationError
 
 API_VERSION = 1
 
@@ -335,6 +332,109 @@ def _vocabulary_cache(args, mode="normal"):
 def run(args):
     """Execute one semantics operation and return a process status."""
     try:
+        if args.semantics_action == "config":
+            if args.config_action == "setup":
+                from .setup import configure
+
+                return configure(args.connection, workspace_path=args.cache_workspace)
+            from open_data_products.plugins import open_workspace
+            from .connections import (
+                migrate_legacy_profile,
+                select_profile,
+                plugin_settings,
+                plugin_profiles,
+            )
+
+            workspace = open_workspace(args.cache_workspace)
+            if args.config_action == "show":
+                settings = plugin_settings(workspace)
+                group = settings.get("connections")
+                summary = {
+                    "source": "plugin" if group is not None else "legacy_fallback",
+                    "profiles": [],
+                }
+                if group is not None:
+                    profiles, default = plugin_profiles(settings)
+                    summary["default_connection"] = default
+                    for name, profile in profiles.items():
+                        summary["profiles"].append(
+                            {
+                                "name": name,
+                                "rest_configured": True,
+                                "sparql_configured": bool(profile.sparql_url),
+                                "rest_auth": (
+                                    "none"
+                                    if profile.token_source == "none"
+                                    else (
+                                        "required"
+                                        if profile.token_required
+                                        else "optional"
+                                    )
+                                ),
+                                "sparql_auth": (
+                                    "none"
+                                    if profile.sparql_token_source == "none"
+                                    else "required"
+                                ),
+                            }
+                        )
+                print(
+                    json.dumps(summary, indent=2)
+                    if args.json
+                    else yaml.safe_dump(summary, sort_keys=False).rstrip()
+                )
+                return 0
+            if args.config_action == "test":
+                from .sparql import search_exact
+                from open_data_products.plugins import (
+                    default_environment_file,
+                    load_environment_file,
+                )
+
+                load_environment_file(default_environment_file(None))
+                profile = select_profile(
+                    workspace, args.config, args.connection, legacy_default="semantics"
+                )
+                statuses = {"rest": "ok", "sparql": "not_configured"}
+                try:
+                    search_concepts(
+                        args.term, profile.base_url, profile=CredentialSnapshot(profile)
+                    )
+                except (ValueError, OSError, IntegrationError):
+                    statuses["rest"] = "failed"
+                if profile.sparql_url:
+                    exact = replace(
+                        profile,
+                        base_url=profile.sparql_url,
+                        token_source=profile.sparql_token_source,
+                        token_env=profile.sparql_token_env,
+                        keychain_service=profile.sparql_keychain_service,
+                        keychain_account=profile.sparql_keychain_account,
+                        token_required=True,
+                    )
+                    try:
+                        search_exact(
+                            args.term, CredentialSnapshot(exact), language=args.language
+                        )
+                        statuses["sparql"] = "ok"
+                    except (ValueError, OSError, IntegrationError):
+                        statuses["sparql"] = "failed"
+                if args.json:
+                    print(json.dumps(statuses))
+                else:
+                    print(
+                        "REST: {}; SPARQL: {}".format(
+                            statuses["rest"], statuses["sparql"]
+                        )
+                    )
+                return 1 if "failed" in statuses.values() else 0
+            selected = migrate_legacy_profile(workspace, args.config, args.connection)
+            print(
+                "Copied Semantics connection {} into plugin configuration; source unchanged".format(
+                    selected
+                )
+            )
+            return 0
         if args.semantics_action == "context":
             from open_data_products._guided_handoff import (
                 _default_env_file,
@@ -397,10 +497,16 @@ def run(args):
             )
 
             _load_env_file(_default_env_file(None))
-            connections = load_integration_config(args.config)
-            profile = connections.select(args.connection)
-            if profile.platform != "semantics":
-                raise ValueError("Selected connection is not a semantics connection")
+            from open_data_products.plugins import open_workspace
+            from .connections import select_profile
+
+            workspace = open_workspace(
+                getattr(args, "cache_workspace", "."),
+                connections_file=Path(args.config).expanduser().resolve(),
+            )
+            profile = select_profile(
+                workspace, args.config, args.connection, legacy_default="semantics"
+            )
             endpoint = profile.base_url
             mode = (
                 "bypass"

@@ -7,10 +7,7 @@ from pathlib import Path
 import sys
 
 from jsonschema import Draft7Validator
-from open_data_products.integrations.config import (
-    IntegrationError,
-    load_integration_config,
-)
+from open_data_products.integrations.config import IntegrationError
 from .core import search_concepts
 from .cache import CredentialSnapshot
 from .sqlite_cache import SQLiteVocabularyCache
@@ -86,6 +83,7 @@ def _exact_profile(profile):
         token_env=profile.sparql_token_env,
         keychain_service=profile.sparql_keychain_service,
         keychain_account=profile.sparql_keychain_account,
+        token_required=True,
     )
 
 
@@ -299,15 +297,14 @@ def main():
     parser.add_argument("--cache-workspace", default=".")
     args = parser.parse_args()
     try:
-        profile = load_integration_config(args.config).select(args.connection)
-        if profile.platform != "semantics":
-            raise ValueError("Selected connection is not a semantics connection")
-        cache = SQLiteVocabularyCache.from_workspace(
-            open_workspace(
-                args.cache_workspace,
-                connections_file=Path(args.config).expanduser().resolve(),
-            )
+        from .connections import select_profile
+
+        workspace = open_workspace(
+            args.cache_workspace,
+            connections_file=Path(args.config).expanduser().resolve(),
         )
+        profile = select_profile(workspace, args.config, args.connection)
+        cache = SQLiteVocabularyCache.from_workspace(workspace)
         return serve(profile, cache=cache)
     except (ValueError, IntegrationError, StorageError) as exc:
         print("semantics MCP: " + str(exc), file=sys.stderr)
