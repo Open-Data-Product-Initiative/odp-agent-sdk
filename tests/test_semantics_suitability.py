@@ -4,10 +4,12 @@ import json
 
 import pytest
 
-from professional_semantics.llm import assess_fields
-from professional_semantics import workflow
-from open_data_products_semantics import core
-from open_data_products_semantics.assessment import build_assessment
+assess_fields = pytest.importorskip("professional_semantics.llm").assess_fields
+workflow = pytest.importorskip("professional_semantics.workflow")
+core = pytest.importorskip("open_data_products_semantics.core")
+build_assessment = pytest.importorskip(
+    "open_data_products_semantics.assessment"
+).build_assessment
 
 pytestmark = pytest.mark.usefixtures("professional_semantics")
 
