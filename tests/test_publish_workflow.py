@@ -55,8 +55,9 @@ def test_pypi_workflow_uses_release_trusted_publishing_with_version_guard() -> N
     assert "repository-url: https://test.pypi.org/legacy/" not in content
 
 
-def test_release_version_guard_accepts_only_matching_version() -> None:
+def test_release_version_guard_accepts_only_matching_version(tmp_path) -> None:
     import os
+    import shutil
     import subprocess
     import sys
     import yaml
@@ -74,6 +75,32 @@ def test_release_version_guard_accepts_only_matching_version() -> None:
         env = dict(os.environ, DISPATCH_VERSION=version, RELEASE_TAG="")
         result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT, env=env)
         assert (result.returncode == 0) == expected_success
+
+    for filename in (
+        "open_data_products/__init__.py",
+        *(
+            f"packages/{name}/pyproject.toml"
+            for name in ("jira", "databricks", "aws", "openmetadata")
+        ),
+    ):
+        target = tmp_path / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / filename, target)
+
+    jira = tmp_path / "packages/jira/pyproject.toml"
+    jira.write_text(
+        re.sub(
+            r'^version = ".+?"',
+            'version = "999.0.0"',
+            jira.read_text(),
+            count=1,
+            flags=re.MULTILINE,
+        ),
+        encoding="utf-8",
+    )
+    env = dict(os.environ, DISPATCH_VERSION=__version__, RELEASE_TAG="")
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env)
+    assert result.returncode != 0
 
 
 def test_manual_pypi_dispatch_keeps_attestations_enabled_by_default() -> None:
