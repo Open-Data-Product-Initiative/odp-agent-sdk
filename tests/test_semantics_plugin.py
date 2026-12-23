@@ -266,11 +266,13 @@ def test_semantics_setup_creates_profile_without_touching_existing(
     assert configure() == 0
     root = yaml.safe_load(Path("connections.yaml").read_text())
     assert root["connections"]["existing"]["platform"] == "jira_cloud"
-    assert root["connections"]["semantics"]["base_url"] == "https://example.test"
-    assert (
-        root["connections"]["semantics"]["sparql_url"] == "https://example.test/sparql"
-    )
-    profile = load_integration_config("connections.yaml").select("semantics")
+    assert "semantics" not in root["connections"]
+    from open_data_products.plugins import open_workspace
+    from open_data_products_semantics.connections import select_profile
+
+    profile = select_profile(open_workspace(tmp_path), "connections.yaml")
+    assert profile.base_url == "https://example.test"
+    assert profile.sparql_url == "https://example.test/sparql"
     assert profile.token_env == "SEMANTICS_API_TOKEN"
     assert profile.token_required is False
     assert profile.timeout_seconds == 90
@@ -1180,6 +1182,18 @@ def test_analyze_external_turtle_uses_separate_format_and_placement(
 
 
 def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch):
+    from open_data_products import _optional_extensions
+    from open_data_products_semantics.setup import configure
+
+    class SetupEntry:
+        def load(self):
+            return configure
+
+    monkeypatch.setattr(
+        _optional_extensions,
+        "discover_setup_plugins",
+        lambda: [("semantics", "open-data-products-semantics", "test", SetupEntry())],
+    )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
@@ -1199,8 +1213,15 @@ def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch)
     )
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     assert main(["config", "connections", "add"]) == 0
-    settings = load_integration_config("connections.yaml")
-    assert settings.select("semantics").sparql_url == "https://fuseki.test/sparql"
+    from open_data_products.plugins import open_workspace
+    from open_data_products_semantics.connections import select_profile
+
+    workspace = open_workspace(tmp_path)
+    assert (
+        select_profile(workspace, "connections.yaml").sparql_url
+        == "https://fuseki.test/sparql"
+    )
+    assert not Path("connections.yaml").exists()
     answers = iter(
         [
             "https://new-service.test",
@@ -1215,9 +1236,10 @@ def test_config_commands_add_and_edit_semantics_endpoints(tmp_path, monkeypatch)
     )
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     assert main(["config", "connections", "edit", "--name", "semantics"]) == 0
-    settings = load_integration_config("connections.yaml")
-    assert settings.select("semantics").base_url == "https://new-service.test"
-    assert settings.select("semantics").sparql_url == "https://new-fuseki.test/sparql"
+    profile = select_profile(workspace, "connections.yaml")
+    assert profile.base_url == "https://new-service.test"
+    assert profile.sparql_url == "https://new-fuseki.test/sparql"
+    assert not Path("connections.yaml").exists()
 
 
 def test_config_rejects_sparql_reference_on_other_platform(tmp_path):

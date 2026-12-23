@@ -9,33 +9,43 @@ extension, install it in the same Python environment as the SDK:
 ```sh
 python -m pip install ./plugins/semantics
 open-data-products config extensions list
-open-data-products config connections add
 ```
 
-Choose `Semantics` in `config connections add`. Setup asks for both endpoints and
-saves one named read-only profile in `connections.yaml` after
-review. Use `open-data-products config connections edit --name semantics` to
-change them. The extension also appears in the `config setup` menu. For example:
+Configure the plugin-owned vocabulary connections:
+
+```sh
+open-data-products semantics config setup --cache-workspace .
+open-data-products semantics config test --cache-workspace . --term test --json
+```
+
+The test sends the supplied term to the configured REST endpoint and, if present, the SPARQL endpoint. It reports each result independently and returns a nonzero exit status if either configured service fails. A successful response may contain no matching concepts.
+
+The setup writes `.open-data-products/plugins/semantics/config.yaml` in the selected workspace. For example:
 
 ```yaml
 version: 1
-connections:
-  semantics:
-    platform: semantics
-    base_url: https://skosmosapi-git-skosmos.2.rahtiapp.fi
-    sparql_url: https://fuseki-skosmos.2.rahtiapp.fi/ds/sparql
-    read_only: true
-    http:
-      timeout_seconds: 60
-      retry_delay_seconds: 1
-    search_time_limit_seconds: null
-    auth:
-      type: bearer_token
-      required: false
-      token:
-        source: env
-        name: SEMANTICS_API_TOKEN
+plugin_id: semantics
+settings:
+  connections:
+    default_connection: semantics
+    profiles:
+      semantics:
+        base_url: https://skosmosapi-git-skosmos.2.rahtiapp.fi
+        sparql_url: https://fuseki-skosmos.2.rahtiapp.fi/ds/sparql
+        read_only: true
+        http:
+          timeout_seconds: 60
+          retry_delay_seconds: 1
+        search_time_limit_seconds: null
+        auth:
+          type: bearer_token
+          required: false
+          token:
+            source: env
+            name: SEMANTICS_API_TOKEN
 ```
+
+To copy a legacy profile from `connections.yaml` without changing the source, use `open-data-products semantics config migrate --config connections.yaml --cache-workspace . --connection semantics`. Existing legacy profiles remain usable when no plugin-owned connections are configured. The plugin-owned profiles take precedence and a missing profile does not fall back to the legacy file. Shared SQLite storage stays in the selected `connections.yaml`. See [SDK and plugin configuration](plugin-configuration.md).
 
 The URL comes from the supplied service example; its availability, permissions,
 terms, vocabulary versions and ranking behavior have not been verified. Use a
@@ -56,15 +66,15 @@ With `required: false`, an unset environment variable means no token is sent; if
 the variable is set, its value is sent as a bearer token. Set `required: true`
 when authentication is mandatory. Use `open-data-products config credentials
 set --name SEMANTICS_API_TOKEN` to store the token through the SDK's existing
-credential workflow; do not put the value in `connections.yaml`.
+credential workflow; do not put the value in any YAML configuration file.
 
 The same profile contains both endpoint URLs. A bearer token for the search API
 is not sent to the SPARQL endpoint; when SPARQL requires authentication, define
 `sparql_auth` using the same credential-reference format as `auth`.
 Keychain references follow the existing connection configuration format. Tokens
-are resolved only when making a request and must not be stored in YAML. TLS is
+are resolved only when making a request; only references belong in YAML. TLS is
 verified by default; HTTP requires `http.allow_insecure_http: true` in the
-profile. Use the connection edit command to update the profiles.
+profile. Use `open-data-products semantics config setup --connection NAME` to edit an existing plugin profile.
 
 ## Search and analyze
 
@@ -94,8 +104,9 @@ input and output are structurally checked against the bundled development
 schema without fetching external references. Existing default payload
 semantics or a referenced `product.semantics` object are not overwritten.
 
-Use `--connection NAME` and `--config PATH` to select a non-default profile or
-file. Both commands contact the configured service. Search sends the term;
+Use `--connection NAME` to select a plugin profile and `--config PATH` to select
+the SDK storage configuration file. The same `--config` supplies legacy profiles
+when no plugin-owned connections exist. Both commands contact the configured service. Search sends the term;
 analysis sends normalized attribute names and, with `--llm`, model-suggested
 alternative terms. These terms can themselves be sensitive. Payload values and
 full field paths are not sent to vocabulary services. Reports
@@ -259,9 +270,13 @@ Choose `--method` for search or analysis: `exact`, `normalized-levenshtein`
 (the default), `jaro-winkler`, or `jaccard`. The latter two require the
 separately installed, activated [professional Semantics extension](https://github.com/Maysano/professional-semantics). The first compares normalized
 labels for equality, the next two measure character similarity, and Jaccard
-measures overlap between distinct whitespace-separated tokens. All produce
-integer scores from 0 to 100 using the definitions in the
-[ODPS semantics draft](https://opendataproducts.org/semantics/#data-semantics).
+measures overlap between distinct whitespace-separated tokens. These plugin
+methods score returned candidate labels on a 0–100 scale; they do not select the
+vocabulary endpoint or alter the exact-then-broad search order. The
+[ODPS semantics draft](https://opendataproducts.org/semantics/#data-semantics)
+describes informative matching examples, not a mandatory list of algorithms.
+Its examples also include embedding cosine similarity and vocabulary mapping
+relations; this plugin does not currently implement those as matching methods.
 Field names are split at ASCII camel-case boundaries, and underscores and
 hyphens become spaces; queries and labels are then normalized with Unicode
 NFKC, case folding and whitespace collapsing. The highest score across

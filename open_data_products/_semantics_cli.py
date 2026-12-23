@@ -140,14 +140,47 @@ def add_semantics_parser(subparsers):
         )
         action.add_argument(
             "--connection",
-            default="semantics",
-            help="Named semantics connection (default: semantics)",
+            default=None,
+            help="Named plugin connection (or legacy profile if plugin connections are absent)",
         )
         action.add_argument("--json", action="store_true", help="Print JSON to stdout")
         if action is search:
             action.add_argument(
                 "--output", help="Write JSON report without overwriting"
             )
+    config = actions.add_parser("config", help="Configure plugin-owned connections")
+    config_actions = config.add_subparsers(dest="config_action", required=True)
+    setup = config_actions.add_parser(
+        "setup", help="Create or edit a plugin connection"
+    )
+    setup.add_argument("--cache-workspace", default=".")
+    setup.add_argument("--connection")
+    show = config_actions.add_parser("show", help="Show plugin-owned connection status")
+    show.add_argument("--cache-workspace", default=".")
+    show.add_argument("--json", action="store_true")
+    test = config_actions.add_parser(
+        "test", help="Test configured vocabulary endpoints"
+    )
+    test.add_argument("--cache-workspace", default=".")
+    test.add_argument(
+        "--config",
+        default="connections.yaml",
+        help="SDK storage or legacy connection file",
+    )
+    test.add_argument("--connection", help="Named Semantics profile")
+    test.add_argument(
+        "--term", default="test", help="Test term sent to configured services"
+    )
+    test.add_argument("--language", default="en", help="Language for the exact search")
+    test.add_argument("--json", action="store_true")
+    migrate = config_actions.add_parser(
+        "migrate", help="Copy a legacy connection to the plugin"
+    )
+    migrate.add_argument("--cache-workspace", default=".")
+    migrate.add_argument(
+        "--config", default="connections.yaml", help="Legacy SDK connection file"
+    )
+    migrate.add_argument("--connection", help="Legacy Semantics profile name")
     cache = actions.add_parser("cache", help="Manage the persistent vocabulary cache")
     cache_actions = cache.add_subparsers(dest="cache_action", required=True)
     clear = cache_actions.add_parser("clear", help="Clear vocabulary search results")
