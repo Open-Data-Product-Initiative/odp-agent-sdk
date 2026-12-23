@@ -291,8 +291,29 @@ def build_assessment(
                     "status": "proposed",
                     "conceptUri": result["candidate_uri"],
                 }
-            elif result.get("status") == "no_suitable_candidate":
+            elif result.get("status") in (
+                "no_suitable_candidate",
+                "related_but_unsuitable",
+                "uncertain",
+            ):
                 entry["outcome"] = {"status": "unresolved"}
+            if result.get("suitability") in (
+                "suitable",
+                "related_but_unsuitable",
+                "no_suitable_candidate",
+                "uncertain",
+            ):
+                entry["suitability"] = result["suitability"]
+            if result.get("relation") in (
+                "equivalent",
+                "candidate_narrower",
+                "candidate_broader",
+                "different",
+                "unknown",
+            ):
+                entry["semanticRelation"] = result["relation"]
+            if result.get("related_candidate_uri") in entry["candidateUris"]:
+                entry["relatedCandidateUri"] = result["related_candidate_uri"]
             if result.get("reason"):
                 entry["reason"] = result["reason"]
             target.append(entry)
@@ -327,7 +348,11 @@ def build_assessment(
             state in ("partial", "failed", "notSearched")
             or llm.get("status") == "failed"
             or (f.get("llm_query_suggestions") or {}).get("status") == "failed"
-            or (f["candidates"] and llm.get("status") != "no_suitable_candidate")
+            or (
+                f["candidates"]
+                and llm.get("status")
+                not in ("no_suitable_candidate", "related_but_unsuitable", "uncertain")
+            )
         ):
             decision = {"status": "notEvaluated"}
         else:
@@ -392,7 +417,11 @@ def build_assessment(
                     "kind": "modelEstimate",
                     "value": llm["confidence"],
                     "scale": {"minimum": 0, "maximum": 100},
-                    "method": "urn:odp-sdk:semantics:llm-candidate-review-v1",
+                    "method": (
+                        "urn:odp-sdk:semantics:llm-candidate-review-v2"
+                        if llm.get("method") == "llm_candidate_review_v2"
+                        else "urn:odp-sdk:semantics:llm-candidate-review-v1"
+                    ),
                     "calibrated": False,
                 }
                 if llm.get("model"):
