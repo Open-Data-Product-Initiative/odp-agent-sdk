@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Semantics plugin payload mappings 1.0",
+  "title": "Semantics plugin payload mappings",
   "type": "object",
   "required": [
     "format_version",
@@ -16,7 +16,10 @@
   "additionalProperties": false,
   "properties": {
     "format_version": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "kind": {
       "const": "payload_semantic_mappings"
@@ -121,6 +124,119 @@
         "type": "string"
       },
       "uniqueItems": true
+    },
+    "description": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "payload_field",
+          "payload_path",
+          "payload_description",
+          "mapping_status",
+          "matched_concept"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payload_field": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload_path": {
+            "type": "string"
+          },
+          "payload_description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mapping_status": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "unresolved"
+            ]
+          },
+          "matched_concept": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "label",
+                  "uri",
+                  "definition_status",
+                  "vocabulary_definitions"
+                ],
+                "properties": {
+                  "label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "uri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "definition_status": {
+                    "enum": [
+                      "provided",
+                      "none_returned"
+                    ]
+                  },
+                  "vocabulary_definitions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "definition"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "definition": {
+                          "type": "string"
+                        },
+                        "definition_language": {
+                          "type": "string"
+                        },
+                        "graph": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "format_version": {
+            "const": "1.1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fields"
+        ]
+      }
+    }
+  ]
 }

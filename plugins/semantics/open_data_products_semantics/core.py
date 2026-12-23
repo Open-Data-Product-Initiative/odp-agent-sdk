@@ -1,6 +1,7 @@
 """Bounded vocabulary search, sample analysis and reviewed draft export."""
 
 import datetime
+from collections import Counter
 import concurrent.futures
 import copy
 import json
@@ -21,8 +22,8 @@ import yaml
 from .cache import OfflineCacheMiss
 from ._retry import retry_once
 
-# Base revision; the bundled draft additionally proposes semantics.generatedAt.
-SCHEMA_REVISION = "c190c4cd7a6c8d93638d60601a897e89d4dc9714"
+# The bundled schemas are a snapshot of the unpublished ODPS 4.3 draft.
+SCHEMA_REVISION = "c5bb79f + local semantics alignment"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
 MAX_DEPTH = 30
@@ -746,6 +747,7 @@ def analyze_two_stage(
         _parallel_workers=parallel_workers,
     )
     initial[0] = False
+    has_context = bool(context and context.strip())
     if review or suggest:
         context, context_info = workflow._payload_llm_context(report["fields"], context)
         report["llm_context"] = context_info
@@ -778,7 +780,8 @@ def analyze_two_stage(
             if limitation not in report["limitations"]:
                 report["limitations"].append(limitation)
         if field["status"] == "needs_review" and (
-            stage["search_stage"] == "broad"
+            has_context
+            or stage["search_stage"] == "broad"
             or len(field["candidates"]) != 1
             or stage["exact_search_status"] != "completed"
         ):
@@ -815,6 +818,72 @@ def _payload_llm_context(*args, **kwargs):
 def _expand_queries(*args, **kwargs):
     """Delegate compatibility calls to the authorized professional workflow."""
     return _professional_workflow()._expand_queries(*args, **kwargs)
+
+
+def _selected_confidence(field, uri):
+    if not uri:
+        return None
+    model = field.get("llm_assessment") or {}
+    if model.get("candidate_uri") == uri and model.get("status") == "suggested":
+        return model.get("confidence")
+    for candidate in field.get("candidates", []):
+        if candidate.get("conceptUri") != uri:
+            continue
+        for score in candidate.get("scores", []):
+            if score["kind"] == "modelEstimate":
+                low, high = score["scale"]["minimum"], score["scale"]["maximum"]
+                value = score["value"]
+                if low <= value <= high and high > low:
+                    return (
+                        value
+                        if (low, high) == (0, 100)
+                        else round(100 * (value - low) / (high - low), 2)
+                    )
+    return None
+
+
+def field_meanings(artifact, report):
+    """Render payload meanings with candidate-specific model confidence."""
+    counts = Counter(field["payload_field"] for field in artifact["fields"])
+    evidence = {
+        field.get("path", field.get("structural_path")): field
+        for field in report["fields"]
+    }
+    reasons = {
+        (result["path"], result["outcome"]["conceptUri"]): result["reason"]
+        for phase in report.get("process", {}).get("phases", [])
+        if phase["kind"] == "candidateAssessment" and phase.get("model")
+        for result in phase.get("fieldResults", [])
+        if result.get("outcome", {}).get("conceptUri") and result.get("reason")
+    }
+    rows = []
+    for field in artifact["fields"]:
+        term, path = field["payload_field"], field["payload_path"]
+        concept = field["matched_concept"] or {}
+        label = concept.get("label")
+        uri = concept.get("uri")
+        source = evidence.get(path, {})
+        model = source.get("llm_assessment") or {}
+        texts = [field.get("payload_description")]
+        texts.extend(d["definition"] for d in concept.get("vocabulary_definitions", []))
+        description = " ".join(
+            dict.fromkeys(t.strip() for t in texts if t and t.strip())
+        )
+        if not description and uri:
+            description = reasons.get((path, uri))
+            if not description and model.get("candidate_uri") == uri:
+                description = model.get("reason")
+        row = {
+            "source_term": term,
+            "found_semantic_term": label or None,
+            "description": description or "No description is documented.",
+            "url": uri,
+            "confidence": _selected_confidence(source, uri),
+        }
+        if counts[term] > 1:
+            row["source_path"] = path
+        rows.append(row)
+    return rows
 
 
 def serialize_semantics(artifact, format):
@@ -864,6 +933,10 @@ def serialize_semantics(artifact, format):
                     ),
                 )
             )
+    if artifact.get("fields"):
+        from rdflib.namespace import DCTERMS
+
+        graph.add((root, DCTERMS.description, Literal(_payload_description(artifact))))
     for path in artifact["unresolved_paths"]:
         graph.add((root, vocab.unresolvedPath, Literal(path)))
     for mapping in artifact["mappings"]:
@@ -897,6 +970,8 @@ def serialize_semantics(artifact, format):
 
 def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=None):
     """Wrap a validated semantic document in an ODPS semantics snippet."""
+    from .assessment import require_format_checker
+
     if format not in SEMANTIC_FORMATS:
         raise ValueError("Unsupported semantic document format")
     if not inline and (
@@ -921,6 +996,8 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
         if inline
         else {"$ref": artifact_reference}
     )
+    if inline and artifact.get("fields"):
+        profile = {"description": _payload_description(artifact), **profile}
     snippet = {
         "product": {
             "semantics": {
@@ -939,11 +1016,141 @@ def _semantic_snippet(artifact, artifact_reference, inline, format, serialized=N
         "$defs": schema["$defs"],
         "$ref": "#/$defs/Semantics",
     }
-    jsonschema.Draft202012Validator(check).validate(snippet["product"]["semantics"])
+    jsonschema.Draft202012Validator(
+        check, format_checker=require_format_checker()
+    ).validate(snippet["product"]["semantics"])
     return snippet
 
 
-def _semantic_document(report, decisions=None, generated_at=None):
+def _schema_description(schema, path):
+    """Read description annotations on inline JSON Schema properties and array items."""
+    node = schema
+    for token in path.split("/")[1:]:
+        if not isinstance(node, dict):
+            return None
+        name = token.replace("~2", "*").replace("~1", "/").replace("~0", "~")
+        properties = node.get("properties", {})
+        if not isinstance(properties, dict):
+            raise ValueError("Invalid properties in payload schema")
+        node = node.get("items") if token == "*" else properties.get(name)
+    return node.get("description") if isinstance(node, dict) else None
+
+
+def _matched_concept(mapping, field):
+    candidate = next(
+        (
+            c
+            for c in field.get("candidates", [])
+            if c.get("uri", c.get("conceptUri")) == mapping["concept_uri"]
+        ),
+        {},
+    )
+    evidence = [e for e in candidate.get("evidence", []) if isinstance(e, dict)]
+    label = candidate.get("label") or next(
+        (
+            e["label"]
+            for e in evidence
+            if isinstance(e.get("label"), str) and e["label"]
+        ),
+        None,
+    )
+    definitions = []
+    for entry in evidence:
+        if isinstance(entry.get("definition"), str) and entry["definition"].strip():
+            item = {
+                k: entry[k]
+                for k in ("definition", "definition_language", "graph")
+                if isinstance(entry.get(k), str) and entry[k]
+            }
+            if item not in definitions:
+                definitions.append(item)
+    return {
+        "label": label,
+        "uri": mapping["concept_uri"],
+        "definition_status": "provided" if definitions else "none_returned",
+        "vocabulary_definitions": definitions,
+    }
+
+
+def _described_document(document, report, payload_schema=None):
+    """Explain the payload and vocabulary decisions using their separate evidence."""
+    previous = {
+        f["payload_path"]: f["payload_description"] for f in document.get("fields", [])
+    }
+    if payload_schema is not None and not isinstance(payload_schema, dict):
+        raise ValueError("Expected a JSON Schema object for the payload")
+    description = (payload_schema or {}).get("description", document.get("description"))
+    fields = []
+    mappings = {m["structural_path"]: m for m in document["mappings"]}
+    for field in report["fields"]:
+        path = field.get("structural_path", field.get("path"))
+        token = path.rsplit("/", 1)[-1]
+        name = (
+            None
+            if token == "*"
+            else token.replace("~2", "*").replace("~1", "/").replace("~0", "~")
+        )
+        annotation = _schema_description(payload_schema, path)
+        mapping = mappings.get(path)
+        fields.append(
+            {
+                "payload_field": name,
+                "payload_path": path,
+                "payload_description": (
+                    annotation
+                    if isinstance(annotation, str) and annotation.strip()
+                    else previous.get(path)
+                ),
+                "mapping_status": mapping["decision"] if mapping else "unresolved",
+                "matched_concept": (
+                    _matched_concept(mapping, field) if mapping else None
+                ),
+            }
+        )
+    technical = {
+        k: v
+        for k, v in document.items()
+        if k not in ("description", "fields", "format_version")
+    }
+    overview = (
+        {"description": description}
+        if isinstance(description, str) and description.strip()
+        else {}
+    )
+    return {**overview, "fields": fields, "format_version": "1.1", **technical}
+
+
+def _payload_description(document):
+    sections = [document["description"]] if document.get("description") else []
+    for field in document["fields"]:
+        term = (
+            field["payload_field"]
+            if field["payload_field"] is not None
+            else "Array item"
+        )
+        lines = [
+            f"{term} ({field['payload_path']})",
+            "Dataset meaning: " + (field["payload_description"] or "Undocumented."),
+        ]
+        concept = field["matched_concept"]
+        if concept is None:
+            lines.append("Vocabulary match: unresolved.")
+        else:
+            label, uri = concept["label"], concept["uri"]
+            target = f"{label} ({uri})" if label else uri
+            lines.append(f"{field['mapping_status'].capitalize()} concept: {target}")
+            definitions = dict.fromkeys(
+                e["definition"] for e in concept["vocabulary_definitions"]
+            )
+            lines.extend(
+                "Vocabulary definition: " + text
+                for text in definitions or ["none returned."]
+            )
+        sections.append("\n".join(lines))
+    return "\n\n".join(sections)
+
+
+def _semantic_document(report, decisions=None, generated_at=None, payload_schema=None):
     """Produce a semantic document from analysis and optional decisions."""
     if (
         report.get("report_version") != "1.0"
@@ -1074,6 +1281,7 @@ def _semantic_document(report, decisions=None, generated_at=None):
         "mappings": mappings,
         "unresolved_paths": unresolved,
     }
+    artifact = _described_document(artifact, report, payload_schema)
     artifact_schema = json.loads(
         (Path(__file__).parent / "data" / "semantic-document.schema.json").read_text(
             encoding="utf-8"
@@ -1081,6 +1289,71 @@ def _semantic_document(report, decisions=None, generated_at=None):
     )
     jsonschema.Draft202012Validator(artifact_schema).validate(artifact)
     return artifact
+
+
+def _vocabulary_endpoints(report):
+    """Yield vocabulary operations whose source can be identified."""
+    if "process" in report:
+        for phase in report["process"].get("phases", []):
+            for field in phase.get("fieldResults", []):
+                for search in field.get("searches", []):
+                    if search.get("source") and search["status"] != "notRun":
+                        yield search.get("searchMethod"), search["source"]
+        return
+    for field in report.get("fields", []):
+        if field.get("status") == "not_searched":
+            continue
+        for search in (field, *field.get("alternative_searches", [])):
+            if report.get("exact_service") and search.get("exact_search_status") in (
+                "completed",
+                "truncated",
+                "failed",
+            ):
+                yield "exactLabel", report["exact_service"]
+            if (
+                report.get("service")
+                and not search.get("broad_offline_miss")
+                and (
+                    report.get("workflow") != "exact_then_broad"
+                    or search.get("search_stage") == "broad"
+                )
+            ):
+                yield "broad", report["service"]
+
+
+def _add_vocabulary_sources(semantics, report, artifact):
+    """Link recorded vocabulary endpoints to the generated payload."""
+    sources = semantics.get("sources", [])
+    used = []
+    for method, endpoint in dict.fromkeys(_vocabulary_endpoints(report)):
+        if method == "exactLabel":
+            base, name = "skos", "SKOS preferred-label lookup (SPARQL)"
+        elif method == "broad":
+            base, name = "vocabularySearch", "Vocabulary search API"
+            endpoint = endpoint.rstrip("/") + "/search"
+        else:
+            continue
+        match = next((s for s in sources if s.get("apiURL") == endpoint), None)
+        if match is None:
+            ids = {s["id"] for s in sources}
+            source_id = base
+            suffix = 2
+            while source_id in ids:
+                source_id = f"{base}{suffix}"
+                suffix += 1
+            match = {
+                "id": source_id,
+                "name": name,
+                "type": "vocabulary-service",
+                "apiURL": endpoint,
+            }
+            sources.append(match)
+        if match["id"] not in used:
+            used.append(match["id"])
+    if used:
+        semantics["sources"] = sources
+        if "$ref" not in artifact:
+            artifact["sources"] = used
 
 
 def export_semantics(
@@ -1091,7 +1364,18 @@ def export_semantics(
     inline=False,
     format="application/json",
     generated_at=None,
+    payload_schema=None,
+    json_layout="detailed",
 ):
     """Produce a semantic document and an ODPS 4.3 development snippet."""
-    artifact = _semantic_document(report, decisions, generated_at)
-    return artifact, _semantic_snippet(artifact, artifact_reference, inline, format)
+    artifact = _semantic_document(report, decisions, generated_at, payload_schema)
+    if json_layout not in ("detailed", "fields"):
+        raise ValueError("Unsupported JSON export layout")
+    if json_layout == "fields" and format != "application/json":
+        raise ValueError("Field meanings require application/json")
+    content = field_meanings(artifact, report) if json_layout == "fields" else artifact
+    serialized = serialize_semantics(content, format) if inline else None
+    snippet = _semantic_snippet(artifact, artifact_reference, inline, format, serialized)
+    semantics = snippet["product"]["semantics"]
+    _add_vocabulary_sources(semantics, report, semantics["payloads"]["default"])
+    return content, snippet

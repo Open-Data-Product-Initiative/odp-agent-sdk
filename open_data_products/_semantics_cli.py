@@ -191,6 +191,17 @@ def add_semantics_parser(subparsers):
     export = actions.add_parser(
         "export", help="Export reviewed mappings and ODPS 4.3 development snippet"
     )
+    for action in (analyze, export):
+        action.add_argument(
+            "--payload-schema",
+            help="Local JSON Schema with dataset and field description annotations",
+        )
+    export.add_argument(
+        "--json-layout",
+        choices=("fields", "detailed"),
+        default="fields",
+        help="JSON export layout (default: concise field meanings)",
+    )
     export.add_argument("--report", required=True)
     export.add_argument(
         "--decisions",

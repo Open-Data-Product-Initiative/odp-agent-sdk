@@ -20,7 +20,7 @@ from open_data_products.cli import main
 
 
 def _product_fixture(name, description=None):
-    source = Path(__file__).resolve().parent / "fixtures" / "odps_v42_profiles.yaml"
+    source = Path(__file__).resolve().parent / "fixtures" / "odps_v43_profiles.yaml"
     product = yaml.safe_load(source.read_text())
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
@@ -121,6 +121,10 @@ def test_export_requires_explicit_matching_review_and_validates_draft():
     assert snippet["product"]["semantics"]["payloads"]["default"] == {
         "$ref": "payload.json"
     }
+    assert snippet["product"]["semantics"]["sources"] == [{
+        "id": "vocabularySearch", "type": "vocabulary-service",
+        "name": "Vocabulary search API", "apiURL": "https://example.test/search",
+    }]
     decisions["decisions"][0]["uri"] = "urn:unrelated"
     with pytest.raises(ValueError, match="reported candidate"):
         core.export_semantics(report, decisions, "payload.json")
@@ -234,7 +238,7 @@ def test_cli_end_to_end_export_and_overwrite(tmp_path, monkeypatch):
         == "artifact.json"
     )
     assert (
-        json.loads(Path("artifact.json").read_text())["mappings"][0]["concept_uri"]
+        json.loads(Path("artifact.json").read_text())[0]["url"]
         == "urn:wheat"
     )
     assert main(args) == 1
@@ -412,7 +416,8 @@ def test_selectable_exact_method(monkeypatch):
 
 
 @pytest.mark.usefixtures("professional_semantics")
-def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
+@pytest.mark.parametrize("domain", [None, "Weather station"])
+def test_two_stage_reviews_single_exact_candidate_with_domain_context(domain):
     from open_data_products_semantics.core import analyze_two_stage
 
     def candidate(uri, label):
@@ -444,8 +449,15 @@ def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
         return {"candidates": [candidate("urn:wind", "wind speed")], "truncated": False}
 
     def review(fields, context):
+        if domain:
+            assert domain in context
         llm_fields.extend(f["structural_path"] for f in fields)
         return {
+            "/temperature": {
+                "candidate_uri": "urn:temp",
+                "reason": "Station temperature",
+                "confidence": 92,
+            },
             "/wind": {
                 "candidate_uri": "urn:wind",
                 "reason": "Wind measurement",
@@ -459,12 +471,14 @@ def test_two_stage_uses_exact_first_and_llm_only_for_ambiguous():
         exact,
         broad,
         review,
-        "Weather station",
+        domain,
     )
     fields = {f["structural_path"]: f for f in report["fields"]}
     assert exact_calls == ["temperature", "wind"]
     assert broad_calls == ["wind"]
-    assert llm_fields == ["/wind"]
+    assert llm_fields == (["/temperature", "/wind"] if domain else ["/wind"])
+    if domain:
+        assert fields["/temperature"]["llm_assessment"]["confidence"] == 92
     assert fields["/temperature"]["search_stage"] == "exact"
     assert fields["/temperature"]["status"] == "needs_review"
     assert fields["/wind"]["llm_assessment"]["candidate_uri"] == "urn:wind"
@@ -760,7 +774,7 @@ def test_cli_automatic_inline_export_updates_copy_of_odps(tmp_path, monkeypatch)
     output = yaml.safe_load(Path("output.yaml").read_text())
     profile = output["product"]["semantics"]["payloads"]["default"]
     assert profile["format"] == "application/json"
-    assert json.loads(profile["spec"])["mappings"][0]["decision"] == "proposed"
+    assert json.loads(profile["spec"])[0]["url"] == "urn:wheat"
     assert output["product"]["details"]["en"]["name"] == "Wheat"
     assert (
         "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
