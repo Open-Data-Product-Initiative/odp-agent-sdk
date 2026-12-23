@@ -9,12 +9,19 @@ import jsonschema
 
 from .core import _match_assessment
 
-PROFILE_SCHEMA = "https://opendataproducts.org/semantics/schema/assessment-report.json"
+PROFILE_SCHEMA = "urn:odp-sdk:semantics:assessment-report:1.0-draft"
 METHOD = "urn:odp-sdk:semantics:field-coverage-v1-draft"
 PATH_NOTATION = (
     "JSON Pointer with array indices replaced by *; object-key * escaped as ~2"
 )
 FORMAT_CHECKER = jsonschema.FormatChecker()
+
+
+def require_format_checker():
+    """Require date-time validation rather than silently omitting it."""
+    if "date-time" not in FORMAT_CHECKER.checkers:
+        raise ValueError("date-time validation requires rfc3339-validator")
+    return FORMAT_CHECKER
 
 
 @FORMAT_CHECKER.checks("uri-reference")
@@ -28,6 +35,11 @@ def _valid_uri_reference(value):
         return True
     except ValueError:
         return False
+
+
+@FORMAT_CHECKER.checks("uri")
+def _valid_absolute_uri(value):
+    return _valid_uri_reference(value) and bool(urlsplit(value).scheme)
 
 
 def _text(value):
@@ -118,7 +130,7 @@ def _field_search(path, item):
 
 
 def build_assessment(
-    report, artifact_reference, artifact, context_source=None, model=None
+    report, artifact_reference, artifact, context_source=None, model=None, provider=None
 ):
     """Build an assessment using recorded results, never payload values."""
     mappings = {m["structural_path"]: m for m in artifact["mappings"]}
@@ -279,8 +291,29 @@ def build_assessment(
                     "status": "proposed",
                     "conceptUri": result["candidate_uri"],
                 }
-            elif result.get("status") == "no_suitable_candidate":
+            elif result.get("status") in (
+                "no_suitable_candidate",
+                "related_but_unsuitable",
+                "uncertain",
+            ):
                 entry["outcome"] = {"status": "unresolved"}
+            if result.get("suitability") in (
+                "suitable",
+                "related_but_unsuitable",
+                "no_suitable_candidate",
+                "uncertain",
+            ):
+                entry["suitability"] = result["suitability"]
+            if result.get("relation") in (
+                "equivalent",
+                "candidate_narrower",
+                "candidate_broader",
+                "different",
+                "unknown",
+            ):
+                entry["semanticRelation"] = result["relation"]
+            if result.get("related_candidate_uri") in entry["candidateUris"]:
+                entry["relatedCandidateUri"] = result["related_candidate_uri"]
             if result.get("reason"):
                 entry["reason"] = result["reason"]
             target.append(entry)
@@ -315,7 +348,11 @@ def build_assessment(
             state in ("partial", "failed", "notSearched")
             or llm.get("status") == "failed"
             or (f.get("llm_query_suggestions") or {}).get("status") == "failed"
-            or (f["candidates"] and llm.get("status") != "no_suitable_candidate")
+            or (
+                f["candidates"]
+                and llm.get("status")
+                not in ("no_suitable_candidate", "related_but_unsuitable", "uncertain")
+            )
         ):
             decision = {"status": "notEvaluated"}
         else:
@@ -380,7 +417,11 @@ def build_assessment(
                     "kind": "modelEstimate",
                     "value": llm["confidence"],
                     "scale": {"minimum": 0, "maximum": 100},
-                    "method": "urn:odp-sdk:semantics:llm-candidate-review-v1",
+                    "method": (
+                        "urn:odp-sdk:semantics:llm-candidate-review-v2"
+                        if llm.get("method") == "llm_candidate_review_v2"
+                        else "urn:odp-sdk:semantics:llm-candidate-review-v1"
+                    ),
                     "calibrated": False,
                 }
                 if llm.get("model"):
@@ -450,7 +491,7 @@ def build_assessment(
     automatic = []
     for field in report["fields"]:
         mapping = mappings.get(field["structural_path"])
-        if mapping and not mapping.get("llm_assessment"):
+        if mapping and mapping.get("selection") == "automatic":
             automatic.append(
                 {
                     "path": field["structural_path"],
@@ -536,6 +577,10 @@ def build_assessment(
             )
         )
         context["pathNotation"] = PATH_NOTATION
+    if provider:
+        for phase in phases:
+            if "model" in phase:
+                phase["model"]["provider"] = provider
     result = {
         "reportType": "odps-semantic-assessment-report",
         "reportVersion": "1.0-draft",
@@ -546,7 +591,10 @@ def build_assessment(
             "NFKC, case folding and whitespace collapsing to query and labels."
         ),
         "profileSchema": PROFILE_SCHEMA,
-        "artifact": {"reference": artifact_reference, "version": "1.0"},
+        "artifact": {
+            "reference": artifact_reference,
+            "version": artifact["format_version"],
+        },
         "scope": {
             "kind": "observedSample",
             "description": "Fields observed in the supplied JSON sample",
@@ -562,7 +610,7 @@ def build_assessment(
             encoding="utf-8"
         )
     )
-    jsonschema.Draft202012Validator(schema, format_checker=FORMAT_CHECKER).validate(
-        result
-    )
+    jsonschema.Draft202012Validator(
+        schema, format_checker=require_format_checker()
+    ).validate(result)
     return result

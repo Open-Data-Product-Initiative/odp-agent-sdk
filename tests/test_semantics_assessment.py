@@ -32,6 +32,39 @@ def candidate(uri, label):
     }
 
 
+def test_date_time_checker_is_required(monkeypatch):
+    monkeypatch.setattr(
+        assessment, "FORMAT_CHECKER", jsonschema.FormatChecker(formats=[])
+    )
+    with pytest.raises(ValueError, match="rfc3339-validator"):
+        assessment.require_format_checker()
+
+
+def test_product_validation_rejects_invalid_generated_timestamp():
+    from open_data_products_semantics.cli import _validate_product
+
+    product = yaml.safe_load(
+        (Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml").read_text()
+    )
+    product["product"]["semantics"] = {
+        "generatedAt": "yesterday",
+        "payloads": {"default": {"format": "application/json"}},
+    }
+    with pytest.raises(ValueError, match="pinned ODPS"):
+        _validate_product(product)
+
+
+def test_product_validation_rejects_unmigrated_42_contract():
+    from open_data_products_semantics.cli import _validate_product
+
+    product = yaml.safe_load(
+        (Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml").read_text()
+    )
+    product["version"] = "4.3"
+    with pytest.raises(ValueError, match="pinned ODPS"):
+        _validate_product(product)
+
+
 @pytest.mark.usefixtures("professional_semantics")
 def test_report_records_direct_and_llm_searches_and_metrics():
     def exact(term):
@@ -84,6 +117,14 @@ def test_report_records_direct_and_llm_searches_and_metrics():
         schema, format_checker=jsonschema.FormatChecker()
     ).validate(output)
     phases = {p["id"]: p for p in output["process"]["phases"]}
+    assert "automatic-selection" not in phases
+    rows, snippet = core.export_semantics(report, inline=True, json_layout="fields")
+    assert (
+        json.loads(snippet["product"]["semantics"]["payloads"]["default"]["spec"])
+        == rows
+    )
+    assert rows == core.field_meanings(core._semantic_document(report), output)
+    assert rows[0]["confidence"] == 80
     assert (
         phases["direct-exact"]["fieldResults"][0]["searches"][0]["candidateCount"] == 0
     )
@@ -139,10 +180,15 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         "version: 1\nconnections:\n  semantics:\n    platform: semantics\n    base_url: https://example.org\n    sparql_url: https://example.org/sparql\n"
     )
     Path("payload.json").write_text('{"wind":42}')
-    source = Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml"
+    source = Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml"
     product = yaml.safe_load(source.read_text())
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
+    existing_semantics = {
+        "productSemantics": {"format": "application/json", "spec": "{}"},
+        "sources": [{"id": "glossary", "name": "Enterprise glossary"}],
+    }
+    product["product"]["semantics"] = existing_semantics
     Path("product.yaml").write_text(yaml.safe_dump(product))
     monkeypatch.setattr(
         sparql,
@@ -176,9 +222,21 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
         == 0
     )
     assert len(builds) == 1
-    profile = yaml.safe_load(Path("enriched.yaml").read_text())["product"]["semantics"][
-        "payloads"
-    ]["default"]
+    assert "spec: |\n" in Path("enriched.yaml").read_text()
+    enriched_semantics = yaml.safe_load(Path("enriched.yaml").read_text())["product"][
+        "semantics"
+    ]
+    assert (
+        enriched_semantics["productSemantics"] == existing_semantics["productSemantics"]
+    )
+    assert enriched_semantics["sources"][0] == existing_semantics["sources"][0]
+    assert [item["id"] for item in enriched_semantics["sources"]] == [
+        "glossary",
+        "skos",
+    ]
+    assert enriched_semantics["sources"][1]["apiURL"] == "https://example.org/sparql"
+    assert enriched_semantics["payloads"]["default"]["artifact"]["sources"] == ["skos"]
+    profile = enriched_semantics["payloads"]["default"]
     assert profile["report"]["$ref"] == "report.json"
     result = json.loads(Path("report.json").read_text())
     assert result["artifact"]["reference"] == "report.semantics.json"
@@ -188,7 +246,8 @@ def test_cli_writes_odps_report_and_product_reference(tmp_path, monkeypatch, cap
     assert not Path("analysis.json").exists()
     assert result["fields"][0]["mapping"]["status"] == "proposed"
     assert (
-        "semantics" not in yaml.safe_load(Path("product.yaml").read_text())["product"]
+        yaml.safe_load(Path("product.yaml").read_text())["product"]["semantics"]
+        == existing_semantics
     )
     assert (
         main(
@@ -309,7 +368,7 @@ def test_report_and_profile_references_resolve_in_different_directories(
     )
     Path("payload.json").write_text('{"wind":1}')
     product = yaml.safe_load(
-        (Path(__file__).parent / "fixtures" / "odps_v42_profiles.yaml").read_text()
+        (Path(__file__).parent / "fixtures" / "odps_v43_profiles.yaml").read_text()
     )
     product["version"] = "4.3"
     product["schema"] = "https://example.org/odps/4.3/schema/odps.yaml"
@@ -565,8 +624,8 @@ def test_export_does_not_propose_partially_searched_candidate(tmp_path, monkeypa
             "default"
         ]["spec"]
     )
-    assert artifact["mappings"] == []
-    assert artifact["unresolved_paths"] == ["/wind"]
+    assert artifact[0]["source_term"] == "wind"
+    assert artifact[0]["url"] is None
 
 
 def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch):
@@ -618,10 +677,8 @@ def test_explicit_review_decision_uses_reported_candidate(tmp_path, monkeypatch)
             "default"
         ]["spec"]
     )
-    assert result["mappings"][0]["concept_uri"] == "urn:b"
-    assert result["mappings"][0]["decision"] == "accepted"
-    assert result["mappings"][0]["confidence"] == 100
-    assert result["mappings"][0]["selection"] == "explicit"
+    assert result[0]["url"] == "urn:b"
+    assert result[0]["confidence"] is None
     assert profile["fields"][0]["candidates"][1]["evidence"][0]["label"] == "wind"
 
 
@@ -694,6 +751,8 @@ def test_export_without_decisions_preserves_semantic_document(tmp_path, monkeypa
                 "export",
                 "--report",
                 "report.json",
+                "--json-layout",
+                "detailed",
                 "--placement",
                 "inline",
                 "--snippet",
@@ -775,3 +834,112 @@ def test_unlimited_search_processes_fields_without_deadline(monkeypatch):
     result = core.analyze_payload({"a": 1, "b": 2}, "https://example.test", search)
     assert seen == ["a", "b"]
     assert result["partial"] is False
+
+
+def test_inline_description_explains_payload_and_distinguishes_vocabulary():
+    report = core.analyze_payload(
+        {"windSpeed": 10, "unmapped": 1},
+        "https://example.org",
+        search=lambda term, endpoint: {
+            "candidates": (
+                [candidate("urn:wind", "wind speed")]
+                if term.lower() == "wind speed"
+                else []
+            )
+        },
+    )
+    payload_schema = {
+        "properties": {
+            "windSpeed": {"description": "Hourly mean in m/s."},
+            "unmapped": {"description": "Internal counter."},
+        }
+    }
+    document, snippet = core.export_semantics(
+        report, inline=True, payload_schema=payload_schema
+    )
+    text = snippet["product"]["semantics"]["payloads"]["default"]["description"]
+    fields = {f["payload_field"]: f for f in document["fields"]}
+    assert fields["windSpeed"]["matched_concept"]["label"] == "wind speed"
+    assert (
+        fields["windSpeed"]["matched_concept"]["vocabulary_definitions"][0][
+            "definition"
+        ]
+        == "Vocabulary definition"
+    )
+    assert fields["unmapped"]["payload_description"] == "Internal counter."
+    assert fields["unmapped"]["matched_concept"] is None
+    assert "windSpeed (/windSpeed)" in text and "Hourly mean in m/s." in text
+    assert "Proposed concept: wind speed (urn:wind)" in text
+    assert "Vocabulary definition: Vocabulary definition" in text
+    assert "Internal counter." in text and "Vocabulary match: unresolved" in text
+
+
+def test_reader_json_adds_paths_only_for_repeated_names():
+    fields = [
+        {
+            "payload_field": name,
+            "payload_path": path,
+            "payload_description": desc,
+            "matched_concept": concept,
+        }
+        for name, path, desc, concept in [
+            ("status", "/order/status", "Order state.", None),
+            (
+                "year",
+                "/year",
+                "Calendar year.",
+                {"label": "year", "uri": "urn:year", "vocabulary_definitions": []},
+            ),
+            ("status", "/billing/status", "Billing state.", None),
+        ]
+    ]
+    rows = core.field_meanings({"fields": fields}, {"fields": []})
+    keys = ["source_term", "found_semantic_term", "description", "url", "confidence"]
+    assert [list(row) for row in rows] == [
+        keys + ["source_path"],
+        keys,
+        keys + ["source_path"],
+    ]
+    assert rows[0]["source_path"] == "/order/status"
+    assert rows[2]["source_path"] == "/billing/status"
+    assert rows[0]["url"] is rows[0]["found_semantic_term"] is None
+    assert rows[1] == dict(
+        zip(keys, ["year", "year", "Calendar year.", "urn:year", None])
+    )
+
+
+def test_reader_confidence_belongs_to_selected_field_and_concept():
+    fields = [
+        {
+            "payload_field": "status",
+            "payload_path": path,
+            "payload_description": "Status of this record.",
+            "matched_concept": {"label": "status", "uri": "urn:a"},
+        }
+        for path in ["/billing/status", "/order/status"]
+    ]
+    scale = {"minimum": 0, "maximum": 100}
+    lexical = {"kind": "lexicalSimilarity", "value": 100, "scale": scale}
+    model = {"kind": "modelEstimate", "value": 0, "scale": scale}
+    report = {
+        "fields": [
+            {
+                "path": "/billing/status",
+                "candidates": [
+                    {"conceptUri": "urn:a", "scores": [lexical]},
+                    {"conceptUri": "urn:b", "scores": [dict(model, value=89)]},
+                ],
+            },
+            {
+                "path": "/order/status",
+                "candidates": [
+                    {"conceptUri": "urn:a", "scores": [lexical, model]},
+                ],
+            },
+        ]
+    }
+    rows = core.field_meanings({"fields": fields}, report)
+    assert [(row["source_path"], row["confidence"]) for row in rows] == [
+        ("/billing/status", None),
+        ("/order/status", 0),
+    ]

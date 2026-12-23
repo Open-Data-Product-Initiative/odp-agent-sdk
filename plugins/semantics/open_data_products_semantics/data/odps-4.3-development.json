@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "title": "ODPS 4.3 Development version — semantics draft",
+    "title": "ODPS 4.3 Development version — semantics and contracts draft",
     "description": "Development version, not a released standard. Unreleased ODPS 4.3 schema based on ODPS 4.2.",
     "type": "object",
     "properties": {
@@ -263,7 +263,7 @@
     "$defs": {
         "Contract": {
             "type": "object",
-            "description": "Defines one data contract, either by external reference, metadata and URL, or inline specification.",
+            "description": "A contract profile, provided by reference, URL or inline content.",
             "properties": {
                 "$ref": {
                     "type": "string",
@@ -272,32 +272,132 @@
                 },
                 "id": {
                     "type": "string",
-                    "description": "UUID of the data contract"
+                    "description": "Identifier of the contract instance."
                 },
                 "type": {
                     "type": "string",
-                    "description": "Defines the standard used in data contract.",
+                    "description": "Specification used to describe the contract.",
                     "enum": [
                         "ODCS",
-                        "DCS"
+                        "DCS",
+                        "FLUID"
                     ]
-                },
-                "contractVersion": {
-                    "type": "string",
-                    "description": "Version of the standard used to define the Data Contract. Type attribute defines the standard/specification."
-                },
-                "contractURL": {
-                    "type": "string",
-                    "format": "uri",
-                    "description": "URL pointing to a data contract in a contract management service or similar system."
                 },
                 "spec": {
                     "type": "object",
-                    "description": "Inline YAML element to add data contract details instead of using URL."
+                    "description": "Inline contract content, according to the specification named by type."
+                },
+                "scope": {
+                    "type": "string",
+                    "enum": [
+                        "data",
+                        "product"
+                    ],
+                    "description": "Primary focus of the contract in this product: data or product. An omitted scope is unspecified."
+                },
+                "version": {
+                    "type": "string",
+                    "description": "Version of the contract specification named by type, not the version of the contract instance."
+                },
+                "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "URL identifying the contract document or its entry in a contract management system."
+                },
+                "buildURL": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "URL of a build artifact associated with this contract."
+                },
+                "hashType": {
+                    "type": "string",
+                    "enum": [
+                        "SHA-256",
+                        "SHA-384",
+                        "SHA-512"
+                    ],
+                    "description": "Hash algorithm used for the bytes of the build artifact at buildURL."
+                },
+                "checksum": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]+$",
+                    "description": "Full hexadecimal digest of the build artifact at buildURL."
                 }
             },
             "minProperties": 1,
-            "additionalProperties": false
+            "additionalProperties": false,
+            "dependentRequired": {
+                "hashType": [
+                    "checksum",
+                    "buildURL"
+                ],
+                "checksum": [
+                    "hashType",
+                    "buildURL"
+                ]
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": {
+                            "hashType": {
+                                "const": "SHA-256"
+                            }
+                        },
+                        "required": [
+                            "hashType"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "checksum": {
+                                "minLength": 64,
+                                "maxLength": 64
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "hashType": {
+                                "const": "SHA-384"
+                            }
+                        },
+                        "required": [
+                            "hashType"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "checksum": {
+                                "minLength": 96,
+                                "maxLength": 96
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "hashType": {
+                                "const": "SHA-512"
+                            }
+                        },
+                        "required": [
+                            "hashType"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "checksum": {
+                                "minLength": 128,
+                                "maxLength": 128
+                            }
+                        }
+                    }
+                }
+            ]
         },
         "ContractProfilePackageReference": {
             "type": "object",
@@ -341,7 +441,7 @@
         },
         "ContractReference": {
             "type": "object",
-            "description": "Reference from a Data Access profile to a named data contract profile.",
+            "description": "Reference from a Data Access profile to a named contract profile.",
             "properties": {
                 "$ref": {
                     "type": "string",
@@ -1164,7 +1264,7 @@
                 },
                 "contract": {
                     "$ref": "#/$defs/ContractReference",
-                    "description": "Optional reference to the named data contract profile governing this access interface."
+                    "description": "Optional reference to a named contract profile associated with this access interface."
                 },
                 "hashType": {
                     "type": "string",
@@ -1401,15 +1501,6 @@
             "additionalProperties": false,
             "description": "Allows multilingual text fields where keys are ISO 639-1 language codes."
         },
-        "ConfidenceMethod": {
-            "type": "string",
-            "enum": [
-                "exact",
-                "normalized-levenshtein",
-                "jaro-winkler",
-                "jaccard"
-            ]
-        },
         "SemanticReference": {
             "type": "object",
             "properties": {
@@ -1557,7 +1648,8 @@
                             "$ref": "#/$defs/SemanticReference"
                         },
                         "confidenceMethod": {
-                            "$ref": "#/$defs/ConfidenceMethod"
+                            "type": "string",
+                            "minLength": 1
                         }
                     },
                     "required": [
@@ -1575,11 +1667,16 @@
                     "format": "date-time"
                 },
                 "sources": {
-                    "type": "object",
-                    "minProperties": 1,
-                    "additionalProperties": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
                         "type": "object",
                         "properties": {
+                            "id": {
+                                "type": "string",
+                                "minLength": 1
+                            },
                             "name": {
                                 "type": "string",
                                 "minLength": 1
@@ -1604,6 +1701,7 @@
                             }
                         },
                         "required": [
+                            "id",
                             "name"
                         ],
                         "additionalProperties": false

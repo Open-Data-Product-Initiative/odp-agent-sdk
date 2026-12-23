@@ -104,6 +104,7 @@ dev = [
     "pytest>=6.0",
     "tomli>=1.1; python_version < '3.11'",
     "pytest-cov>=3.0.0",
+    "rfc3339-validator>=0.1.4",
     "black>=22.0",
     "flake8>=4.0",
     "mypy>=1.14,<1.15",

@@ -92,6 +92,32 @@ open-data-products semantics analyze --payload payload.json \
   --output report.json
 ```
 
+The generated product lists the vocabulary services used in
+`product.semantics.sources`. Each service has an ID, name, type and API URL.
+Inline payload artifacts refer to these IDs. External artifact references
+remain standalone. The assessment report distinguishes service and cached
+results and identifies the model and configured generation provider.
+For products saved against the earlier 4.3 draft, move each source map key
+into the corresponding list item as its `id` before analysis.
+
+The detailed JSON artifact produced by analysis (format version 1.1) starts with an optional dataset
+description and a `fields` array. Each entry pairs the original payload field
+and its path with its dataset description, mapping status and matched concept.
+The concept includes its vocabulary label, URI and returned definitions.
+An unresolved field has a null matched concept. A selected concept with no
+returned definition is explicitly marked `none_returned`. Proposed mappings
+remain proposals. This is the plugin's JSON format inside the ODPS envelope.
+
+Use `--payload-schema payload.schema.json` with `analyze` or `export` to
+supply dataset meanings from JSON Schema `description` annotations. For
+example, an array of records can document its rate field at
+`items.properties.rate.description`. The exporter reads descriptions along
+inline `properties` and `items` paths for observed fields. It does not resolve
+references or select schema composition branches. Missing descriptions remain
+null. Providing this file supplies export metadata; its contents are not sent
+to the vocabulary or model services. The detailed JSON keeps the mappings and unresolved
+paths for programmatic use. Export also accepts the earlier 1.0 artifact.
+
 Inline JSON semantics is the default. `--placement inline|external` selects
 where the semantic document goes; `--format` selects its ODPS media type.
 For example, to reference an external Turtle document, add
@@ -133,7 +159,8 @@ exact phase searches preferred labels in the selected language only; a missing
 match in that language does not prove there is no matching concept.
 
 The separately installed and activated [professional Semantics extension](https://github.com/Maysano/professional-semantics) is required for `--llm`. Add `--llm` to assess ambiguous exact results and broad-search results with the
-SDK's configured model. `--llm` also enables an extra search round. For fields
+SDK's configured model. When the caller supplies domain context or product details,
+the model also checks single exact matches against that context. `--llm` also enables an extra search round. For fields
 without candidates, or whose candidates the model
 rejects, it suggests at most two alternative search terms per field.
 The extension searches each alternative against the same configured vocabulary
@@ -165,8 +192,12 @@ and graph identifiers are sent to the configured provider. Input values and the
 full payload are not sent. Treat context and field paths as potentially
 sensitive; choose an appropriate provider. Requests contain at most ten fields
 and 50 candidates; definitions are bounded. Candidate and context content are
-untrusted. The model proposes a listed candidate or none and returns a reason
-and an uncalibrated 0–100 estimate for a selected candidate. This is not a
+untrusted. The model classifies suitability and semantic relation separately;
+only a suitable candidate with an equivalent relation can be proposed. A
+related but unsuitable candidate is retained as review evidence, not selected.
+Missing or inconsistent structured responses cannot create a proposal. The
+model gives a reason and an uncalibrated 0–100 estimate for a selected
+candidate; an estimate is not used as an automatic cutoff. This is not a
 measured probability or an approved mapping. A failed or invalid assessment is
 marked failed and makes the report partial; other valid assessments in the same
 response are retained. If the whole response cannot be parsed or the model
@@ -310,6 +341,24 @@ matches, failed assessments and missing matches remain in `unresolved_paths`.
 The output is usable as a draft semantic description without a review step; the
 report preserves candidate evidence and any uncalibrated model assessment.
 
+By default, JSON export writes one object per observed field. Each object gives
+the `source_term`, the vocabulary label in `found_semantic_term`, a
+`description`, the concept `url`, and `confidence`, in that order. When a field
+name occurs at several structural paths, each occurrence also has a trailing
+`source_path`. The description combines the dataset annotation with available
+vocabulary definitions. If neither exists, a model explanation for that
+selected concept can supply the description. Unresolved fields retain their
+dataset description and have null vocabulary label, URL and confidence.
+
+Confidence is the model's estimate of how well the selected concept describes
+this field, on a 0–100 scale. It is null when the report has no model estimate
+for that field and concept. The report records the model, method and calibration
+status. Lexical similarity is recorded separately in the detailed evidence.
+For the mapping document with discovery and review decisions, use
+`semantics export --json-layout detailed`. Python callers of `export_semantics`
+can request the reader format with `json_layout="fields"`; the Python default
+remains the detailed document.
+
 To save an external semantic document and a snippet with a relative `$ref`:
 
 ```sh
@@ -335,7 +384,7 @@ ODPS product. The output filename must not exist.
 The supported `--format` values match the ODPS 4.3 development draft:
 `text/turtle`, `application/rdf+xml`, `application/ld+json`,
 `application/n-triples`, `application/trig`, `application/n-quads`,
-`application/json` and `application/yaml`. JSON and YAML use the extension's
+`application/json` and `application/yaml`. Detailed JSON and YAML use the extension's
 mapping model; the six RDF serializations use the same field-to-concept mapping
 as an RDF graph. The RDF vocabulary is defined by the extension under
 `urn:odp-sdk:semantics:v1:`; it is not an ODPS-standardized mapping vocabulary.
@@ -368,9 +417,11 @@ snippet's location. The extension does not publish a product or infer Data Acces
 bindings.
 
 The snippet's semantics object is structurally checked against the bundled ODPS
-4.3 development schema based on revision `c190c4cd7a6c8d93638d60601a897e89d4dc9714`
-of the semantics source, with the proposed `generatedAt` semantics timestamp; the internal mapping object is checked against the
-extension's own schema before serialization. When `--product` is supplied, its
+4.3 development schema snapshot based on revision `c5bb79f` and subsequent
+local semantics alignment. The internal mapping object is checked against the
+extension's own schema before serialization. The 4.3 draft changes contract
+profiles from `contractVersion` and `contractURL` to `version` and `url`;
+updating a 4.2 version label alone does not migrate a product. When `--product` is supplied, its
 input and output are also checked against the pinned schema. These checks do not
 prove semantic correctness, verify access operations or fetch references.
 The draft may change. The plugin does not claim ODPS 4.2 compatibility, released
@@ -418,10 +469,11 @@ open-data-products semantics analyze --payload payload.json --llm \
   --placement external --output report.json
 ```
 
-The generated `product.semantics.generatedAt` records when the semantics object
-was constructed, independently of the assessment's `assessedAt`. The same
+The generated `product.semantics.generatedAt` records the latest generated
+update to the semantics object, independently of the assessment's `assessedAt`. The same
 instant appears as `generated_at` in the generated semantic document. This
-reflects construction of the semantics object, not updates to source data.
+does not assert that other profiles or vocabularies were generated or reviewed
+at that time, or that source data changed.
 
 The resulting payload profile has an `artifact` reference to the semantic
 document and a `report` reference to the process report. The default inline
@@ -435,6 +487,8 @@ a new analysis because the report does not retain a representative array index.
 The report follows the local, unreleased ODPS 4.3 draft and may change before
 approval. The extension bundles the draft schema as
 `data/assessment-report.schema.json`.
+The report's `profileSchema` is a draft URN identifying that profile; it is not
+a published schema download URL. Use a trusted local copy to validate it.
 
 The report describes observed field types, direct exact and broader searches,
 cache or service provenance where known, model query suggestions, searches for

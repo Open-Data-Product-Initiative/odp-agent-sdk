@@ -15,12 +15,14 @@ import jsonschema
 from .core import (
     analyze_payload,
     analyze_two_stage,
-    export_semantics,
+    field_meanings,
     load_json,
     search_concepts,
     serialize_semantics,
     _semantic_snippet,
+    _add_vocabulary_sources,
     _semantic_document,
+    _described_document,
     _now,
     _professional_scorer,
     _professional_workflow,
@@ -58,12 +60,23 @@ def _read_product(path):
 
 
 def _validate_product(product):
+    from .assessment import require_format_checker
+
     schema_path = Path(__file__).parent / "data" / "odps-4.3-development.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    if next(jsonschema.Draft202012Validator(schema).iter_errors(product), None):
+    if next(
+        jsonschema.Draft202012Validator(
+            schema, format_checker=require_format_checker()
+        ).iter_errors(product),
+        None,
+    ):
         raise ValueError(
             "Product does not match the pinned ODPS 4.3 development schema"
         )
+
+    sources = product["product"].get("semantics", {}).get("sources", [])
+    if len({s["id"] for s in sources}) != len(sources):
+        raise ValueError("Duplicate semantic source id")
 
 
 def _product_context(product):
@@ -85,7 +98,15 @@ class _QuotedTimestamp(str):
 
 
 class _SemanticsDumper(yaml.SafeDumper):
-    pass
+    """Render multiline text, including inline semantic documents, as YAML blocks."""
+
+
+_SemanticsDumper.add_representer(
+    str,
+    lambda dumper, value: dumper.represent_scalar(
+        "tag:yaml.org,2002:str", value, style="|" if "\n" in value else None
+    ),
+)
 
 
 _SemanticsDumper.add_representer(
@@ -120,18 +141,18 @@ def _check_product_semantics(product):
         )
 
 
-def _assessed_artifact(report, report_path, decisions):
+def _assessed_artifact(report, report_path, decisions, payload_schema=None):
     """Load the assessed document and apply only explicit review decisions."""
-    from .assessment import FORMAT_CHECKER
+    from .assessment import require_format_checker
 
     schema = json.loads(
         (Path(__file__).parent / "data" / "assessment-report.schema.json").read_text(
             encoding="utf-8"
         )
     )
-    jsonschema.Draft202012Validator(schema, format_checker=FORMAT_CHECKER).validate(
-        report
-    )
+    jsonschema.Draft202012Validator(
+        schema, format_checker=require_format_checker()
+    ).validate(report)
     ref = urlsplit(report["artifact"]["reference"])
     if ref.scheme or ref.netloc or ref.query or ref.fragment:
         raise ValueError("Export requires a local JSON semantic artifact reference")
@@ -146,7 +167,7 @@ def _assessed_artifact(report, report_path, decisions):
     )
     jsonschema.Draft202012Validator(schema).validate(artifact)
     if decisions is None:
-        return artifact, artifact_path
+        return _described_document(artifact, report, payload_schema), artifact_path
     schema = json.loads(
         (Path(__file__).parent / "data" / "review-decisions.schema.json").read_text(
             encoding="utf-8"
@@ -218,7 +239,7 @@ def _assessed_artifact(report, report_path, decisions):
         set(fields) - {m["structural_path"] for m in mappings}
     )
     artifact["generated_at"] = _now()
-    return artifact, artifact_path
+    return _described_document(artifact, report, payload_schema), artifact_path
 
 
 def _write_odps(
@@ -231,6 +252,8 @@ def _write_odps(
     assessment_reference=None,
     document=None,
     serialized_document=None,
+    assessment=None,
+    payload_schema=None,
 ):
     """Write an ODPS development output without changing its source."""
     snippet = Path(output_path).resolve()
@@ -252,17 +275,16 @@ def _write_odps(
         ref = os.path.relpath(artifact, snippet.parent).replace(os.sep, "/")
         ref = "/".join(quote(part, safe="-._~") for part in ref.split("/"))
     if document is None:
-        document, odps = export_semantics(
-            report,
-            decisions,
-            ref,
-            inline=inline,
-            format=args.format,
+        document = _semantic_document(report, decisions, payload_schema=payload_schema)
+    if (
+        args.semantics_action == "export"
+        and args.format == "application/json"
+        and args.json_layout == "fields"
+    ):
+        serialized_document = serialize_semantics(
+            field_meanings(document, report), args.format
         )
-    else:
-        odps = _semantic_snippet(
-            document, ref, inline, args.format, serialized_document
-        )
+    odps = _semantic_snippet(document, ref, inline, args.format, serialized_document)
     if assessment_reference:
         payloads = odps["product"]["semantics"]["payloads"]
         payloads["default"] = {
@@ -286,8 +308,14 @@ def _write_odps(
         semantics["generatedAt"] = odps["product"]["semantics"]["generatedAt"]
         payloads = semantics.setdefault("payloads", {})
         payloads["default"] = odps["product"]["semantics"]["payloads"]["default"]
-        _validate_product(product)
         odps = product
+    semantics = odps["product"]["semantics"]
+    profile = semantics["payloads"]["default"]
+    _add_vocabulary_sources(
+        semantics, assessment or report, profile.get("artifact", profile)
+    )
+    if args.product:
+        _validate_product(odps)
     if inline:
         _write(snippet, _serialize_odps(snippet, odps))
         return odps
@@ -435,6 +463,10 @@ def run(args):
                 )
             )
             return 0
+        schema_path = getattr(args, "payload_schema", None)
+        payload_schema = load_json(schema_path) if schema_path else None
+        if schema_path and not isinstance(payload_schema, dict):
+            raise ValueError("--payload-schema requires a JSON Schema object")
         if args.semantics_action == "context":
             from open_data_products._guided_handoff import (
                 _default_env_file,
@@ -690,7 +722,10 @@ def run(args):
                                     config_path=args.llm_config
                                 )
                                 client = create_generation_client(settings)
-                                model_used[:] = [settings.model]
+                                model_used[:] = [
+                                    settings.model,
+                                    getattr(settings, "provider", None),
+                                ]
                                 llm_client.append((client, settings.model))
                             return llm_client[0]
 
@@ -782,7 +817,7 @@ def run(args):
                     result.setdefault("limitations", []).append(
                         "Unsupported derived context claims or citations were omitted"
                     )
-                document = _semantic_document(result)
+                document = _semantic_document(result, payload_schema=payload_schema)
                 from .assessment import build_assessment
 
                 def relative(target, base):
@@ -803,6 +838,7 @@ def run(args):
                     ),
                     model=model_used[0] if model_used else None,
                     artifact=document,
+                    provider=model_used[1] if model_used else None,
                 )
                 if (
                     args.derived_context
@@ -842,6 +878,7 @@ def run(args):
                                 assessment_reference=assessment_reference,
                                 document=document,
                                 serialized_document=profile_text,
+                                assessment=assessment,
                             )
                             product_created = True
                             if args.placement == "external":
@@ -874,14 +911,15 @@ def run(args):
         source_artifact = None
         if report.get("reportType") == "odps-semantic-assessment-report":
             document, source_artifact = _assessed_artifact(
-                report, args.report, decisions
+                report, args.report, decisions, payload_schema
             )
         _write_odps(
             report,
             decisions,
             args,
             args.snippet,
-            [args.report, args.decisions, args.product, source_artifact],
+            [args.report, args.decisions, args.product, source_artifact, schema_path],
+            payload_schema=payload_schema,
             document=document,
         )
         return 0
