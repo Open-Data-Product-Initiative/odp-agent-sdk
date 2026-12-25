@@ -1,3 +1,7 @@
+# Open Data Products Python SDK 1.0.0.dev1 Release Notes
+
+This development snapshot packages the SDK plugin API and installed-plugin discovery for private vendor UAT. The public PyPI release used by the free extensions is 0.9.0.
+
 # Open Data Products Python SDK 0.9.0 Release Notes
 
 This feature release prepares a reviewable coding-assistant handover from a
