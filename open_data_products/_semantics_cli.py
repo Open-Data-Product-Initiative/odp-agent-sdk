@@ -3,7 +3,7 @@
 import importlib
 import sys
 
-_METHODS = ("exact", "normalized-levenshtein", "jaro-winkler", "jaccard")
+_METHODS = ("exact", "normalized-levenshtein", "jaro-winkler", "jaccard", "mixed")
 
 _FORMATS = (
     "text/turtle",
@@ -131,7 +131,7 @@ def add_semantics_parser(subparsers):
             dest="match_method",
             choices=_METHODS,
             default="normalized-levenshtein",
-            help="Label matching method; jaro-winkler and jaccard require professional-semantics",
+            help="Label matching method; jaro-winkler, jaccard and mixed require professional-semantics",
         )
         action.add_argument(
             "--config",
