@@ -1,17 +1,19 @@
 # Vendor test kit
 
-Get the kit with Python 3.12+ and Git installed.
+[Download the SDK ZIP](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/archive/refs/heads/main.zip), extract it and open a terminal in its top directory. Use Python 3.12 or later.
+
+**Free PyPI plugin ($0)** — run the kit against a published package name and exact version. The following command tests the installed Open Semantics example.
 
 ```sh
-git clone https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git
-cd odp-agent-sdk
-python examples/vendor-plugin/check.py --help
+python examples/vendor-plugin/check.py --pypi open-data-products-semantics==0.1.3 --tests examples/vendor-plugin/tests/test_pypi_semantics.py
 ```
 
-Run the following workflows from that checkout. The runner uses a clean environment and a pinned SDK. Supply `--sdk` to test a different SDK candidate.
+**Commercial binary plugin** — test the exact wheel you intend to upload with your own customer workflow tests.
 
-- **Open extension** — use `--source`, `--commit`, `--distribution` and `--tests`. The [Open Semantics walkthrough](../../docs/vendors/build-and-test.md) includes a runnable example.
-- **Commercial plugin** — use `--project` to build your own wheel or `--wheel` and `--tests` to test the exact release file. The optional reference tests demonstrate assertions against an installed plugin’s CLI.
-- **Paid workflow** — run the separate [sandbox buyer rehearsal](../../docs/vendors/test-purchase.md) and save its redacted purchase report.
+```sh
+python examples/vendor-plugin/check.py --wheel /path/to/plugin.whl --tests /path/to/your/tests
+```
 
-Each successful run writes `contract.xml`, `workflow.xml` and `release-evidence.json` in a fresh evidence directory. The [submission guide](../../docs/vendors/submit-to-store.md) explains which files to attach for each release type. Extend the workflow tests in your own project.
+The kit uses a clean environment for each run. The PyPI path installs the published SDK. The commercial path defaults to the SDK in the extracted archive, which includes installed-plugin discovery. Supply `--sdk` to select a supported SDK wheel or requirement. Each successful run writes `contract.xml`, `workflow.xml` and `release-evidence.json` under a fresh evidence directory.
+
+For paid plugins also run the [sandbox buyer rehearsal](../../docs/vendors/test-purchase.md). See the [submission guide](../../docs/vendors/submit-to-store.md) for the files to attach and the steps after acceptance.
