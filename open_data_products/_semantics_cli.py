@@ -242,7 +242,7 @@ def handle_semantics_command(args):
             )
         else:
             print(
-                "Semantics plugin is not installed. Install the local distribution with: python -m pip install ./plugins/semantics",
+                "Semantics plugin is not installed. Install Open Semantics with: python -m pip install git+https://github.com/Open-Data-Product-Initiative/open-semantics.git",
                 file=sys.stderr,
             )
         return 1

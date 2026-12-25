@@ -27,7 +27,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m build --wheel --outdir dist .
-          for plugin in packages/aws packages/databricks packages/jira packages/openmetadata plugins/semantics; do
+          for plugin in packages/aws packages/databricks packages/jira packages/openmetadata; do
             python -m build --wheel --outdir dist "$plugin"
           done
       - name: Verify Python requirements in all wheels
@@ -38,7 +38,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           wheels = list(Path('dist').glob('*.whl'))
-          assert len(wheels) == 6, f'Expected six SDK and integration wheels, got {len(wheels)}'
+          assert len(wheels) == 5, f'Expected five SDK and integration wheels, got {len(wheels)}'
           for wheel in wheels:
               with ZipFile(wheel) as archive:
                   metadata = next(n for n in archive.namelist() if n.endswith('.dist-info/METADATA'))
@@ -48,7 +48,7 @@ jobs:
       - name: Install built packages and check dependencies
         shell: bash
         run: |
-          python -m pip install dist/*.whl pytest pytest-cov
+          python -m pip install dist/*.whl 'git+https://github.com/Open-Data-Product-Initiative/open-semantics.git@48809c1716bbda2da5ea207649e9f4d1cd65888f' pytest pytest-cov
           python -m pip check
       - name: Check installed packages outside the checkout
         shell: bash

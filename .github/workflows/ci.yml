@@ -36,7 +36,7 @@ jobs:
       - name: Install and test the SDK with the Databricks extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata -e plugins/semantics 'databricks-sdk>=0.60'
+          python -m pip install -e '.[dev]' -e packages/aws -e packages/openmetadata 'git+https://github.com/Open-Data-Product-Initiative/open-semantics.git@48809c1716bbda2da5ea207649e9f4d1cd65888f' 'databricks-sdk>=0.60'
           python -m pip install --no-deps -e packages/databricks
           python -m pip install --no-deps -e packages/jira
           python -m pytest -q
@@ -82,8 +82,7 @@ jobs:
           python -m build --quiet packages/databricks --outdir dist-databricks
           python -m build --quiet packages/aws --outdir dist-aws
           python -m build --quiet packages/openmetadata --outdir dist-openmetadata
-          python -m build --quiet plugins/semantics --outdir dist-semantics
-          python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/* dist-semantics/*
+          python -m twine check dist/* dist-jira/* dist-databricks/* dist-aws/* dist-openmetadata/*
           python - <<'PY'
           from pathlib import Path
           import tarfile
@@ -230,9 +229,9 @@ jobs:
           assert responses[2]["result"].get("isError") is not True
           PY
 
-      - name: Smoke test the semantics plugin from the built wheel
+      - name: Smoke test the built SDK with the standalone Open Semantics source
         run: |
-          /tmp/open-data-products-wheel/bin/pip install dist-semantics/*.whl
+          /tmp/open-data-products-wheel/bin/pip install 'git+https://github.com/Open-Data-Product-Initiative/open-semantics.git@48809c1716bbda2da5ea207649e9f4d1cd65888f'
           cd /tmp
           /tmp/open-data-products-wheel/bin/python - <<'PY'
           from importlib import resources
@@ -246,7 +245,8 @@ jobs:
               "data/semantic-document.schema.json"
           ).is_file()
           PY
-          /tmp/open-data-products-wheel/bin/open-data-products semantics --help > /dev/null
+          workspace=$(mktemp -d)
+          /tmp/open-data-products-wheel/bin/open-data-products semantics config show --cache-workspace "$workspace" --json | python -c 'import json, sys; assert json.load(sys.stdin)["profiles"] == []'
 
       - name: Smoke test the AWS extra from the built wheel
         run: |

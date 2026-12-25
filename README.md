@@ -44,7 +44,7 @@ extensions. Extension status is local dependency detection, not proof that an
 integration can connect. Setup provides installation commands but does not
 install packages; use the same Python environment as the SDK.
 
-The separately installed [Semantics extension](docs/user/semantics.md) searches
+The separately maintained [Open Semantics extension](https://github.com/Open-Data-Product-Initiative/open-semantics) ([SDK usage guide](docs/user/semantics.md)) searches
 vocabularies, analyzes sample JSON attributes, and prepares reviewed ODPS 4.3
 development semantics artifacts.
 

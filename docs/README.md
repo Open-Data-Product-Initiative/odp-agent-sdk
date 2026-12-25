@@ -4,6 +4,8 @@ This folder is organized by audience and purpose.
 
 ## User Guides
 
+- [Build an open-source SDK extension](https://github.com/Open-Data-Product-Initiative/open-semantics#use-this-repository-as-a-vendor-example) with the standalone Open Semantics package, its configuration entry point, a local field-matching example and source-install CI.
+
 - [Full SDK guide](user/full-sdk-guide.md): complete overview formerly kept in
   the root README.
 - [Command guide](user/commands.md): common CLI workflows and outputs.

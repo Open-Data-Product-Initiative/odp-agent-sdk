@@ -1656,7 +1656,7 @@ def _setup_semantics_connection(connection_name=None):
         if exc.name != "open_data_products_semantics":
             raise ValueError("Semantics extension dependency is unavailable") from None
         raise ValueError(
-            "Semantics extension is not installed; install it with python -m pip install ./plugins/semantics"
+            "Semantics extension is not installed; install it with python -m pip install git+https://github.com/Open-Data-Product-Initiative/open-semantics.git"
         ) from None
     return configure(connection_name)
 
