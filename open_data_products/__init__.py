@@ -12,7 +12,7 @@ family. Each standard lives in its own namespace:
 
 # flake8: noqa: E402
 
-__version__ = "0.9.0"
+__version__ = "1.0.0.dev1"
 version = __version__
 
 from .plugins import (
