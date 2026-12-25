@@ -32,4 +32,20 @@ The experimental Python interface uses `open_workspace(path).storage` or `StoreM
 
 Semantics starts with a fresh SQLite cache; its own TTL and worker settings live in its plugin configuration, as described in [SDK and plugin configuration](plugin-configuration.md). Its old file cache is no longer read or written and existing files are left untouched. Stop old processes before using the new version. Search, analysis and the Semantics MCP server share the workspace's cache; `--cache-workspace` selects the workspace. Initialize storage before use as shown above.
 
-The configured entry and logical payload byte quotas apply to active entries and any legacy records previously staged in this development store. Active entries can be evicted to make room; staged records are retained until explicitly purged. If staged records exhaust the quota, writes fail safely. Use `open-data-products storage list-legacy --workspace . --json` to inspect staged fingerprints. To remove one previously staged import, use `open-data-products storage purge-legacy FINGERPRINT --workspace . --confirm`. This permanently removes the staged database copy, not any old file. Database pages, indexes and journals consume additional disk space.
+## Upgrading to schema version 3
+
+Stop all processes using the selected database. The migration applies to every workspace sharing that file. Fresh stores start at version 3. For a version 1 store or a version 2 store with empty legacy import tables, run:
+
+```sh
+open-data-products storage migrate --workspace . --quiesced --json
+```
+
+If either v2 table contains rows, the command exits with status 1 and leaves the database at version 2. The `LEGACY_IMPORTS_PRESENT` error reports database-wide row counts in `legacy_imports.batches` (rows in `sys_imports`) and `legacy_imports.entries` (rows in `legacy_import_entries`). Even a batch with zero entries requires confirmation.
+
+To retain the staged copies, keep the v2 database or back it up while clients are stopped. To permanently discard all import batch records and their staged JSON responses and complete the upgrade, run:
+
+```sh
+open-data-products storage migrate --workspace . --quiesced --discard-legacy-imports --json
+```
+
+A successful discard reports both counts under `discarded_legacy_imports`. The upgrade preserves active cache entries, workspace identities and original JSON files. Retrying a completed migration needs only `--quiesced`. Version 3 removes the v2 `storage list-legacy` and `storage purge-legacy` commands.

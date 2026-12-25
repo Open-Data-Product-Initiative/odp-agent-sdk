@@ -24,7 +24,7 @@ from urllib.parse import quote
 import uuid
 
 _API_VERSION = 1
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _FORMAT_VERSION = 1
 _IDENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 _MAX_VALUE = 1024 * 1024
@@ -43,19 +43,22 @@ _DDL = (
 )
 _CHECKSUM = hashlib.sha256("\n".join(_DDL).encode("utf-8")).hexdigest()
 
-_DDL_V2 = (
-    "CREATE TABLE sys_imports (workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('staging','quarantined')), imported INTEGER NOT NULL DEFAULT 0, updated_ms INTEGER NOT NULL, PRIMARY KEY(workspace_id,fingerprint), FOREIGN KEY(workspace_id) REFERENCES sys_workspaces(workspace_id))",
-    "CREATE TABLE legacy_import_entries (workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL, legacy_digest TEXT NOT NULL, stored_ms INTEGER NOT NULL, response_json TEXT NOT NULL, PRIMARY KEY(workspace_id,fingerprint,legacy_digest), FOREIGN KEY(workspace_id,fingerprint) REFERENCES sys_imports(workspace_id,fingerprint))",
+# Keep the shipped v2 ledger signature for upgrades without creating its tables.
+_CHECKSUM_V2 = "9c2524c14f09a2326b7592c5a6a20ee635ee068bac5a9489f100dbd852a07723"
+_DDL_V3 = (
+    "DROP TABLE legacy_import_entries",
+    "DROP TABLE sys_imports",
 )
-_CHECKSUM_V2 = hashlib.sha256("\n".join(_DDL_V2).encode("utf-8")).hexdigest()
+_CHECKSUM_V3 = hashlib.sha256("\n".join(_DDL_V3).encode("utf-8")).hexdigest()
 
 
 class StorageError(Exception):
     """A stable storage failure without backend details."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, *, details=None):
         super().__init__(message)
         self.code = code
+        self.details = details or {}
 
 
 def _linked_version():
@@ -206,30 +209,29 @@ def _verify(conn, profile, allow_pending=False):
         row = conn.execute(
             "SELECT store_id,format_version,journal_mode FROM sys_store"
         ).fetchall()
-        migration = conn.execute(
-            "SELECT migration_id,checksum FROM sys_migrations WHERE owner=? AND version=?",
-            ("sdk", 1),
-        ).fetchone()
-        migration2 = conn.execute(
-            "SELECT migration_id,checksum FROM sys_migrations WHERE owner=? AND version=2",
+        migrations = conn.execute(
+            "SELECT version,migration_id,checksum FROM sys_migrations WHERE owner=? ORDER BY version",
             ("sdk",),
-        ).fetchone()
-        future = conn.execute(
-            "SELECT 1 FROM sys_migrations WHERE owner=? AND version>? LIMIT 1",
-            ("sdk", _SCHEMA_VERSION),
-        ).fetchone()
+        ).fetchall()
+        expected = {
+            1: ("core-0001", _CHECKSUM),
+            2: ("core-0002", _CHECKSUM_V2),
+            3: ("core-0003", _CHECKSUM_V3),
+        }
         journal = conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
-        if future or (
+        if (
             len(row) != 1
             or row[0][1:] != (_FORMAT_VERSION, profile.journal_mode)
             or journal != profile.journal_mode
-            or migration != ("core-0001", _CHECKSUM)
-            or (migration2 is not None and migration2 != ("core-0002", _CHECKSUM_V2))
+            or not migrations
+            or migrations[0][0] != 1
+            or any(expected.get(v) != (name, digest) for v, name, digest in migrations)
         ):
             raise StorageError(
                 "STORE_INCOMPATIBLE", "Storage format or journal mode is incompatible"
             )
-        if migration2 is None and not allow_pending:
+        version = migrations[-1][0]
+        if version < _SCHEMA_VERSION and not allow_pending:
             raise StorageError(
                 "MIGRATION_REQUIRED", "Storage schema migration is required"
             )
@@ -237,7 +239,7 @@ def _verify(conn, profile, allow_pending=False):
             raise StorageError(
                 "STORE_INCOMPATIBLE", "Storage foreign keys are unavailable"
             )
-        return row[0][0]
+        return row[0][0], version
     except sqlite3.Error:
         raise StorageError(
             "STORE_INCOMPATIBLE", "Storage schema is missing or unreadable"
@@ -278,7 +280,7 @@ class StoreManager:
             conn = _connection(p)
             try:
                 if not created:
-                    store_id = _verify(conn, p)
+                    store_id, _ = _verify(conn, p)
                     return {
                         "initialized": True,
                         "store_id": store_id,
@@ -296,8 +298,6 @@ class StoreManager:
                 conn.execute("BEGIN IMMEDIATE")
                 for statement in _DDL:
                     conn.execute(statement)
-                for statement in _DDL_V2:
-                    conn.execute(statement)
                 now = int(time.time() * 1000)
                 store_id = str(uuid.uuid4())
                 conn.execute(
@@ -310,7 +310,7 @@ class StoreManager:
                 )
                 conn.execute(
                     "INSERT INTO sys_migrations VALUES (?,?,?,?,?)",
-                    ("sdk", 2, "core-0002", _CHECKSUM_V2, now),
+                    ("sdk", 3, "core-0003", _CHECKSUM_V3, now),
                 )
                 conn.commit()
                 _verify(conn, p)
@@ -338,53 +338,68 @@ class StoreManager:
             return {"initialized": False}
         conn = _connection(self.profile, read_only=True)
         try:
-            store_id = _verify(conn, self.profile, allow_pending=True)
-            pending = (
-                conn.execute(
-                    "SELECT 1 FROM sys_migrations WHERE owner=? AND version=2", ("sdk",)
-                ).fetchone()
-                is None
-            )
+            store_id, version = _verify(conn, self.profile, allow_pending=True)
             return {
                 "initialized": True,
                 "store_id": store_id,
-                "schema_version": 1 if pending else _SCHEMA_VERSION,
-                "migration_required": pending,
+                "schema_version": version,
+                "migration_required": version < _SCHEMA_VERSION,
                 "journal_mode": self.profile.journal_mode,
                 "sqlite_version": sqlite3.sqlite_version,
             }
         finally:
             conn.close()
 
-    def migrate(self, quiesced=False):
-        """Apply additive schema changes after the operator stops other clients."""
+    def migrate(self, quiesced=False, *, discard_legacy_imports=False):
+        """Upgrade the schema after the operator stops other clients."""
         if quiesced is not True:
             raise StorageError(
                 "INVALID_RECORD", "Stop other storage clients before migration"
             )
+        discarded = None
         conn = _connection(self.profile)
         try:
             conn.execute("BEGIN IMMEDIATE")
-            _verify(conn, self.profile, allow_pending=True)
-            if (
-                conn.execute(
-                    "SELECT 1 FROM sys_migrations WHERE owner=? AND version=2", ("sdk",)
+            _, version = _verify(conn, self.profile, allow_pending=True)
+            if version == 2:
+                batches, entries = conn.execute(
+                    "SELECT (SELECT COUNT(*) FROM sys_imports), "
+                    "(SELECT COUNT(*) FROM legacy_import_entries)"
                 ).fetchone()
-                is None
-            ):
-                for statement in _DDL_V2:
+                if batches or entries:
+                    counts = {"batches": batches, "entries": entries}
+                    if discard_legacy_imports is not True:
+                        raise StorageError(
+                            "LEGACY_IMPORTS_PRESENT",
+                            f"Database contains {batches} legacy import batches and "
+                            f"{entries} staged entries across all workspaces. "
+                            "To permanently discard them, rerun with "
+                            "--quiesced --discard-legacy-imports.",
+                            details={"legacy_imports": counts},
+                        )
+                    discarded = counts
+                for statement in _DDL_V3:
                     conn.execute(statement)
+            if version < _SCHEMA_VERSION:
                 conn.execute(
                     "INSERT INTO sys_migrations VALUES (?,?,?,?,?)",
-                    ("sdk", 2, "core-0002", _CHECKSUM_V2, int(time.time() * 1000)),
+                    ("sdk", 3, "core-0003", _CHECKSUM_V3, int(time.time() * 1000)),
                 )
             conn.commit()
+        except sqlite3.Error:
+            conn.rollback()
+            raise StorageError(
+                "STORE_UNAVAILABLE", "Cannot migrate the storage profile"
+            ) from None
         except BaseException:
             conn.rollback()
             raise
         finally:
             conn.close()
-        return self.status()
+        status = self.status()
+        if discarded is not None:
+            status["discarded_legacy_imports"] = discarded
+        return status
 
     def open(self, workspace=None):
         """Open a process-owned scoped session for an initialized store."""
@@ -611,20 +626,14 @@ class CacheRepository:
             (workspace, namespace, digest),
         ).fetchone()
         previous_size = previous[0] if previous else 0
-        quarantined_count, quarantined_bytes = conn.execute(
-            "SELECT COUNT(*),COALESCE(SUM(LENGTH(CAST(response_json AS BLOB))),0) FROM legacy_import_entries WHERE workspace_id=?",
-            (workspace,),
-        ).fetchone()
         for _ in range(1001):
             count, used = conn.execute(
                 "SELECT entry_count,value_bytes FROM cache_usage WHERE workspace_id=?",
                 (workspace,),
             ).fetchone()
             if (
-                count + quarantined_count + (0 if previous else 1)
-                <= profile.max_cache_entries
-                and used + quarantined_bytes - previous_size + size
-                <= profile.max_cache_bytes
+                count + (0 if previous else 1) <= profile.max_cache_entries
+                and used - previous_size + size <= profile.max_cache_bytes
             ):
                 break
             victim = conn.execute(

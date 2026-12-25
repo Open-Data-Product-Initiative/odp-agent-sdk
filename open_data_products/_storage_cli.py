@@ -10,13 +10,7 @@ def add_storage_parser(subparsers):
         "storage", help="Initialize or inspect local SDK storage"
     )
     actions = parser.add_subparsers(dest="storage_action", required=True)
-    for name in (
-        "init",
-        "status",
-        "migrate",
-        "purge-legacy",
-        "list-legacy",
-    ):
+    for name in ("init", "status", "migrate"):
         action = actions.add_parser(
             name, help="{} local storage".format(name.capitalize())
         )
@@ -29,20 +23,17 @@ def add_storage_parser(subparsers):
         action.add_argument("--path", help="Absolute local database path")
         action.add_argument("--journal-mode", choices=("wal", "delete"))
         action.add_argument("--json", action="store_true", help="Emit JSON")
-        if name == "purge-legacy":
-            action.add_argument(
-                "fingerprint", help="Fingerprint of one staged legacy import"
-            )
-            action.add_argument(
-                "--confirm",
-                action="store_true",
-                help="Permanently remove the staged copy",
-            )
         if name == "migrate":
+            action.allow_abbrev = False
             action.add_argument(
                 "--quiesced",
                 action="store_true",
-                help="Confirm other clients and legacy cache writers have been stopped",
+                help="Confirm other storage clients have stopped",
+            )
+            action.add_argument(
+                "--discard-legacy-imports",
+                action="store_true",
+                help="Permanently discard staged v2 imports across all workspaces",
             )
 
 
@@ -71,21 +62,16 @@ def handle_storage_command(args):
         elif args.storage_action == "status":
             result = manager.status()
         elif args.storage_action == "migrate":
-            result = manager.migrate(quiesced=args.quiesced)
-        elif args.storage_action == "list-legacy":
-            from .persistence.legacy import list_legacy_imports
-
-            result = list_legacy_imports(manager)
-        elif args.storage_action == "purge-legacy":
-            from .persistence.legacy import purge_legacy_import
-
-            result = purge_legacy_import(
-                manager, args.fingerprint, confirmed=args.confirm
+            result = manager.migrate(
+                quiesced=args.quiesced,
+                discard_legacy_imports=args.discard_legacy_imports,
             )
         print(json.dumps(result, indent=2) if args.json else str(result))
         return 0
     except (StorageError, PluginError) as exc:
         result = {"error": exc.code, "message": str(exc)}
+        if isinstance(exc, StorageError):
+            result.update(exc.details)
         print(
             json.dumps(result) if args.json else "storage: " + result["message"],
             file=sys.stderr,
