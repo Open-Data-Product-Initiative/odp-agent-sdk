@@ -4,11 +4,15 @@ Open **Become a provider → Submit a plugin release** in the marketplace, or fo
 
 ## Prepare the release
 
-For a **free PyPI listing**, enter the published package name, its exact version and installation guidance. The marketplace generates the pinned pip command. You can also supply an example command and expected result for customers who want to check their installation.
+For a **free PyPI listing**, enter the published package name, its exact version and installation guidance. The marketplace generates the pinned pip command. Under **Troubleshooting Q&A**, select **Add a question** for each problem customers are likely to encounter. Enter the question in their words and the steps that resolve it. You can leave this section empty.
+
+**Example question** — Why does Python say “No module named …” after installation?
+
+**Example answer** — Activate the environment where you run the plugin. Use that environment’s `python -m pip show PACKAGE` to check the installation. If the package is missing, run the pinned install command shown on the listing with that same Python interpreter.
 
 For a **commercial binary listing**, enter the stable marketplace slug, display name, Python distribution, tested version, customer outcome, example command and expected result. Supply permanent HTTPS links for setup, support and CI without credentials, query strings or fragments. State the price, currency and billing period.
 
-**Both paths require a vendor test report.** Run the [vendor test kit](../../examples/vendor-plugin) against the exact release and include at least one customer workflow test. The optional customer check displayed on the public PyPI listing is separate from the mandatory submission evidence.
+**Both paths require a vendor test report.** Run the [vendor test kit](../../examples/vendor-plugin) against the exact release and include at least one customer workflow test. Troubleshooting answers help customers resolve problems after installation. The submission still requires the passing report, even when you include a troubleshooting guide.
 
 ## Attach the expected materials
 
@@ -24,7 +28,9 @@ For PyPI releases, the package, version and tested file digest must match an ava
 
 **Changes required** — expand the review, read each failed check and select **Revise and resubmit**. The marketplace restores your listing fields. Select the files again, correcting or regenerating the evidence as needed. An identical retry returns the same review ID.
 
-**Review passed** — the release is accepted for catalog preparation. The provider retains responsibility for the test results and product claims. Automated review evaluates submitted evidence. Catalog publication, buyer delivery and commercial checkout configuration remain separate operator steps.
+**Awaiting admin review** — a marketplace super admin can now inspect your listing, test report and check results. The same review applies to free PyPI and commercial releases. For a commercial release, the admin can also inspect the staged wheel and sandbox purchase report. If the admin requests changes, their note appears in your submission history. Correct the materials and resubmit.
+
+**Accepted** — a marketplace super admin has accepted the release for catalog preparation. The provider retains responsibility for the test results and product claims. Automated review evaluates submitted evidence. Catalog publication, buyer delivery and commercial checkout configuration remain separate operator steps.
 
 ## After your release is accepted
 
