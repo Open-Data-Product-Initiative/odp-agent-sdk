@@ -43,7 +43,7 @@ def main():
     args = parser.parse_args()
     if args.pypi:
         pin = re.fullmatch(
-            r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)==([A-Za-z0-9][A-Za-z0-9.!+_-]*)",
+            r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[([a-z0-9]+(?:-[a-z0-9]+)*)\])?==([A-Za-z0-9][A-Za-z0-9.!+_-]*)",
             args.pypi,
         )
         if not pin:
@@ -81,9 +81,12 @@ def main():
         if args.pypi:
             package = args.pypi
             distribution = re.sub(r"[-_.]+", "-", pin[1]).lower()
-            identity = {"kind": "pypi", "artifact": f"{distribution}=={pin[2]}"}
+            selected = f"{distribution}[{pin[2]}]" if pin[2] else distribution
+            identity = {"kind": "pypi", "artifact": f"{selected}=={pin[3]}"}
             env.update(
-                VENDOR_TEST_DISTRIBUTION=distribution, VENDOR_TEST_VERSION=pin[2]
+                VENDOR_TEST_DISTRIBUTION=distribution,
+                VENDOR_TEST_VERSION=pin[3],
+                VENDOR_TEST_EXTRA=pin[2] or "",
             )
             contract = ROOT / "testkit/test_pypi.py"
         else:

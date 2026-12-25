@@ -1118,3 +1118,33 @@ def test_unknown_datacontract_status_does_not_pass():
 
     assert _run_passed(SimpleNamespace(checks=[])) is False
     assert _run_passed(SimpleNamespace(passed="false")) is False
+
+
+def test_export_adapter_accepts_engine_format_argument(monkeypatch):
+    import sys
+    from open_data_products.contracts import datacontract_cli_adapter as adapter
+
+    class Engine:
+        def __init__(self, data_contract_file):
+            assert data_contract_file == "orders.yaml"
+
+        def export(self, export_format):
+            assert export_format == "jsonschema"
+            return '{"properties":{"order_id":{}}}'
+
+    monkeypatch.setitem(
+        sys.modules, "datacontract.data_contract", SimpleNamespace(DataContract=Engine)
+    )
+    result = adapter._export_with_python_api("orders.yaml", "jsonschema", "1.3.1")
+    assert result.exported
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        return SimpleNamespace(returncode=0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(adapter, "_run_command", run)
+    assert adapter._export_with_cli(
+        "datacontract", "orders.yaml", "jsonschema", "1.3.1"
+    ).exported
+    assert calls == [["datacontract", "export", "jsonschema", "orders.yaml"]]

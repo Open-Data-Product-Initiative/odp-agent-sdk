@@ -19,6 +19,18 @@ environment with its `datacontract` executable on `PATH`, or perform contract
 validation in that environment; the SDK reports validation as unavailable if
 it cannot find the tool.
 
+## Free Data Contract extension
+
+The marketplace Data Contract extension is the SDK’s published `contracts` extra. It integrates the [open-source Data Contract CLI](https://github.com/datacontract/datacontract-cli). On Python 3.12, install the tested release and run the following commands against a local ODCS contract.
+
+```bash
+python3.12 -m pip install "open-data-products[contracts]==0.9.0"
+datacontract lint contract.yaml
+datacontract export jsonschema contract.yaml
+```
+
+The final command prints JSON Schema. Use the engine command above for export with SDK 0.9.0 and Data Contract CLI 1.3.1. The released SDK adapter passes an argument the engine no longer accepts.
+
 ## ODPS v4.2 profiles
 
 ODPS v4.2 stores Contracts as named profiles under `product.contract`. An

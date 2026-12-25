@@ -172,7 +172,7 @@ def _export_with_python_api(
         export = getattr(contract, "export", None)
         if export is None:
             return _export_with_cli_or_error(path_or_url, format, tool_version)
-        content = export(format=format)
+        content = export(format)
         return _contract_export_result(format, content, tool_version)
     except Exception as exc:
         return ContractExportResult(
@@ -223,7 +223,7 @@ def _export_with_cli(
     format: str,
     tool_version: Optional[str],
 ) -> ContractExportResult:
-    completed = _run_command([executable, "export", "--format", format, path_or_url])
+    completed = _run_command([executable, "export", format, path_or_url])
     output = "\n".join(
         part for part in [completed.stdout.strip(), completed.stderr.strip()] if part
     )
