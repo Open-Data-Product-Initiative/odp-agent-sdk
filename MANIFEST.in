@@ -22,6 +22,7 @@ include plugin.json
 include .claude-plugin/plugin.json
 recursive-include skills */SKILL.md
 
+prune examples/vendor-plugin/evidence
 recursive-exclude tests *
 exclude examples/integrations/connections.yaml
 exclude connections.yaml
