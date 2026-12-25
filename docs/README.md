@@ -70,3 +70,10 @@ This folder is organized by audience and purpose.
 
 - [Functional test report](reports/functional-test-report.md)
 - [Capability drift reports](reports/capability-drift/README.md)
+
+## Marketplace providers
+
+- [Build and test an extension or commercial wheel](vendors/build-and-test.md)
+- [Run the public vendor test kit](../examples/vendor-plugin/)
+- [Rehearse a sandbox purchase](vendors/test-purchase.md)
+- [Submit a release and read its automated review](vendors/submit-to-store.md)
