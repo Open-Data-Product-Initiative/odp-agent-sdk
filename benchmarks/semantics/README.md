@@ -14,10 +14,10 @@ responses in instrumentation. The standard profile and report remain separate.
 Requests include failures; counts are grouped by endpoint path, and an unknown
 provider endpoint is included as `other_http`. Time is wall-clock elapsed time.
 
-Each run needs its own new output directory. From the repository root:
+Install [Open Semantics](https://github.com/Open-Data-Product-Initiative/open-semantics) in the benchmark environment. Each run needs its own new output directory. From the repository root:
 
 ```sh
-PYTHONPATH=.:plugins/semantics python3 benchmarks/semantics/run.py \
+python3 benchmarks/semantics/run.py \
   benchmarks/semantics/payloads/weather.json /tmp/semantics-run \
   --config /path/to/connections.yaml --llm-config /path/to/generation.config.yaml \
   --cache-dir /tmp/semantics-cache --llm

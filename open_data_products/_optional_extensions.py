@@ -143,7 +143,7 @@ def extension_status():
             "note": note,
         }
         if extra == "semantics":
-            item["install"] = "python -m pip install ./plugins/semantics"
+            item["install"] = "python -m pip install git+https://github.com/Open-Data-Product-Initiative/open-semantics.git"
         if version:
             item["distribution_version"] = version
         results.append(item)

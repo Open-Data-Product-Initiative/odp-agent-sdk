@@ -3,13 +3,14 @@
 The separately installed Semantics extension searches a vocabulary service,
 analyzes attributes observed in a JSON example and exports generated mappings
 with an ODPS 4.3 **development** snippet. The SDK command bridge does not
-install or load the extension automatically. From a checkout containing the
-extension, install it in the same Python environment as the SDK:
+install or load the extension automatically. Install [Open Semantics](https://github.com/Open-Data-Product-Initiative/open-semantics) into the SDK environment from its independent repository:
 
 ```sh
-python -m pip install ./plugins/semantics
-open-data-products config extensions list
+python -m pip install "git+https://github.com/Open-Data-Product-Initiative/open-semantics.git@48809c1716bbda2da5ea207649e9f4d1cd65888f"
+python -m open_data_products_semantics.example wheat
 ```
+
+The local example returns the sample candidate URI `https://example.org/crops/wheat`. Try `unknown` to see an empty candidate list. No vocabulary service or license is needed for this example. For live search, follow the connection setup below. The [extension usage guide](https://github.com/Open-Data-Product-Initiative/open-semantics/blob/main/docs/usage.md) is maintained alongside the implementation.
 
 Configure the plugin-owned vocabulary connections:
 
