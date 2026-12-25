@@ -74,19 +74,19 @@ open-data-products-odpg-generate = "open_data_products.odpg.cli:generate_main"
 [project.optional-dependencies]
 keyring = ["keyring>=23.9"]
 aws = [
-    "open-data-products-aws==0.9.0",
+    "open-data-products-aws==1.0.0.dev1",
 ]
 openmetadata = [
-    "open-data-products-openmetadata==0.9.0",
+    "open-data-products-openmetadata==1.0.0.dev1",
 ]
 jira = [
-    "open-data-products-jira==0.9.0",
+    "open-data-products-jira==1.0.0.dev1",
 ]
 mcp = [
     "mcp>=2,<3; python_version >= '3.11'",
 ]
 databricks = [
-    "open-data-products-databricks==0.9.0",
+    "open-data-products-databricks==1.0.0.dev1",
 ]
 contracts = [
     "datacontract-cli>=0.12.3; python_version < '3.13'",
