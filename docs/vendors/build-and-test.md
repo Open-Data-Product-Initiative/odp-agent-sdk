@@ -2,32 +2,22 @@
 
 Start with one action your users need. Make it work on a local fixture before connecting a remote platform. A plugin can use a public Python function, its own CLI, MCP, assistant skills or a combination. Advertise only the interfaces the release actually implements.
 
-## Submit from an open-source repository
+## Test a free PyPI plugin
 
-For an open-source SDK extension, submit its public repository and the full commit you tested. A release tag can help customers find that revision. Give users the source install command, identify the license, and run the same command and one real workflow in a clean environment in CI. Record the tested commit, SDK revision and result. Store submission for an open-source extension has no build or wheel-upload step. A Python installer may produce a wheel locally while installing the source. The vendor supplies the tested revision.
-
-## Try the public Open Semantics example
-
-From a clean Python 3.12+ environment, install the published extension and run its local example.
+Publish your Python distribution to PyPI. Identify the release by its package name and exact published version. Customers can install and run the free Open Semantics example with these commands.
 
 ```sh
-python -m pip install open-data-products-semantics
+python -m pip install open-data-products-semantics==0.1.3
 python -m open_data_products_semantics.example wheat
 ```
 
-The result contains the field `/wheat` and the candidate URI `https://example.org/crops/wheat`. To produce submission evidence from a specific source release, run the following from the SDK checkout. The pinned example uses the extension’s own tests for wheat, barley and unknown fields.
+The example returns the field `/wheat` and candidate URI `https://example.org/crops/wheat`. To produce submission evidence, [download the SDK ZIP](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/archive/refs/heads/main.zip) and run the following from its extracted directory.
 
 ```sh
-git clone https://github.com/Open-Data-Product-Initiative/open-semantics.git ../open-semantics
-git -C ../open-semantics checkout --detach 90d10d1b0959d5cb196a63de2dfbf9928969e7e6
-python examples/vendor-plugin/check.py \
-  --source https://github.com/Open-Data-Product-Initiative/open-semantics.git \
-  --commit 90d10d1b0959d5cb196a63de2dfbf9928969e7e6 \
-  --distribution open-data-products-semantics \
-  --tests ../open-semantics/tests/test_example.py
+python examples/vendor-plugin/check.py --pypi open-data-products-semantics==0.1.3 --tests examples/vendor-plugin/tests/test_pypi_semantics.py
 ```
 
-For your own release, substitute your repository, full commit, distribution and workflow tests. The kit checks the installed distribution’s Git provenance, its SDK dependency and the workflow results. Attach the resulting `release-evidence.json` on the marketplace submission page.
+For your own release, substitute the package, version and tests that exercise your customer workflow. The kit records the PyPI file digest, verifies the installed package and SDK dependency, and runs your tests. Attach the generated `release-evidence.json`. The marketplace fixes the price at zero. Installation uses PyPI directly and skips Paddle and license activation.
 
 ## Deliver a commercial plugin from a private build
 
@@ -36,13 +26,13 @@ Build and test in vendor-controlled CI. Supply the installable binary wheel, its
 1. Choose a stable plugin ID and CLI root. Register the root in `project.scripts` and register the descriptor under `open_data_products.plugins.v1`. Bundle the package's `plugin.json` in the wheel. Match Python and SDK requirements to the versions you test. [Complete descriptor example](../user/plugin-discovery.md)
 2. Implement one capability. Put plugin-specific settings in its workspace namespace. Reuse SDK-selected connections and credential references. Keep credential values out of descriptors, fixtures and reports. [Configuration guide](../user/plugin-configuration.md)
 3. Write an ordinary pytest acceptance test that runs the installed interface with a known fixture and checks the actual result. Add one predictable failure. For an agent skill, verify installation in the claimed host and the result of its workflow. For a remote write, test preview, authorization, read-back and retry. For a paid operation, test denial before any side effect and the successful entitled operation.
-4. From this SDK checkout, run the test kit. Replace paths with your project and SDK candidate. Python 3.12+ is required by the runner. Your plugin's declared Python range is a separate choice.
+4. From the extracted SDK directory, run the test kit. Replace paths with your project and SDK candidate. Python 3.12+ is required by the runner. Your plugin's declared Python range is a separate choice.
 
 ```sh
 python examples/vendor-plugin/check.py --project ../my-plugin --sdk /path/to/sdk.whl
 ```
 
-The kit creates a clean environment, builds or takes the selected wheel, installs it with dependencies, runs `pip check`, checks SDK discovery and executes the vendor tests. Results are in a new directory under `examples/vendor-plugin/evidence/`. The default SDK is a pinned public development revision with discovery support. For submission explicitly select your supported SDK. Use `--test-requirements requirements-test.txt` for vendor test dependencies. The two JUnit XML files are suitable for CI. The kit emits release-evidence.json after every selected contract and workflow test passes. Keep the selected wheel or its immutable download URL alongside the reports.
+The kit creates a clean environment, builds or takes the selected wheel, installs it with dependencies, runs `pip check`, checks SDK discovery and executes the vendor tests. Results are in a new directory under `examples/vendor-plugin/evidence/`. For commercial wheels the default SDK comes from the extracted kit and includes installed-plugin discovery. For submission explicitly select your supported SDK. Use `--test-requirements requirements-test.txt` for vendor test dependencies. The two JUnit XML files are suitable for CI. The kit emits release-evidence.json after every selected contract and workflow test passes. Keep the selected wheel or its immutable download URL alongside the reports.
 
 **Try it with the reference wheel.** From the SDK root, point to the actual wheel for this machine:
 

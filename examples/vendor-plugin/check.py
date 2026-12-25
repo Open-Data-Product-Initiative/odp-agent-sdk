@@ -11,12 +11,10 @@ import subprocess
 import sys
 import tempfile
 import venv
+from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-SDK_BASELINE = (
-    "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/"
-    "odp-agent-sdk.git@0fdee7e5fe307248a2114b9d0d8c6e7d34f0022a"
-)
+SDK_BASELINE = "open-data-products==0.9.0"
 ROOT = Path(__file__).resolve().parent
 
 
@@ -30,16 +28,10 @@ def main():
         "--wheel", type=Path, help="Test this existing release artifact."
     )
     artifact.add_argument(
-        "--source", help="Public HTTPS Git repository of an open extension."
+        "--pypi", metavar="NAME==VERSION", help="Test a free release from public PyPI."
     )
     parser.add_argument(
-        "--commit", help="Full Git commit tested for an open extension."
-    )
-    parser.add_argument(
-        "--distribution", help="Installed open extension distribution name."
-    )
-    parser.add_argument(
-        "--sdk", default=SDK_BASELINE, help="SDK requirement or wheel path."
+        "--sdk", help="Override the SDK requirement or supply a local SDK wheel."
     )
     parser.add_argument(
         "--tests", type=Path, help="Vendor tests (default: PROJECT/tests)."
@@ -49,20 +41,23 @@ def main():
     )
     parser.add_argument("--out", type=Path, default=ROOT / "evidence")
     args = parser.parse_args()
-    if args.source and not (
-        re.fullmatch(r"https://[^@?#\s]+", args.source)
-        and re.fullmatch(r"[0-9a-f]{40}", args.commit or "")
-        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.distribution or "")
-    ):
-        parser.error(
-            "--source requires an HTTPS repository, --commit and --distribution."
+    if args.pypi:
+        pin = re.fullmatch(
+            r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)==([A-Za-z0-9][A-Za-z0-9.!+_-]*)",
+            args.pypi,
         )
+        if not pin:
+            parser.error(
+                "--pypi requires one package name and exact published version."
+            )
     project = args.project.resolve() if args.project else None
     if project is None and args.tests is None:
         parser.error(
-            "--wheel and --source require --tests pointing to vendor acceptance tests."
+            "--wheel and --pypi require --tests pointing to vendor acceptance tests."
         )
-    sdk = str(Path(args.sdk).resolve()) if Path(args.sdk).is_file() else args.sdk
+    sdk = args.sdk or (SDK_BASELINE if args.pypi else str(ROOT.parents[1]))
+    if Path(sdk).exists():
+        sdk = str(Path(sdk).resolve())
     tests = (args.tests or project / "tests").resolve()
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -83,15 +78,14 @@ def main():
                 [python, "-m", *arguments], cwd=directory, env=env, check=True
             )
 
-        if args.source:
-            package = f"{args.distribution} @ git+{args.source}@{args.commit}"
-            identity = {"kind": "open", "artifact": args.commit, "source": args.source}
+        if args.pypi:
+            package = args.pypi
+            distribution = re.sub(r"[-_.]+", "-", pin[1]).lower()
+            identity = {"kind": "pypi", "artifact": f"{distribution}=={pin[2]}"}
             env.update(
-                VENDOR_TEST_DISTRIBUTION=args.distribution,
-                VENDOR_SOURCE_URL=args.source,
-                VENDOR_SOURCE_COMMIT=args.commit,
+                VENDOR_TEST_DISTRIBUTION=distribution, VENDOR_TEST_VERSION=pin[2]
             )
-            contract = ROOT / "testkit/test_source.py"
+            contract = ROOT / "testkit/test_pypi.py"
         else:
             if args.wheel:
                 wheel = args.wheel.resolve(strict=True)
@@ -114,7 +108,35 @@ def main():
             if args.test_requirements
             else []
         )
-        execute("pip", "install", sdk, package, "pytest", "packaging", *extra)
+        pip_report = Path(directory) / "pip-report.json"
+        index_args = ["--index-url", "https://pypi.org/simple"] if args.pypi else []
+        execute(
+            "pip",
+            "install",
+            "--report",
+            str(pip_report),
+            *index_args,
+            sdk,
+            package,
+            "pytest",
+            "packaging",
+            *extra,
+        )
+        if args.pypi:
+            downloads = [
+                item["download_info"]
+                for item in json.loads(pip_report.read_text())["install"]
+                if re.sub(r"[-_.]+", "-", item["metadata"]["name"]).lower()
+                == distribution
+            ]
+            if (
+                len(downloads) != 1
+                or urlsplit(downloads[0]["url"]).netloc != "files.pythonhosted.org"
+            ):
+                raise SystemExit(
+                    "The selected package must be installed from public PyPI."
+                )
+            identity["file_sha256"] = downloads[0]["archive_info"]["hashes"]["sha256"]
         execute("pip", "check")
         installed = json.loads(
             subprocess.check_output(
