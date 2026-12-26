@@ -2,8 +2,9 @@
 
 Status: product direction and proposed implementation, 11 December 2026. This is
 an implementation plan, not a release announcement. It covers the current and planned commercial products identified in the adjacent
-store catalog and applies to future products. OpenMetadata and DataHub are not
-commercial products at this time, despite their existing catalog entries.
+store catalog and applies to future products. The OpenMetadata product decision
+now covers an open-source edition and the option of a future Professional edition. DataHub
+remains an open SDK integration.
 A catalog entry, optional SDK package or skill is not proof of a commercial
 capability, release, entitlement, or support commitment.
 
@@ -140,7 +141,7 @@ either skill bundle does not install its Python packages or configure MCP.
 | OpenSpec | Handover preparation and structural validation | Setup for a proposed extension; repository automation is unimplemented |
 | GitHub | Local handover preparation | Setup and proposed repository change review; SDK GitHub automation is unimplemented |
 | Dawiso | SDK document validation may assist local planning | Setup, local mapping and change planning; no Dawiso adapter established |
-| OpenMetadata | Integration setup, discovery, reviewed changes and contracts | None; this remains open |
+| OpenMetadata | Integration setup, discovery, reviewed changes and contracts | Future option. Commercial workflows have yet to be defined |
 | DataHub | Integration setup, discovery, reviewed changes and contract ingestion | None; this remains open |
 
 The initial open and commercial host manifests and skill sources are not
@@ -171,25 +172,23 @@ yet published. Interfaces for proposed capabilities are design targets only.
 | **Dawiso — commercial proposed** | `odp-dawiso-mapping-plan`: plan comparisons using supplied metadata. An open discovery skill is contingent on an actual open adapter. | Catalog describes the outcome; no implemented adapter or commercial boundary was established here. Define open versus commercial scope and supported CLI/Python/MCP interfaces before promising either. Review destination, mapping, source and diff. |
 | **GitHub — commercial proposed** | `odp-github-handover`: review repository artifacts, checks and delivery tasks; use open author/validate skills for SDK documents. | Open local artifact preparation exists; GitHub repository writes, PR checks and issue integration as a commercial product are proposals. Define boundaries and extension interfaces first. Review repository, branch, diff, PR/issue action and permissions. |
 
-### Open integrations outside the commercial product plan
+### OpenMetadata editions
 
-**OpenMetadata and DataHub remain as they are.** Their existing open SDK
-integrations, including reviewed writes, stay open; no commercial plugin is
-planned for either at this time. Their catalog entries do not represent current
-commercial products and should be corrected in the catalog as a separate
-follow-up. Initial open `odp-openmetadata` and `odp-datahub` skills help users discover,
-configure and use the existing integrations, including supported reads,
-comparisons and reviewed writes. Their descriptions should name the outcome,
-SDK and integration requirements, and state that no commercial extension or
-license is required. They should guide installation and local configuration
-checks, explain optional MCP setup only where supported, and invoke documented
-open CLI, Python or MCP interfaces without claiming unsupported capabilities.
-Before external changes, they follow the same review and execution contract
-above. The common offline diagnostic principles apply without commercial
-activation checks. These initial skills are SDK source bundles, not published marketplace artifacts. See the
-[OpenMetadata guide](../integrations/openmetadata.md) and [DataHub guide](../integrations/datahub.md)
-for existing capabilities and verification limits. A future change to this
-decision requires a separate product decision.
+**OpenMetadata (open source)** provides connection setup, discovery, product
+comparison, reviewed writes and contract workflows. Its four SDK skills are
+`odp-openmetadata`, `odp-openmetadata-discover`, `odp-openmetadata-write` and
+`odp-openmetadata-contract`. Teams can use each workflow without a commercial
+license. The [Initiative’s OpenMetadata repository](https://github.com/Open-Data-Product-Initiative/openmetadata-integration)
+contains the open adapter, its skills and source installation instructions.
+
+**OpenMetadata Professional** is an option for a future commercial plugin.
+Its additional workflows, pricing and release timing are undecided.
+
+### DataHub
+
+DataHub remains an open SDK integration. Its SDK skills guide setup, discovery,
+comparison, reviewed writes and contract ingestion. See the
+[DataHub integration guide](../integrations/datahub.md).
 
 The separate healthcare interoperability idea in the Semantics plan is a
 potential future product, not an existing plugin. If pursued, it receives this
@@ -241,8 +240,7 @@ coverage, configuration, and review requirements before release.
   price, support, seats, activation limits, recovery and whether any offline
   entitlement or grace period is allowed. Preserve existing Apache rights.
 - Define boundaries for OpenSpec, DataZone, Dawiso and GitHub. Decide whether
-  their catalog claims exceed intended scope; correct the OpenMetadata and
-  DataHub entries to reflect the decision that they are not commercial products.
+  their catalog claims exceed intended scope.
 - The supported public Python and CI contract, review evidence format, and the
   MCP versus CLI interface for each product; ownership of shared diagnostics.
 - How optional support data is transmitted, retained and deleted, and what
