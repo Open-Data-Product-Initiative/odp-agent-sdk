@@ -54,3 +54,36 @@ For example, `example_plugin/plugin.json` may contain:
 A commercial distribution declares `"licensing": {"kind": "commercial", "endpoint_env": "EXAMPLE_LICENSE_URL"}` and marks each paid capability with `"access": "commercial"`. The environment variable name is a configuration reference, not a credential or a verified service endpoint. Open capabilities can coexist with commercial capabilities. Interfaces are `python`, `cli`, `mcp`, and `skill`; they describe plugin-owned surfaces and do not automatically register SDK commands or MCP tools.
 
 Discovery reads bounded JSON from the installed distribution without importing plugin code. Plugin IDs and capability IDs must be unique within their relevant scopes; duplicate installed plugin IDs invalidate each conflicting declaration. A plugin must not put credentials, license keys or customer data in its descriptor. Use package dependency metadata and actual tests for Python and SDK compatibility, and use the plugin's activation and operation guards for commercial entitlement.
+
+## Wrap an open-source tool as a free SDK extension
+
+Give the tool its own root under the unified SDK command. For example, the
+DuckDB extension exposes `open-data-products duckdb inspect`. The extension
+owns the parser, engine dependency, package skills, and operation. Declare
+`licensing.kind` and each free capability's `access` as `open`.
+
+Register an additional entry point in the extension distribution:
+
+```toml
+[project.entry-points."open_data_products.cli.v1"]
+duckdb = "odp_duckdb.cli:main"
+```
+
+The SDK calls the entry point with the argument list after the tool name and
+the full command prefix as the keyword argument `prog`. A handler with the
+signature `main(argv, *, prog)` uses that prefix for parser help and returns
+the command's exit code. The plugin can reuse the same handler for its own
+console script by giving both parameters defaults.
+
+Choose a unique lowercase tool name using letters, digits, or hyphens, starting
+with a letter. Built-in SDK commands keep their names. If two extensions claim
+the same available root, the SDK reports the conflict when invoked. Top-level
+help lists installed roots without importing the plugins. Only selecting a
+plugin's root loads its handler.
+
+Package a runnable example with the operation's skill. Test the installed
+example through the unified entry point:
+
+```sh
+open-data-products duckdb inspect assets/orders.parquet --date-column order_date --json
+```

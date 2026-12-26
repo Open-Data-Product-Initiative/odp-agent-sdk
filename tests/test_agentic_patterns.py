@@ -22,6 +22,45 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+def test_installed_tool_owns_its_sdk_cli_root(monkeypatch, capsys):
+    from importlib import metadata
+    from types import SimpleNamespace
+
+    from open_data_products.cli import main
+
+    calls = []
+
+    def run(argv, *, prog):
+        calls.append((prog, argv))
+        return 2
+
+    def load():
+        calls.append("load")
+        return run
+
+    entry = SimpleNamespace(name="duckdb", load=load)
+    reserved = SimpleNamespace(name="product", load=load)
+    entries = {"open_data_products.cli.v1": [entry, reserved]}
+    monkeypatch.setattr(metadata, "entry_points", lambda: entries)
+
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "duckdb" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["product", "--help"])
+    capsys.readouterr()
+    assert not calls
+
+    args = ["inspect", "orders.parquet", "--date-column", "order_date", "--json"]
+    assert main(["duckdb", *args]) == 2
+    assert calls == ["load", ("open-data-products duckdb", args)]
+    calls.clear()
+    entries["open_data_products.cli.v1"].append(entry)
+    assert main(["duckdb", *args]) != 0
+    assert "duckdb" in json.loads(capsys.readouterr().out)["error"]
+    assert not calls
+
+
 def test_agent_surfaces_without_databricks_distribution():
     """The base CLI and MCP surface do not require the Databricks extra."""
     import subprocess

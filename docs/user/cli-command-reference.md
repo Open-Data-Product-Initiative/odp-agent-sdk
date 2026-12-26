@@ -6,6 +6,13 @@ Platform commands require an appropriate configured connection. Databricks comma
 
 Some commands write files, call LLM providers, or modify remote services; check their help before execution. For detailed workflows, see [Command Guide](commands.md).
 
+## Installed tool extensions
+
+Installed extensions can register a tool as a top-level SDK command. The free
+[DuckDB integration](https://github.com/Open-Data-Product-Initiative/duckdb-integration)
+provides `open-data-products duckdb inspect FILE --date-column COLUMN --json`
+to report the Parquet schema, row count and observed date coverage.
+
 ## General and configuration
 
 | Command | What it does |

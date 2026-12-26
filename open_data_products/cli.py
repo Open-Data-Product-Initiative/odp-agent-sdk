@@ -2028,6 +2028,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     add_catalog_parser(subparsers)
     add_aws_parser(subparsers)
 
+    # Built-in commands do not depend on third-party CLI metadata or imports.
+    root = cli_argv[0] if cli_argv else None
+    if root not in subparsers.choices:
+        from ._optional_extensions import register_cli_roots
+
+        plugin_roots = register_cli_roots(subparsers)
+        if root in plugin_roots:
+            try:
+                entries = plugin_roots[root]
+                if len(entries) != 1:
+                    raise ValueError(
+                        f"Multiple installed extensions declare CLI root {root!r}"
+                    )
+                run = entries[0].load()
+                return run(cli_argv[1:], prog=f"{parser.prog} {root}")
+            except Exception as exc:
+                _print_error_payload(exc, as_json=structured_errors)
+                return 1
+
     from ._cli_help import show_focused_help
 
     if show_focused_help(cli_argv):
