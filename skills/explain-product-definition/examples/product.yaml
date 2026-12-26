@@ -1,0 +1,17 @@
+schema: https://opendataproducts.org/v4.2/schema/odps.json
+version: '4.2'
+product:
+  details:
+    en:
+      productID: confirmed-orders
+      name: Confirmed Orders
+      description: Confirmed orders for fulfilment planning.
+      type: dataset
+      visibility: private
+      status: draft
+  contract:
+    default:
+      id: ORDERS-001
+      type: ODCS
+      contractVersion: 3.1.0
+      contractURL: orders.yaml

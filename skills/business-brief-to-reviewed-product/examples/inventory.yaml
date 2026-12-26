@@ -1,0 +1,6 @@
+provider: ollama
+providers:
+  ollama:
+    type: ollama
+    model: qwen2.5:latest
+    baseUrl: http://127.0.0.1:11434
