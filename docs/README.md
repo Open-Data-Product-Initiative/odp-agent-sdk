@@ -77,3 +77,5 @@ This folder is organized by audience and purpose.
 - [Run the public vendor test kit](../examples/vendor-plugin/)
 - [Rehearse a sandbox purchase](vendors/test-purchase.md)
 - [Submit a release and read its automated review](vendors/submit-to-store.md)
+
+[Browse SDK skills by task](user/sdk-operation-skills.md) for individual operations and end-to-end reviews.

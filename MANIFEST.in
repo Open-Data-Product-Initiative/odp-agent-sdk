@@ -21,6 +21,7 @@ recursive-include images *.png
 include plugin.json
 include .claude-plugin/plugin.json
 recursive-include skills */SKILL.md
+recursive-include skills *.md *.yaml *.ttl *.graphml *.txt
 
 prune examples/vendor-plugin/evidence
 recursive-exclude tests *
