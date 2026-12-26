@@ -1,0 +1,4 @@
+portfolio:
+  sourceBudget:
+    maxSourceChars: 300
+    maxPromptChars: 2200

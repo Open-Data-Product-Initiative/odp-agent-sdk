@@ -23,7 +23,11 @@ import yaml
 _REPO = "Maysano/Professional-skills-and-workflows"
 _API = "https://api.github.com/repos/" + _REPO + "/commits/main"
 _RAW = "https://raw.githubusercontent.com/" + _REPO + "/"
-_VENDOR_REPOS = ("professional-databricks", "professional-semantics")
+_SKILL_SOURCE_REPOS = (
+    "Maysano/professional-databricks",
+    "Maysano/professional-semantics",
+    "Open-Data-Product-Initiative/odp-agent-sdk",
+)
 _STORE = "https://plugins.maysano.com/api/plugin-index"
 _STORE_ORIGIN = "https://plugins.maysano.com"
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -51,8 +55,8 @@ def _download(url: str) -> bytes:
         or url == _STORE
         or url.startswith(_RAW)
         or any(
-            url.startswith("https://raw.githubusercontent.com/Maysano/" + repo + "/")
-            for repo in _VENDOR_REPOS
+            url.startswith("https://raw.githubusercontent.com/" + repo + "/")
+            for repo in _SKILL_SOURCE_REPOS
         )
     ):
         raise SkillLibraryError("Unexpected skill library URL")
@@ -438,6 +442,7 @@ class SkillLibrary:
                     collection["plugin_id"]
                     for collection in self._collection_catalog()
                     if collection["id"] in memberships
+                    and collection["plugin_id"] is not None
                 )
             text = (
                 " ".join(
@@ -479,11 +484,14 @@ class SkillLibrary:
             ids, plugins, declared = set(), set(), set()
             for collection in collections:
                 ident = _identity(collection["id"])
-                plugin_id = _identity(collection["plugin_id"])
+                plugin_id = collection["plugin_id"]
+                if plugin_id is not None:
+                    _identity(plugin_id)
                 if ident in ids or plugin_id in plugins:
                     raise ValueError("duplicate collection or plugin")
                 ids.add(ident)
-                plugins.add(plugin_id)
+                if plugin_id is not None:
+                    plugins.add(plugin_id)
                 if not all(
                     isinstance(collection.get(k), str)
                     and 0 < len(collection[k]) <= 1024
@@ -529,7 +537,9 @@ class SkillLibrary:
         """Find plugin collections by plugin, collection, or member task."""
         result = []
         for collection in self._collection_catalog():
-            parts = [str(collection[k]) for k in ("id", "plugin_id", "name", "purpose")]
+            parts = [
+                str(collection[k] or "") for k in ("id", "plugin_id", "name", "purpose")
+            ]
             for member in collection["members"]:
                 parts.extend(str(member[k]) for k in ("id", "name", "purpose"))
             text = " ".join(parts).casefold()
@@ -623,13 +633,13 @@ class SkillLibrary:
                 "Vendor skill has no published pinned revision; install it from its owner after release"
             )
         canonical = item.get("canonical_url")
-        for repo in _VENDOR_REPOS:
-            if (
-                canonical
-                == "https://github.com/Maysano/%s/blob/%s/skills/%s/SKILL.md"
-                % (repo, revision, ident)
+        for repo in _SKILL_SOURCE_REPOS:
+            if canonical == "https://github.com/%s/blob/%s/skills/%s/SKILL.md" % (
+                repo,
+                revision,
+                ident,
             ):
-                return "https://raw.githubusercontent.com/Maysano/%s/%s/" % (
+                return "https://raw.githubusercontent.com/%s/%s/" % (
                     repo,
                     revision,
                 )

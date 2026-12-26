@@ -107,6 +107,7 @@ class CollectionFixture(LibraryFixture):
     def __init__(self):
         super().__init__()
         self.corrupt = False
+        self.collection_plugin = "example-plugin"
 
     def __call__(self, url):
         if url.endswith("/catalog/index.json"):
@@ -153,7 +154,7 @@ class CollectionFixture(LibraryFixture):
                     "collections": [
                         {
                             "id": "example-collection",
-                            "plugin_id": "example-plugin",
+                            "plugin_id": self.collection_plugin,
                             "name": "Example collection",
                             "purpose": "Tools for examples",
                             "members": members,
@@ -793,3 +794,17 @@ def test_install_reports_protected_folder_and_host_approval(tmp_path, monkeypatc
     monkeypatch.setattr(lib, "_write", blocked)
     with pytest.raises(SkillLibraryError, match="host approval"):
         lib.install("example-skill", tmp_path / ".agents/skills")
+
+
+def test_sdk_collection_has_no_plugin_requirement():
+    fake = CollectionFixture()
+    fake.collection_plugin = None
+    library = SkillLibrary(fetch=fake)
+    assert (
+        library.inspect_collection("example-collection")["collection"]["plugin_id"]
+        is None
+    )
+    assert "example-skill" in {s["id"] for s in library.search("example")}
+    assert "example-skill" not in {
+        s["id"] for s in library.search(plugin="example-plugin")
+    }

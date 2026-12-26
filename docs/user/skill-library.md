@@ -49,3 +49,23 @@ open-data-products skills delete-submission SUBMISSION_ID --email contributor@ex
 ```
 
 New versions must increase the version and include a change note; automated checks run before merge, and the existing version remains published while checks run. Unpublishing removes the skill from the current GitHub catalogue and store until republished. Deletion removes it from the current branch and catalogue, but existing Git history remains. Copies and old snapshots outside the store can persist. These controls require a configured store and a GitHub App allowed to update the repository's default branch. Automated checks reject selected unsafe instructions, common inappropriate language, recognizable credentials and personal identifiers, and executable or binary supporting files. They cannot guarantee that a skill is safe or contains no sensitive information.
+
+## SDK 0.9.0 skill examples
+
+SDK 0.9.0 runs the commands in these skills. To install one with that release,
+download the source archive at the revision linked by the store. Copy its
+entire `skills/<id>` directory, including `examples/`, to the project's
+`.agents/skills/` (Codex) or `.claude/skills/` (Claude Code). Use a new
+destination to preserve local edits. In the project Python environment run
+`python -m pip install open-data-products==0.9.0`. No plugin is required.
+
+For **From a DCAT catalogue to an ODPS product**, copy both
+`assess-dcat-catalog` and `draft-odps-from-dcat`. Each includes the same
+air-quality RDF so either can also be used independently. Ask the first skill
+to inventory the catalogue, then pass the returned air-quality dataset IRI,
+original RDF file and desired output path to the second skill.
+
+To repeat the examples against the published release, set
+`ODP_SKILL_TEST_CLI` to the absolute path of the 0.9.0 executable in its
+own environment and run `python -m pytest tests/test_sdk_skill_examples.py`
+from the SDK source checkout.
