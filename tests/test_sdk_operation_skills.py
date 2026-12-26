@@ -1,6 +1,7 @@
 """Exercise installed examples and check their task-specific results."""
 
 import glob
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ CASES = [
     (
         "fingerprint-product-definition",
         "sha256",
-        "722b633cdbd6bbcf3250af4f10e196c2f08f8acb805cd44885f2335f6d95878b",
+        None,
     ),
     ("explain-product-definition", "product.name", "Confirmed Orders"),
     ("list-catalog-references", "1.ref", "customer_product.yaml"),
@@ -74,7 +75,9 @@ def test_documented_operation(skill, field, expected, tmp_path, monkeypatch, cap
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.chdir(workspace)
-    example = (folder / "SKILL.md").read_text().split("## Example\n", 1)[1]
+    example = (
+        (folder / "SKILL.md").read_text(encoding="utf-8").split("## Example\n", 1)[1]
+    )
     script = example.split("```sh\n", 1)[1].split("\n```", 1)[0]
     for line in script.splitlines():
         executable, *words = shlex.split(line)
@@ -98,4 +101,10 @@ def test_documented_operation(skill, field, expected, tmp_path, monkeypatch, cap
         assert "ODPS_SCHEMA_NOT_FOUND" in json.dumps(payload)
     for part in field.split("."):
         payload = payload[int(part) if part.isdigit() else part]
+    if skill == "fingerprint-product-definition":
+        expected = hashlib.sha256(
+            (folder / "examples/product.yaml").read_bytes()
+        ).hexdigest()
+    elif skill == "prepare-knowledge-sources":
+        payload = Path(payload).as_posix()
     assert payload == expected
