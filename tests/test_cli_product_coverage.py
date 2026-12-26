@@ -164,7 +164,15 @@ def test_wrap_contract_dry_run_reports_validation_without_creating_output(
     assert calls[0]["dry_run"] is True and not output.exists()
 
 
-@pytest.mark.parametrize("inputs", [[], ["positional.yaml", "--input", "other.yaml"]])
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        [],
+        ["positional.yaml", "--input", "other.yaml"],
+        ["positional.yaml", "--example", "orders"],
+        ["--input", "other.yaml", "--example", "orders"],
+    ],
+)
 def test_wrap_contract_rejects_missing_or_conflicting_input_before_writes(
     monkeypatch, capsys, tmp_path, inputs
 ):

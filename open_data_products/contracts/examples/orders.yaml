@@ -1,0 +1,14 @@
+apiVersion: v3.1.0
+kind: DataContract
+id: ORDERS-001
+name: Confirmed Orders
+version: 1.0.0
+status: draft
+domain: commerce
+schema:
+  - name: orders
+    logicalType: object
+    properties:
+      - name: order_id
+        logicalType: string
+        required: true

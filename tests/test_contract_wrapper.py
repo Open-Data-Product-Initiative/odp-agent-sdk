@@ -7,6 +7,20 @@ import pytest
 from open_data_products.cli import main
 
 
+def test_wrap_bundled_orders_example(tmp_path: Path, monkeypatch) -> None:
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    args = ["product", "wrap-contract", "--example", "orders", "-o", "product.yaml"]
+    assert main(args) == 0
+    product = yaml.safe_load(Path("product.yaml").read_text())["product"]
+    contract = product["contract"]["default"]
+    assert contract["spec"]["id"] == "ORDERS-001"
+    assert contract["spec"]["name"] == "Confirmed Orders"
+    assert "contractURL" not in contract
+    assert main(["validate", "product.yaml"]) == 0
+
+
 def test_wrap_contract_generates_valid_external_odps_draft(tmp_path: Path) -> None:
     """Wrap an ODCS 3.1 contract without duplicating its specification."""
     from open_data_products.contracts import wrap_contract
