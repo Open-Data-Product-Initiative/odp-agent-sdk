@@ -30,6 +30,31 @@ _EXTENSIONS = (
 _PLUGIN_SETUP_GROUP = "open_data_products.config_setup"
 
 
+def register_cli_roots(subparsers):
+    """List installed CLI roots without importing their plugins."""
+    group = "open_data_products.cli.v1"
+    entries = metadata.entry_points()
+    candidates = (
+        entries.select(group=group)
+        if hasattr(entries, "select")
+        else entries.get(group, ())
+    )
+    roots = {}
+    for entry in candidates:
+        if not isinstance(entry.name, str) or not re.fullmatch(
+            r"[a-z][a-z0-9-]{0,79}", entry.name
+        ):
+            continue
+        if entry.name in subparsers.choices:
+            continue
+        roots.setdefault(entry.name, []).append(entry)
+    for name in sorted(roots):
+        subparsers.add_parser(
+            name, help="Commands provided by an installed SDK extension"
+        )
+    return roots
+
+
 def discover_setup_plugins():
     """Find installed plugin setup entry points without importing plugin code."""
     found = []
