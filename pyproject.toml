@@ -160,6 +160,7 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
+"open_data_products.contracts" = ["examples/*.yaml"]
 "open_data_products.integrations" = ["connections.yaml"]
 "open_data_products" = [
     "okf_spec.md",

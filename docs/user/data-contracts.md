@@ -7,6 +7,18 @@ Data Contract capabilities are intentionally split between the ODP SDK and
 - `datacontract-cli` remains the optional execution engine for external contract linting and export.
 - Live data tests are not run by default and are not exposed through MCP.
 
+Try the Confirmed Orders example included in the SDK. The draft embeds the
+sample contract (`ORDERS-001`) so it can be moved to another project.
+
+```sh
+python -m pip install open-data-products
+open-data-products product wrap-contract --example orders --output orders-product.yaml
+open-data-products validate orders-product.yaml
+```
+
+To wrap your own ODCS contract, replace `--example orders` with
+`--input orders.yaml` or an HTTPS URL.
+
 Install the optional adapter when you need external contract linting or export:
 
 ```bash

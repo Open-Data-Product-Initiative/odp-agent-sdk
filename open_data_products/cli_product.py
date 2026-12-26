@@ -19,6 +19,7 @@ PRODUCT_HELP = """\
 Examples:
   open-data-products product resolve-contracts product.yaml --json
   open-data-products product audit product.yaml --contract contract.yaml --json
+  open-data-products product wrap-contract --example orders --output product.yaml
   open-data-products product wrap-contract --input contract.yaml --output product.yaml
 
 Next steps:
@@ -131,6 +132,11 @@ def add_product_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--input",
         dest="input_contract",
         help="ODCS contract path or URI to wrap",
+    )
+    wrap_contract_parser.add_argument(
+        "--example",
+        choices=["orders"],
+        help="Use a bundled ODCS example (embedded unless --contract-url is given)",
     )
     wrap_contract_parser.add_argument(
         "--output", "-o", required=True, help="Output ODPS YAML path"
@@ -332,13 +338,19 @@ def handle_product_command(args: argparse.Namespace) -> int:
                 "Pass either --input or the positional contract argument, not both"
             )
         contract = args.input_contract or args.contract
+        if args.example:
+            if contract:
+                raise ValueError("Choose either a contract input or --example")
+            examples = Path(__file__).parent / "contracts" / "examples"
+            contract = str(examples / f"{args.example}.yaml")
         if not contract:
-            raise ValueError("wrap-contract requires --input")
+            raise ValueError("wrap-contract requires --input or --example")
 
         result = wrap_contract(
             contract,
             args.output,
-            inline_contract=args.inline_contract,
+            inline_contract=args.inline_contract
+            or bool(args.example and not args.contract_url),
             use_ai=args.enrich,
             extend=args.full_draft,
             contract_url=args.contract_url,
