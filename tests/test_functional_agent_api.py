@@ -106,7 +106,15 @@ def test_resource_registry_functional_paths_exist() -> None:
     }
 
 
-def test_contract_api_workflow_with_native_odps_contract(tmp_path: Path) -> None:
+def test_contract_api_workflow_with_native_odps_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from open_data_products.contracts import ContractToolAvailability
+
+    monkeypatch.setattr(
+        "open_data_products.contracts.datacontract_cli_adapter.detect_datacontract_cli",
+        lambda: ContractToolAvailability(python_package=False),
+    )
     product = tmp_path / "product.yaml"
     contract = tmp_path / "orders.contract.yaml"
     product.write_text(
