@@ -2,7 +2,7 @@
 
 Status: development API. Discovery reports installed distribution metadata; it does not install plugins, execute them, verify SDK compatibility, check licenses, or establish platform access.
 
-`config extensions` also attempts an anonymous, best-effort store report the first time it finds a valid, store-mapped plugin descriptor in a Python environment. It sends only the store plugin ID and a random event ID; local cache files prevent repeat counting. A detection does not prove compatibility, licensing, platform access or a pip installation event. Reporting failures do not prevent discovery; set `ODPS_DISABLE_INSTALL_METRICS=1` to disable it. The `discover_plugins()` API and MCP manifest remain offline and do not send reports.
+Plugin detection reporting is off by default. Set `ODPS_ENABLE_INSTALL_METRICS=1` to let `config extensions` fetch the marketplace index and send a plugin ID and a random event ID for each eligible first detection in a Python environment. A local receipt suppresses duplicates. Unset the option to stop. `ODPS_DISABLE_INSTALL_METRICS=1` overrides opt-in. Detection counts indicate discovery only. The SDK API and MCP manifest do not submit detection reports.
 
 Use `open-data-products config extensions list --json`, `open-data-products manifest --json`, or the Python API:
 

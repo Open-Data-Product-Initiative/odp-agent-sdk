@@ -704,3 +704,15 @@ generation provider to apply a review-required business-language description and
 discovery tags. Add `--full-draft` to fill the wider, schema-native ODPS product
 details in the validated draft. See [Data Contract workflows](data-contracts.md)
 for the source and output contract.
+
+## Customer data and model destinations
+
+The configured HTTP model receives the prompt, including selected source text. Portfolio email and phone masking can still leave names, file identifiers and identifying narrative. An assistant host may retain its own copy of tool results. For an unattended deployment, set the allowed origins in the service environment, for example:
+
+```sh
+export ODPS_ALLOWED_MODEL_ORIGINS='http://localhost:11434,https://model.example.org'
+```
+
+The built-in Ollama, OpenAI Responses, OpenAI-compatible chat and Anthropic HTTP clients compare the scheme, hostname and port before contacting the model. An empty setting blocks all of those HTTP calls. An unset setting uses the selected provider configuration. An in-process model requires no HTTP origin. Configure vocabulary servers, connectors, custom model clients and agent hosts separately.
+
+Validation activity logs omit the input document path. Set `OPEN_DATA_PRODUCTS_ACTIVITY_LOG=0` to disable SDK activity logging. Review generated artifacts, local caches, assistant histories and backup copies under your workspace retention policy. Restrict support exports to the fields needed to investigate the issue.

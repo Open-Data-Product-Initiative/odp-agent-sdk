@@ -29,9 +29,13 @@ def test_install_reports_only_after_success(tmp_path, monkeypatch):
 
 def test_install_succeeds_when_reporting_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS")
+    monkeypatch.setenv("ODPS_ENABLE_INSTALL_METRICS", "1")
+
+    attempted = []
 
     class Offline:
-        def open(self, *args, **kwargs):
+        def open(self, req, timeout):
+            attempted.append(req.get_header("X-odp-reporting"))
             raise OSError("offline")
 
     monkeypatch.setattr(
@@ -43,6 +47,7 @@ def test_install_succeeds_when_reporting_is_unavailable(tmp_path, monkeypatch):
         ]
         == "installed"
     )
+    assert attempted == ["opt-in"]
 
 
 class LibraryFixture:
@@ -808,3 +813,21 @@ def test_sdk_collection_has_no_plugin_requirement():
     assert "example-skill" not in {
         s["id"] for s in library.search(plugin="example-plugin")
     }
+
+
+def test_successful_install_without_opt_in_skips_metrics_transport(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS")
+    monkeypatch.delenv("ODPS_ENABLE_INSTALL_METRICS", raising=False)
+
+    def unexpected(*args):
+        raise AssertionError("Unexpected measurement request")
+
+    monkeypatch.setattr("open_data_products.skill_library.build_opener", unexpected)
+    assert (
+        SkillLibrary(fetch=LibraryFixture()).install("example-skill", tmp_path)[
+            "status"
+        ]
+        == "installed"
+    )
