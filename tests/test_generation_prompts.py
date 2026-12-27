@@ -491,7 +491,7 @@ def test_list_ollama_models_reads_local_tags(monkeypatch):
         assert timeout == 10
         return FakeResponse()
 
-    monkeypatch.setattr("open_data_products.generation.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("open_data_products.generation._provider_urlopen", fake_urlopen)
 
     assert list_ollama_models() == ["qwen2.5:latest", "llama3.2"]
 
@@ -514,7 +514,7 @@ def test_ollama_generation_rejects_bad_responses(monkeypatch, body):
             return body
 
     monkeypatch.setattr(
-        "open_data_products.generation.request.urlopen",
+        "open_data_products.generation._provider_urlopen",
         lambda *args, **kwargs: FakeResponse(),
     )
     with pytest.raises(RuntimeError) as caught:
@@ -540,7 +540,7 @@ def test_ollama_generation_rejects_oversized_response(monkeypatch):
             return b"x" * limit
 
     monkeypatch.setattr(
-        "open_data_products.generation.request.urlopen",
+        "open_data_products.generation._provider_urlopen",
         lambda *args, **kwargs: FakeResponse(),
     )
     with pytest.raises(RuntimeError, match="size limit"):
@@ -562,7 +562,7 @@ def test_ollama_model_discovery_rejects_bad_responses(monkeypatch, body):
             return body
 
     monkeypatch.setattr(
-        "open_data_products.generation.request.urlopen",
+        "open_data_products.generation._provider_urlopen",
         lambda *args, **kwargs: FakeResponse(),
     )
     with pytest.raises(RuntimeError) as caught:
@@ -1492,8 +1492,8 @@ def test_openai_generate_reports_transport_reason(monkeypatch):
         raise AssertionError("transport failure did not raise RuntimeError")
 
 
-def test_openai_generate_reports_http_error_message(monkeypatch):
-    """Test provider HTTP errors include useful non-secret response details."""
+def test_openai_generate_omits_provider_response_body(monkeypatch):
+    """Return the HTTP status without echoing customer data from the provider."""
 
     def fake_urlopen(req, timeout, context=None):
         assert context is not None
@@ -1503,7 +1503,7 @@ def test_openai_generate_reports_http_error_message(monkeypatch):
             "Forbidden",
             {},
             io.BytesIO(
-                b'{"error":{"message":"The model is blocked at the organization level."}}'
+                b'{"error":{"message":"Customer document mentions Ada Example."}}'
             ),
         )
 
@@ -1515,7 +1515,7 @@ def test_openai_generate_reports_http_error_message(monkeypatch):
     except RuntimeError as exc:
         message = str(exc)
         assert "HTTP 403" in message
-        assert "blocked at the organization level" in message
+        assert "Ada Example" not in message
         assert "sk-test" not in message
     else:
         raise AssertionError("HTTP error did not raise RuntimeError")
@@ -3493,3 +3493,35 @@ def test_provider_does_not_follow_redirect_with_api_key(monkeypatch):
             server.server_close()
         for thread in threads:
             thread.join()
+
+
+@pytest.mark.parametrize(
+    "setting", ["", "https://model.example", "http://localhost:11435"]
+)
+def test_ollama_checks_model_destination_before_transport(monkeypatch, setting):
+    from urllib import request
+    from open_data_products.generation import ollama_generate
+
+    monkeypatch.setenv("ODPS_ALLOWED_MODEL_ORIGINS", setting)
+    monkeypatch.setattr(
+        request, "build_opener", lambda *a: pytest.fail("unexpected network")
+    )
+    with pytest.raises(RuntimeError, match="outside ODPS_ALLOWED_MODEL_ORIGINS"):
+        ollama_generate("Synthetic customer text")
+
+
+def test_model_origin_allows_exact_scheme_host_and_effective_port(monkeypatch):
+    from urllib import request
+    import open_data_products.generation as generation
+
+    monkeypatch.setenv("ODPS_ALLOWED_MODEL_ORIGINS", "https://MODEL.example:443")
+
+    class Opener:
+        def open(self, req, timeout):
+            return "allowed"
+
+    monkeypatch.setattr(generation.request, "build_opener", lambda *a: Opener())
+    assert (
+        generation._provider_urlopen(request.Request("https://model.example/v1"), 1)
+        == "allowed"
+    )

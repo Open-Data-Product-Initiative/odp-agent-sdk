@@ -83,15 +83,23 @@ def _download(url: str) -> bytes:
     return payload
 
 
+def _install_reporting_enabled() -> bool:
+    return (
+        os.environ.get("ODPS_ENABLE_INSTALL_METRICS") == "1"
+        and os.environ.get("ODPS_DISABLE_INSTALL_METRICS") != "1"
+    )
+
+
 def _report_install(ident: str) -> None:
     """Best-effort anonymous report after a successful skill installation."""
-    if os.environ.get("ODPS_DISABLE_INSTALL_METRICS") == "1":
+    if not _install_reporting_enabled():
         return
     try:
         request = Request(
             _STORE_ORIGIN + "/api/metrics/skill/" + quote(ident, safe="") + "/install",
             data=json.dumps({"event_id": uuid.uuid4().hex}).encode("utf-8"),
             headers={
+                "X-ODP-Reporting": "opt-in",
                 "Content-Type": "application/json",
                 "User-Agent": "open-data-products-sdk",
             },

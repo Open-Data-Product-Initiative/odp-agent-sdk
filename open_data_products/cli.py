@@ -205,31 +205,10 @@ def _activity_command_id(args: argparse.Namespace) -> str:
     return command
 
 
-def _activity_command_id_from_argv(argv: List[str]) -> str:
-    """Return a best-effort command id before argparse has a namespace."""
-    for item in argv:
-        if item in {"--help", "-h", "--version", "-V"}:
-            return "cli"
-        if not item.startswith("-"):
-            return item
-    return "cli"
-
-
 def _activity_details_from_args(args: argparse.Namespace) -> Dict[str, Any]:
     """Return safe default activity details from parsed CLI arguments."""
     details: Dict[str, Any] = {}
-    for name in (
-        "document",
-        "bundle",
-        "source",
-        "output",
-        "workspace",
-        "input_dir",
-        "source_dir",
-        "kind",
-        "provider",
-        "model",
-    ):
+    for name in ("kind", "provider", "model"):
         value = getattr(args, name, None)
         if value is not None:
             details[name] = value
@@ -349,17 +328,19 @@ def _finalize_activity(
     return exit_code
 
 
-def _log_parse_failure(argv: List[str], exit_code: int, start_time: float) -> None:
+def _log_parse_failure(
+    command: str, argument_count: int, exit_code: int, start_time: float
+) -> None:
     """Write an activity event for argparse failures."""
     if exit_code == 0:
         return
     duration_ms = int((time.monotonic() - start_time) * 1000)
     context = ActivityContext(
-        details={"argument_count": len(argv)},
+        details={"argument_count": argument_count},
         message="CLI argument parsing failed",
     )
     _write_cli_activity(
-        _activity_command_id_from_argv(argv),
+        command,
         context,
         exit_code,
         duration_ms,
@@ -2068,7 +2049,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except SystemExit as exc:
         exit_code = exc.code if isinstance(exc.code, int) else 1
         if not diagnostics_invocation:
-            _log_parse_failure(cli_argv, exit_code, parse_start_time)
+            command = cli_argv[0] if cli_argv[0] in subparsers.choices else "cli"
+            _log_parse_failure(command, len(cli_argv), exit_code, parse_start_time)
         raise
 
     if args.command == "storage":
@@ -2427,7 +2409,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.command == "validate":
             document_result = validate_document(args.document)
             activity_context.add_details(
-                document=args.document,
                 spec=document_result.spec,
                 valid=document_result.valid,
                 errors=len(document_result.errors),

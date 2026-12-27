@@ -11,6 +11,7 @@ import shutil
 import ssl
 from typing import Any, Dict, List, Optional, Sequence
 from urllib import error, request
+from urllib.parse import urlsplit
 
 import certifi
 import yaml
@@ -69,7 +70,44 @@ class _NoProviderRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def _model_origin(url, *, configured=False):
+    parts = urlsplit(url)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or "\\" in url
+        or (
+            configured
+            and (parts.path not in ("", "/") or parts.query or parts.fragment)
+        )
+    ):
+        raise ValueError("Invalid model origin.")
+    default_port = 443 if parts.scheme == "https" else 80
+    return (
+        parts.scheme,
+        parts.hostname,
+        parts.port if parts.port is not None else default_port,
+    )
+
+
 def _provider_urlopen(req, timeout, context=None):
+    configured = os.environ.get("ODPS_ALLOWED_MODEL_ORIGINS")
+    if configured is not None:
+        try:
+            allowed = {
+                _model_origin(item.strip(), configured=True)
+                for item in configured.split(",")
+                if item.strip()
+            }
+            permitted = _model_origin(req.full_url) in allowed
+        except ValueError:
+            raise RuntimeError(
+                "Invalid model origin or ODPS_ALLOWED_MODEL_ORIGINS setting."
+            ) from None
+        if not permitted:
+            raise RuntimeError("Model endpoint is outside ODPS_ALLOWED_MODEL_ORIGINS.")
     handlers = [_NoProviderRedirect()]
     if context is not None:
         handlers.append(request.HTTPSHandler(context=context))
@@ -321,7 +359,9 @@ def ollama_generate(
         method="POST",
     )
     try:
-        with request.urlopen(req, timeout=DEFAULT_OLLAMA_GENERATE_TIMEOUT) as response:
+        with _provider_urlopen(
+            req, timeout=DEFAULT_OLLAMA_GENERATE_TIMEOUT
+        ) as response:
             raw = response.read(MAX_GENERATION_RESPONSE_BYTES + 1)
             if len(raw) > MAX_GENERATION_RESPONSE_BYTES:
                 raise RuntimeError("Ollama response exceeds the generation size limit.")
@@ -344,7 +384,7 @@ def list_ollama_models(base_url: str = DEFAULT_OLLAMA_URL) -> List[str]:
         method="GET",
     )
     try:
-        with request.urlopen(req, timeout=10) as response:
+        with _provider_urlopen(req, timeout=10) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (OSError, error.URLError, HTTPException):
         raise RuntimeError(
@@ -416,14 +456,13 @@ def openai_generate(
         ) as response:
             data = _read_provider_json(response)
     except error.HTTPError as exc:
-        detail = _http_error_detail(exc)
-        message = f"OpenAI generation request failed with HTTP {exc.code}."
-        if detail:
-            message = f"{message} {detail}"
-        raise RuntimeError(message) from exc
-    except (OSError, error.URLError) as exc:
-        reason = getattr(exc, "reason", exc)
-        raise RuntimeError(f"OpenAI generation request failed: {reason}") from exc
+        raise RuntimeError(
+            f"OpenAI generation request failed with HTTP {exc.code}."
+        ) from None
+    except (OSError, error.URLError):
+        raise RuntimeError(
+            "OpenAI generation request failed: network unavailable"
+        ) from None
 
     output_text = data.get("output_text")
     if isinstance(output_text, str):
@@ -497,14 +536,13 @@ def openai_chat_generate(
         ) as response:
             data = _read_provider_json(response)
     except error.HTTPError as exc:
-        detail = _http_error_detail(exc)
-        message = f"OpenAI-compatible chat request failed with HTTP {exc.code}."
-        if detail:
-            message = f"{message} {detail}"
-        raise RuntimeError(message) from exc
-    except (OSError, error.URLError) as exc:
-        reason = getattr(exc, "reason", exc)
-        raise RuntimeError(f"OpenAI-compatible chat request failed: {reason}") from exc
+        raise RuntimeError(
+            f"OpenAI-compatible chat request failed with HTTP {exc.code}."
+        ) from None
+    except (OSError, error.URLError):
+        raise RuntimeError(
+            "OpenAI-compatible chat request failed: network unavailable"
+        ) from None
 
     choices = data.get("choices")
     if isinstance(choices, list):
@@ -568,14 +606,13 @@ def anthropic_generate(
         ) as response:
             data = _read_provider_json(response)
     except error.HTTPError as exc:
-        detail = _http_error_detail(exc)
-        message = f"Anthropic generation request failed with HTTP {exc.code}."
-        if detail:
-            message = f"{message} {detail}"
-        raise RuntimeError(message) from exc
-    except (OSError, error.URLError) as exc:
-        reason = getattr(exc, "reason", exc)
-        raise RuntimeError(f"Anthropic generation request failed: {reason}") from exc
+        raise RuntimeError(
+            f"Anthropic generation request failed with HTTP {exc.code}."
+        ) from None
+    except (OSError, error.URLError):
+        raise RuntimeError(
+            "Anthropic generation request failed: network unavailable"
+        ) from None
 
     content = data.get("content")
     if isinstance(content, list):
@@ -640,28 +677,6 @@ def _require_ascii_api_key(api_key: str, api_key_env: str, provider: str) -> Non
             f"{provider} generation requires {api_key_env} to contain only ASCII "
             "characters. Re-export the API key using plain quotes."
         ) from exc
-
-
-def _http_error_detail(exc: error.HTTPError) -> str:
-    """Return a short, non-secret provider error detail when available."""
-    try:
-        raw = exc.read(65536).decode("utf-8", errors="replace")
-    except OSError:
-        return ""
-    if not raw:
-        return ""
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return raw[:500]
-    error_value = parsed.get("error") if isinstance(parsed, dict) else None
-    if isinstance(error_value, dict):
-        message = error_value.get("message")
-        if isinstance(message, str):
-            return message[:500]
-    if isinstance(error_value, str):
-        return error_value[:500]
-    return raw[:500]
 
 
 def load_generation_config(path: PathLike) -> Dict[str, Any]:

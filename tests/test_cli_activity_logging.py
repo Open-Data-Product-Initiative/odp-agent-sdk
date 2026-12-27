@@ -35,7 +35,8 @@ def test_cli_writes_workspace_activity_log_by_default(
     assert len(lines) == 1
     assert " [SUCCESS] " in lines[0]
     assert "source=cli command=validate exit_code=0" in lines[0]
-    assert '"document":"' in lines[0]
+    assert str(ODPS_PRODUCT) not in lines[0]
+    assert '"document":' not in lines[0]
     assert capsys.readouterr().err == ""
 
 
@@ -107,6 +108,20 @@ def test_cli_parse_failure_is_logged(
     assert " [FAILED] " in lines[0]
     assert "command=validate exit_code=2" in lines[0]
     assert "the following arguments are required: document" in capsys.readouterr().err
+
+
+def test_unknown_command_is_not_saved_in_activity_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPEN_DATA_PRODUCTS_ACTIVITY_LOG", raising=False)
+    (tmp_path / "recipes.config.yaml").write_text("recipes: {}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        main(["customer-document.yaml"])
+
+    line = _log_lines(tmp_path / ".open-data-products" / "activity.log")[0]
+    assert "command=cli exit_code=2" in line
+    assert "customer-document.yaml" not in line
 
 
 @pytest.mark.parametrize("argv", [["--help"], ["--version"]])

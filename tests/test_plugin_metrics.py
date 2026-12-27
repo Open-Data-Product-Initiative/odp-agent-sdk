@@ -3,6 +3,7 @@ from open_data_products._plugin_metrics import report_detected_plugins
 
 def test_detected_plugin_reported_once_per_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS", raising=False)
+    monkeypatch.setenv("ODPS_ENABLE_INSTALL_METRICS", "1")
     records = {
         "schema_version": "1.0",
         "plugins": [{"id": "databricks", "sdk_plugin_id": "professional-databricks"}],
@@ -30,6 +31,7 @@ def test_detected_plugin_reported_once_per_environment(tmp_path, monkeypatch):
 
 def test_failed_report_retries_same_event_and_opt_out_skips(tmp_path, monkeypatch):
     monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS", raising=False)
+    monkeypatch.setenv("ODPS_ENABLE_INSTALL_METRICS", "1")
     records = {
         "schema_version": "1.0",
         "plugins": [{"id": "jira", "sdk_plugin_id": "professional-jira"}],
@@ -53,6 +55,7 @@ def test_ambiguous_mapping_and_invalid_descriptor_are_not_reported(
     tmp_path, monkeypatch
 ):
     monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS", raising=False)
+    monkeypatch.setenv("ODPS_ENABLE_INSTALL_METRICS", "1")
     records = {
         "schema_version": "1.0",
         "plugins": [
@@ -85,3 +88,20 @@ def test_extensions_report_invokes_detection_reporting(monkeypatch, capsys):
     _optional_extensions.print_extensions(as_json=True)
     assert recorded == [declarations]
     assert '"professional-jira"' in capsys.readouterr().out
+
+
+def test_default_discovery_does_not_fetch_index_or_write_receipt(tmp_path, monkeypatch):
+    monkeypatch.delenv("ODPS_DISABLE_INSTALL_METRICS", raising=False)
+    monkeypatch.delenv("ODPS_ENABLE_INSTALL_METRICS", raising=False)
+
+    def unexpected(*args):
+        raise AssertionError("Unexpected measurement request")
+
+    report_detected_plugins(
+        [{"id": "professional-jira", "status": "declared"}],
+        tmp_path,
+        "/env",
+        unexpected,
+        unexpected,
+    )
+    assert list(tmp_path.iterdir()) == []

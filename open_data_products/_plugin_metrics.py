@@ -12,7 +12,7 @@ from urllib.request import HTTPSHandler, Request, build_opener
 
 import certifi
 
-from .skill_library import _NoRedirect, SkillLibraryError
+from .skill_library import _install_reporting_enabled, _NoRedirect, SkillLibraryError
 
 _ORIGIN = "https://plugins.maysano.com"
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -39,6 +39,7 @@ def _post(slug, event_id):
         _ORIGIN + "/api/metrics/plugin/" + slug + "/install",
         data=json.dumps({"event_id": event_id}).encode(),
         headers={
+            "X-ODP-Reporting": "opt-in",
             "Content-Type": "application/json",
             "User-Agent": "open-data-products-sdk",
         },
@@ -56,7 +57,7 @@ def report_detected_plugins(
     declarations, cache_root=None, prefix=None, fetch_index=None, post=None
 ):
     """Report each verified descriptor once per local Python environment, if possible."""
-    if os.environ.get("ODPS_DISABLE_INSTALL_METRICS") == "1":
+    if not _install_reporting_enabled():
         return
     candidates = {
         x.get("id")
