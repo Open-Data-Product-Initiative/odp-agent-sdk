@@ -25,7 +25,7 @@ CASES = [
     ("find-catalog-modeling-guidance", "matches.0.id", "Catalog"),
     ("extract-contract-schema", "models.0.fields.0.name", "order_id"),
     ("locate-product-contracts", "references.0.format", "ODCS"),
-    ("draft-product-from-contract", "contract_id", "ORDERS-001"),
+    ("draft-product-from-contract", "valid", True),
     ("audit-product-definition", "passed", False),
     ("report-product-contract", "passed", False),
     ("check-product-contract-alignment", "passed", False),
@@ -65,6 +65,8 @@ CONTRACT_CHECKS = {
 def test_documented_operation(skill, field, expected, tmp_path, monkeypatch, capsys):
     if skill in CONTRACT_CHECKS:
         pytest.importorskip("datacontract")
+    if skill == "draft-product-from-contract":
+        pytest.importorskip("odp_data_contract")
     if skill == "business-brief-to-reviewed-product" and not os.getenv(
         "ODP_TEST_LOCAL_OLLAMA"
     ):

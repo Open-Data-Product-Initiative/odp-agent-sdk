@@ -31,17 +31,20 @@ environment with its `datacontract` executable on `PATH`, or perform contract
 validation in that environment; the SDK reports validation as unavailable if
 it cannot find the tool.
 
-## Free Data Contract extension
+## Free Data Contract plugin
 
-The marketplace Data Contract extension is the SDK’s published `contracts` extra. It integrates the [open-source Data Contract CLI](https://github.com/datacontract/datacontract-cli). On Python 3.12, install the tested release and run the following commands against a local ODCS contract.
+The [ODPI Data Contract integration](https://github.com/Open-Data-Product-Initiative/data-contract-integration) registers the `data-contract` CLI root and ships the `draft-product-from-contract` skill. Use a Python 3.12 environment with SDK 1.0. Install the plugin alongside the SDK:
 
-```bash
-python3.12 -m pip install "open-data-products[contracts]==0.9.0"
-datacontract lint contract.yaml
-datacontract export jsonschema contract.yaml
+```sh
+python -m pip install --upgrade "open-data-products>=1.0" "https://github.com/Open-Data-Product-Initiative/data-contract-integration/archive/refs/tags/v0.1.1.tar.gz"
+open-data-products data-contract setup --json
+open-data-products data-contract lint orders.yaml --json
+open-data-products data-contract export orders.yaml --format jsonschema
+open-data-products data-contract wrap-contract --input orders.yaml --inline-contract --output orders-product.yaml
+open-data-products validate orders-product.yaml
 ```
 
-The final command prints JSON Schema. Use the engine command above for export with SDK 0.9.0 and Data Contract CLI 1.3.1. The released SDK adapter passes an argument the engine no longer accepts.
+The plugin uses [Data Contract CLI](https://github.com/datacontract/datacontract-cli) for lint and export. Both wrap commands use the SDK’s product conversion and preserve its output and overwrite checks. Existing `product wrap-contract` callers can continue using the base SDK.
 
 ## ODPS v4.2 profiles
 
