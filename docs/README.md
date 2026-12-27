@@ -2,6 +2,8 @@
 
 This folder is organized by audience and purpose.
 
+[Join the Open Data Product Initiative on Slack](https://opendataproducts.org/join/) for questions about the standards, SDK, plugins, skills and workflows.
+
 ## User Guides
 
 - [Build an open-source SDK extension](https://github.com/Open-Data-Product-Initiative/open-semantics#use-this-repository-as-a-vendor-example) with the standalone Open Semantics package, its configuration entry point, a local field-matching example and source-install CI.
