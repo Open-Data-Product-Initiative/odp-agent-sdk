@@ -27,6 +27,15 @@ repository.
 - Course-style guide index: `examples/guides/README.md`
 - Functional test report: `docs/reports/functional-test-report.md`
 
+## Discover skills and plugin bundles
+
+With the development SDK, set `ODPS_MARKETPLACE_URL` in the CLI or MCP server
+environment to the marketplace origin (local preview: `http://127.0.0.1:18272`).
+Use `open-data-products skills search --json` or the read-only MCP tool
+`search_skills`. Follow `next_offset` until null. Inspect a returned ID with
+`skills inspect` or `inspect_skill` for its delivery path and owning product.
+See `docs/user/skill-library.md` for Python and local setup.
+
 ## Install Before MCP Launch
 
 The project-level MCP configs are intentionally PATH-based and contain no local

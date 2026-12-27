@@ -60,11 +60,16 @@ def _download(url: str) -> bytes:
         )
     ):
         raise SkillLibraryError("Unexpected skill library URL")
+    return _read_url(url)
+
+
+def _read_url(url: str) -> bytes:
+    """Read a bounded response without following redirects."""
     request = Request(
         url,
         headers={
             "User-Agent": "open-data-products-sdk",
-            "Accept": "application/vnd.github+json",
+            "Accept": "application/json",
         },
     )
     opener = build_opener(
@@ -76,7 +81,7 @@ def _download(url: str) -> bytes:
             payload = response.read(_MAX_FILE + 1)
     except (OSError, HTTPError) as exc:
         raise SkillLibraryError(
-            "Could not fetch the public skill library: %s" % exc
+            "Could not fetch skill discovery data: %s" % exc
         ) from exc
     if len(payload) > _MAX_FILE:
         raise SkillLibraryError("Skill library response exceeds size limit")
@@ -261,9 +266,17 @@ class SkillLibrary:
         self,
         fetch: Optional[Callable[[str], bytes]] = None,
         store_fetch: Optional[Callable[[str], bytes]] = None,
+        marketplace_url: Optional[str] = None,
     ):
         self._fetch = fetch or _download
-        self._store_fetch = store_fetch or _download
+        from ._marketplace_skills import marketplace_origin
+
+        origin = marketplace_url or os.getenv("ODPS_MARKETPLACE_URL")
+        self._marketplace = marketplace_origin(origin) if origin else None
+        self._store_fetch = store_fetch or (
+            _read_url if self._marketplace else _download
+        )
+        self._marketplace_snapshot = None  # type: Optional[Tuple[str, List[dict]]]
         self._revision = None  # type: Optional[str]
         self._products = None  # type: Optional[List[Dict[str, object]]]
         self._collections = None  # type: Optional[List[Dict[str, object]]]
@@ -281,7 +294,8 @@ class SkillLibrary:
         records = {}  # type: Dict[str, dict]
         status = "found"
         try:
-            raw = self._store_fetch(_STORE)
+            store_origin = self._marketplace or _STORE_ORIGIN
+            raw = self._store_fetch(store_origin + "/api/plugin-index")
             if not isinstance(raw, bytes) or len(raw) > _MAX_FILE:
                 raise ValueError("invalid index size")
             index = json.loads(raw)
@@ -306,9 +320,9 @@ class SkillLibrary:
                 provider = record.get("provider")
                 if (
                     record.get("details_url")
-                    != _STORE_ORIGIN + "/plugins/" + ident + "/"
+                    != store_origin + "/plugins/" + ident + "/"
                     or record.get("license_class")
-                    not in ("commercial", "open", "unknown")
+                    not in ("commercial", "open", "free", "unknown")
                     or not isinstance(record.get("name"), str)
                     or not record["name"]
                     or not isinstance(provider, dict)
@@ -343,6 +357,8 @@ class SkillLibrary:
             listing = records[ident]
             plugin["store_listing"] = copy.deepcopy(listing)
             store_license = listing["license_class"]
+            if store_license == "free":
+                store_license = "unknown"  # Price alone does not specify a license.
             declared_license = plugin["license_class"]
             if (
                 declared_license != "unknown"
@@ -368,7 +384,14 @@ class SkillLibrary:
         return guidance
 
     def refresh(self) -> str:
-        """Fetch a new catalog snapshot and return its Git revision."""
+        """Fetch the configured discovery snapshot and return its skill revision."""
+        if self._marketplace:
+            self._marketplace_snapshot = None
+            return self._marketplace_catalog()[0]
+        return self._refresh_library()
+
+    def _refresh_library(self) -> str:
+        """Load the pinned Git catalog used by installation and updates."""
         try:
             revision = json.loads(self._fetch(_API))["sha"]
             if not isinstance(revision, str) or not _SHA.fullmatch(revision):
@@ -410,8 +433,17 @@ class SkillLibrary:
 
     def _catalog(self) -> List[Dict[str, object]]:
         if self._products is None:
-            self.refresh()
+            self._refresh_library()
         return self._products  # type: ignore[return-value]
+
+    def _marketplace_catalog(self) -> Tuple[str, List[dict]]:
+        from ._marketplace_skills import marketplace_records
+
+        if self._marketplace_snapshot is None:
+            self._marketplace_snapshot = marketplace_records(
+                self._marketplace, self._store_fetch
+            )
+        return self._marketplace_snapshot
 
     def search(
         self,
@@ -427,8 +459,11 @@ class SkillLibrary:
         if assistant not in (None, "codex", "claude-code"):
             raise SkillLibraryError("Assistant must be codex or claude-code")
         results = []
-        for item in self._catalog():
-            plugin_ids = set()
+        catalog = (
+            self._marketplace_catalog()[1] if self._marketplace else self._catalog()
+        )
+        for item in catalog:
+            plugin_ids = set(item.get("collection_plugins") or [])
             for requirement in item.get("plugins") or []:
                 if isinstance(requirement, dict):
                     plugin_ids.update(
@@ -436,8 +471,15 @@ class SkillLibrary:
                         for k in ("id", "store_plugin_id")
                         if requirement.get(k)
                     )
+            listings = item.get("product_listings", [])
+            plugin_ids.update(
+                listing[key]
+                for listing in listings
+                for key in ("store_plugin_id", "sdk_plugin_id")
+                if listing.get(key)
+            )
             memberships = item.get("collections") or []
-            if memberships:
+            if memberships and not self._marketplace:
                 plugin_ids.update(
                     collection["plugin_id"]
                     for collection in self._collection_catalog()
@@ -451,16 +493,31 @@ class SkillLibrary:
                 + " "
                 + " ".join(sorted(plugin_ids)).casefold()
             )
+            for listing in listings:
+                text += (
+                    " "
+                    + " ".join(
+                        str(listing.get(k) or "")
+                        for k in ("description", "details", "name")
+                    ).casefold()
+                )
             if not all(word in text for word in query.casefold().split()) or (
                 kind and item.get("kind") != kind
             ):
                 continue
             if domain and domain not in (item.get("domains") or []):
                 continue
-            if assistant and assistant not in (item.get("environments") or {}):
-                continue
             if plugin and plugin not in plugin_ids:
                 continue
+            if assistant:
+                if (
+                    self._marketplace
+                    and item.get("delivery") == "skill-library"
+                    and "environments" not in item
+                ):
+                    item = self._marketplace_detail(item)
+                if assistant not in (item.get("environments") or {}):
+                    continue
             results.append(copy.deepcopy(item))
         return results
 
@@ -556,7 +613,7 @@ class SkillLibrary:
         collection = copy.deepcopy(matches[0])
         return {
             "collection": collection,
-            "members": [self.inspect(m["id"]) for m in collection["members"]],
+            "members": [self._inspect_library(m["id"]) for m in collection["members"]],
             "revision": self._revision,
         }
 
@@ -600,8 +657,53 @@ class SkillLibrary:
                 }
         return {"status": "installed", "installed": installed}
 
+    def _marketplace_detail(self, item: dict) -> dict:
+        """Read declared metadata without returning instruction bodies."""
+        url = self._marketplace + "/api/skills/" + _identity(item["id"])
+        detail = json.loads(self._store_fetch(url))
+        if (
+            detail["revision"] != self._marketplace_catalog()[0]
+            or detail["skill"]["id"] != item["id"]
+        ):
+            raise SkillLibraryError(
+                "Marketplace skill snapshot changed; retry discovery"
+            )
+        content = detail["skill"].get("content") or ""
+        if content.startswith("---\n"):
+            header = yaml.safe_load(content.split("---\n", 2)[1]) or {}
+            metadata = header.get("metadata") or {}
+            item = dict(item)
+            for key in ("environments", "dependencies", "effects", "execution_paths"):
+                value = metadata.get("odps-" + key.replace("_", "-"))
+                if isinstance(value, str):
+                    item[key] = json.loads(value)
+        return item
+
     def inspect(self, ident: str) -> Dict[str, object]:
         """Return a catalog record and its declared plugin guidance."""
+        if self._marketplace:
+            revision, catalog = self._marketplace_catalog()
+            matches = [x for x in catalog if x["id"] == ident]
+            if not matches:
+                matches = [x for x in catalog if x.get("skill_id") == ident]
+            if len(matches) > 1:
+                raise SkillLibraryError(
+                    "Ambiguous skill ID; inspect one of: "
+                    + ", ".join(x["id"] for x in matches)
+                )
+            if not matches:
+                raise SkillLibraryError("Skill not found: " + ident)
+            item = copy.deepcopy(matches[0])
+            if item["delivery"] == "skill-library":
+                item = self._marketplace_detail(item)
+            return {
+                "skill": item,
+                "requirements": self._requirements(item),
+                "revision": revision,
+            }
+        return self._inspect_library(ident)
+
+    def _inspect_library(self, ident: str) -> Dict[str, object]:
         _identity(ident)
         matches = [x for x in self._catalog() if x["id"] == ident]
         if len(matches) != 1:
@@ -726,7 +828,7 @@ class SkillLibrary:
         ident = _identity(ident)
         destination = Path(destination)
         if refresh:
-            self.refresh()
+            self._refresh_library()
         item = self._product(ident)
         receipt = self._receipt(destination, ident)
         old = _version(receipt["version"])
@@ -775,7 +877,7 @@ class SkillLibrary:
             raise SkillLibraryError("Receipt directory cannot be a symlink")
         if not receipts.exists():
             return []
-        self.refresh()
+        self._refresh_library()
         results = []
         for receipt in sorted(receipts.glob("*.json")):
             try:
@@ -797,6 +899,10 @@ class SkillLibrary:
         self, ident: str, destination: Path, allow_prerelease: bool = False
     ) -> Dict[str, object]:
         """Install a selected skill into an explicit local discovery directory."""
+        if ident.startswith("plugin:"):
+            raise SkillLibraryError(
+                "This skill is distributed with its plugin. Inspect the skill for its owning product."
+            )
         ident = _identity(ident)
         destination = Path(destination)
         item = self._product(ident)

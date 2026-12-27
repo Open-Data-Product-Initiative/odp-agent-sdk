@@ -16,13 +16,19 @@ def add_skills_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register skills search, installation and update commands."""
     parser = subparsers.add_parser("skills", help="Search, install and update skills")
     actions = parser.add_subparsers(dest="skills_action", required=True)
-    search = actions.add_parser("search", help="Search the public skill catalog")
+    search = actions.add_parser(
+        "search",
+        help="Search skills by task or plugin",
+        description="Search the public skill library. Set ODPS_MARKETPLACE_URL on this host to include the marketplace, plugin bundles and SDK skills.",
+    )
     search.add_argument(
         "query", nargs="?", default="", help="Words in the skill ID, name or purpose"
     )
     search.add_argument("--kind", choices=("skill", "workflow"))
     search.add_argument("--domain")
-    search.add_argument("--plugin", help="Filter by declared plugin ID")
+    search.add_argument(
+        "--plugin", help="Filter by a marketplace slug or SDK plugin ID"
+    )
     search.add_argument("--assistant", choices=("codex", "claude-code"))
     search.add_argument("--json", action="store_true")
     inspect = actions.add_parser("inspect", help="Show one skill and its requirements")

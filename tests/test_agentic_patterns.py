@@ -1357,3 +1357,13 @@ def test_storage_cli_status_does_not_initialize_and_init_is_explicit(tmp_path, c
         )
         == 0
     )
+
+
+def test_skill_discovery_is_available_to_read_only_mcp_clients():
+    from open_data_products.mcp.tools import get_tool
+
+    for name in ("search_skills", "inspect_skill"):
+        tool = get_tool(name)
+        assert tool is not None
+        assert tool["class"] == "safe"
+        assert "url" not in tool["inputSchema"]["properties"]

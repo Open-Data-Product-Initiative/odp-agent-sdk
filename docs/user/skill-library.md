@@ -69,3 +69,40 @@ To repeat the examples against the published release, set
 `ODP_SKILL_TEST_CLI` to the absolute path of the 0.9.0 executable in its
 own environment and run `python -m pytest tests/test_sdk_skill_examples.py`
 from the SDK source checkout.
+
+## Search the local marketplace from the development SDK
+
+Set the marketplace origin in the environment that launches the SDK CLI or MCP
+server. For the local preview, run these commands with SDK 1.0 development code:
+
+```sh
+export ODPS_MARKETPLACE_URL=http://127.0.0.1:18272
+open-data-products skills search --json
+open-data-products skills search --plugin databricks --json
+open-data-products skills inspect plugin:databricks:odp-databricks-contract --json
+open-data-products serve --read-only
+```
+
+In Python, use `SkillLibrary(marketplace_url="http://127.0.0.1:18272")`, then
+call `search()` or `inspect(id)`. In an MCP host, set the same environment
+variable on the server process. Call `search_skills` with an empty object to
+enumerate skills, or supply `query` or `plugin` to narrow the results. Pass the
+returned `next_offset` as `offset` until it is null. Pass the exact result ID
+to `inspect_skill` for its declared requirements and product links.
+
+Configured discovery reads the marketplace skill snapshot, product catalog and
+plugin index and includes the SDK's own skill documents. An unavailable catalog
+returns an error. Without a configured origin, search and inspection use the
+existing public GitHub library. The marketplace revision in an inspection
+identifies its standalone skill snapshot. Product listings can change separately.
+
+| Delivery | How to use it |
+| --- | --- |
+| `skill-library` | Follow the pinned skill source and its SDK requirements. The SDK installer obtains supported skills from the public GitHub library. |
+| `sdk-repository` | Use the skill folder in the SDK repository. Product associations identify related workflows. |
+| `plugin-bundle` | Follow the owning product link and check its compatible distribution and access requirements. Enable the skill from the installed plugin bundle in the assistant. |
+
+Plugin-owned IDs include the product slug so two vendors can list the same
+skill name. A product can also reference an open SDK skill. The search result
+preserves that skill's SDK delivery path. Listing metadata alone establishes
+neither an installed wheel nor an active entitlement.
