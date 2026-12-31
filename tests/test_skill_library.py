@@ -556,7 +556,7 @@ def test_search_uses_all_query_words():
     assert lib.search("product example")[0]["id"] == "example-skill"
 
 
-def test_inspect_commercial_plugin_explains_purchase_without_assuming_entitlement():
+def test_inspect_commercial_plugin_explains_access_without_assuming_entitlement():
     fake = LibraryFixture()
     fake.plugins = [
         {
@@ -572,7 +572,7 @@ def test_inspect_commercial_plugin_explains_purchase_without_assuming_entitlemen
     plugin = result["requirements"]["plugins"][0]
     assert plugin["entitlement"] == "unknown"
     assert plugin["details_url"] == "https://example.org/product"
-    assert "purchase" in plugin["next_step"]
+    assert "license administrator" in plugin["next_step"]
     assert "already has" in plugin["next_step"]
 
 
@@ -606,7 +606,7 @@ def test_optional_commercial_plugin_does_not_trigger_purchase():
         0
     ]
     assert "optional" in info["next_step"].lower()
-    assert "unless the user selects" in info["next_step"]
+    assert "if the user selects" in info["next_step"]
 
 
 def test_changed_plugin_requirements_need_explicit_acceptance(tmp_path):
@@ -623,7 +623,7 @@ def test_changed_plugin_requirements_need_explicit_acceptance(tmp_path):
     assert lib.check_update("example-skill", dest)["requirements_changed"] is True
     result = lib.update("example-skill", dest, accept_requirement_changes=True)
     assert result["status"] == "updated"
-    assert "purchase" in result["plugin_guidance"]["plugins"][0]["next_step"]
+    assert "license administrator" in result["plugin_guidance"]["plugins"][0]["next_step"]
 
 
 def test_search_result_cannot_mutate_catalog_snapshot():
@@ -636,7 +636,7 @@ def test_search_result_cannot_mutate_catalog_snapshot():
     )
 
 
-def test_store_index_resolves_explicit_plugin_id_and_guides_purchase():
+def test_store_index_resolves_explicit_plugin_id_and_guides_existing_license_setup():
     fake = LibraryFixture()
     fake.plugins = [
         {"id": "some-plugin", "store_plugin_id": "databricks", "required": True}
@@ -654,6 +654,7 @@ def test_store_index_resolves_explicit_plugin_id_and_guides_purchase():
                         "name": "Databricks",
                         "provider": {"id": "example", "name": "Example"},
                         "license_class": "commercial",
+                        "codex_info_url": "https://plugins.maysano.com/plugins/databricks/info/",
                         "details_url": "https://plugins.maysano.com/plugins/databricks/",
                         "availability": "unknown",
                     }
@@ -666,9 +667,10 @@ def test_store_index_resolves_explicit_plugin_id_and_guides_purchase():
     assert calls == ["https://plugins.maysano.com/api/plugin-index"]
     assert plugin["store_status"] == "found"
     assert plugin["details_url"] == "https://plugins.maysano.com/plugins/databricks/"
+    assert plugin["codex_info_url"] == "https://plugins.maysano.com/plugins/databricks/info/"
     assert plugin["license_class"] == "commercial"
     assert plugin["entitlement"] == "unknown"
-    assert "purchase" in plugin["next_step"]
+    assert "license administrator" in plugin["next_step"]
 
 
 def test_store_lookup_failure_and_unmatched_id_do_not_invent_a_url():
