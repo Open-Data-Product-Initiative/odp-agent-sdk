@@ -47,7 +47,15 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install open-data-products` and recheck. Check `python -m pip show open-data-products-aws`. Follow the integration’s source installation instructions for a matching SDK revision if the distribution is missing. [SDK installation guide](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk#installation).
+Use the project’s Python 3.12 environment. Check `open-data-products aws --help` first. If a dependency is missing, install it with permission:
+
+```sh
+python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249" "open-data-products-aws @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249#subdirectory=packages/aws"
+```
+
+Recheck `open-data-products --version`, `python -m pip check`, and `open-data-products aws --help` in the same environment before resuming.
+
+Check `python -m pip show open-data-products-aws`. [SDK installation guide](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk#installation).
 
 ## Steps
 

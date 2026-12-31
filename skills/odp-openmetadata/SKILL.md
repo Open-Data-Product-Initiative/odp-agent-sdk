@@ -48,7 +48,15 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install open-data-products` and recheck. Check `python -m pip show open-data-products-openmetadata`. Follow the integration’s source installation instructions for a matching SDK revision if the distribution is missing. [SDK installation guide](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk#installation).
+Use the project’s Python 3.12 environment. Check `open-data-products openmetadata --help` first. If a dependency is missing, install it with permission:
+
+```sh
+python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@f9b921adb5fe1c4293b01dd2503ce3a05c1a4a33" "open-data-products-openmetadata @ git+https://github.com/Open-Data-Product-Initiative/openmetadata-integration.git@340a306513adb49faf6dd4f39fe0c75a27cb1dc2"
+```
+
+Recheck `open-data-products --version`, `python -m pip check`, and `open-data-products openmetadata --help` in the same environment before resuming.
+
+Check `python -m pip show open-data-products-openmetadata`. [SDK installation guide](https://github.com/Open-Data-Product-Initiative/odp-agent-sdk#installation).
 
 ## Steps
 

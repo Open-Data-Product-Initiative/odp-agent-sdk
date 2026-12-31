@@ -47,7 +47,15 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install open-data-products` and recheck. Check `python -m pip show open-data-products-semantics`. The store ID is `open-data-products-semantics`. Install `open-data-products-semantics` with pip in the same environment if missing.
+Use the project’s Python 3.12 environment. Check `python -m open_data_products_semantics.example wheat` first. If a dependency is missing, install it with permission:
+
+```sh
+python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@0fdee7e5fe307248a2114b9d0d8c6e7d34f0022a" "open-data-products-semantics @ git+https://github.com/Open-Data-Product-Initiative/open-semantics.git@629efcc548ec58ca9c2cdaabcd1f03b24946a9bc"
+```
+
+Recheck `open-data-products --version`, `python -m pip check`, and `python -m open_data_products_semantics.example wheat` in the same environment before resuming.
+
+Check `python -m pip show open-data-products-semantics`. The store ID is `open-data-products-semantics`.
 
 ## Steps
 

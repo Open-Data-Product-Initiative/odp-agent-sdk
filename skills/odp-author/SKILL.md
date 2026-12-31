@@ -52,7 +52,7 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install open-data-products` and recheck.
+Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249"` and recheck.
 
 ## Steps
 

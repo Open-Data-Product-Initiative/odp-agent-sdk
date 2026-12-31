@@ -47,7 +47,7 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install open-data-products` and recheck.
+Check `open-data-products --version` and the operation’s help in the selected environment. If the SDK is missing, install it with `python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249"` and recheck.
 
 ## Steps
 
@@ -64,15 +64,15 @@ interpreter resolve to the same environment. Report missing or incompatible
 packages and unknown versions distinctly. Consult the actual distribution's
 compatibility requirements; a source checkout is not a published release.
 
-For a missing SDK, select a trusted package source and environment with the user,
-then run `python -m pip install open-data-products` when authorized or provide the
-command. Installing dependencies accesses the network unless using a local source.
-For an open integration use the documented extra in that same environment:
-`open-data-products[databricks]`, `[jira]`, `[openmetadata]`, or `[aws]`.
-The open Semantics extension is a separate distribution; use its actual release
-or source installation instructions rather than assuming publication. DataHub is
-part of the SDK. Check the requested workflow's `--help` after installation.
-A commercial plugin is not required for these open workflows.
+Use the SDK installation command under **Task-specific checks**. DataHub is included. For an optional adapter, run only the command for the requested integration in the same Python environment. Each source below is pinned to a compatible revision.
+
+- aws: `python -m pip install "open-data-products-aws @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249#subdirectory=packages/aws"`
+- jira: `python -m pip install "open-data-products-jira @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249#subdirectory=packages/jira"`
+- databricks: `python -m pip install "open-data-products-databricks @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249#subdirectory=packages/databricks"`
+- openmetadata: `python -m pip install "open-data-products-openmetadata @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ae03d061c09bc45b349bd7369abbc499ab29a249#subdirectory=packages/openmetadata"`
+- Open Semantics: `python -m pip install "open-data-products-semantics>=0.1.4,<0.2"`
+
+Check `python -m pip check` and the selected integration’s SDK command with `--help` before continuing.
 
 ### Configuration and diagnostics
 

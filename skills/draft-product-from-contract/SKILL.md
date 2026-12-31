@@ -47,13 +47,15 @@ For each required commercial plugin, check whether the user already has a valid 
 
 ### Task-specific checks
 
-Verify the installed odp-data-contract distribution in the SDK environment (store ID data-contract). Use the installation steps below if missing.
-
-Use Python 3.12 and SDK 1.0. Check the installed plugin with `open-data-products data-contract setup --json`. If it is missing, install the free ODPI integration in the same environment:
+Use the project’s Python 3.12 environment. Check `open-data-products data-contract setup --json` first. If a dependency is missing, install it with permission:
 
 ```sh
-python -m pip install "https://github.com/Open-Data-Product-Initiative/data-contract-integration/archive/refs/tags/v0.1.1.tar.gz"
+python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ad07ef51cc6985e9c09bcee70838ccb333ecef8d" "odp-data-contract @ git+https://github.com/Open-Data-Product-Initiative/data-contract-integration.git@79ba73f8d77a7d39e10dc76ff4f3f6e80dc3d412"
 ```
+
+Recheck `open-data-products --version`, `python -m pip check`, and `open-data-products data-contract setup --json` in the same environment before resuming.
+
+Verify the installed odp-data-contract distribution in the SDK environment (store ID data-contract).
 
 ## Steps
 
