@@ -16,6 +16,8 @@ handover. Jira issue creation and optional handover delivery are separate workfl
 The SDK also supports LLM-assisted generation,
 a local MCP server, and a standards-aware API for AI agents.
 
+[Join the community on Slack](https://opendataproducts.org/join/) to ask SDK questions and share what you’re building.
+
 ## Install
 
 ```bash
