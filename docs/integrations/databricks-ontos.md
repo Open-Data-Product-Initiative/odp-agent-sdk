@@ -2,14 +2,14 @@
 
 Ontos manages native data products using BITOL ODPS, which is distinct from
 the OpenDataProducts.org ODPS used by this SDK. The adapter maps a limited
-set of ODPS 4.1 or 4.2 fields into an Ontos product and preserves the complete
+set of ODPS 4.1, 4.2 or 4.3 development fields into an Ontos product and preserves the complete
 source document as an Ontos custom property. The preserved source enables a
 semantic ODPS round trip; it is metadata, not an Ontos-native interpretation
 of every ODPS field. YAML comments and formatting are not preserved.
 
-Both versions can be retrieved with the same read workflow.
-Ontos stores their snapshots separately as `odpSourceOdps41` and
-`odpSourceOdps42`. On the tested Ontos product page, select **L** (Large View)
+All three versions can be retrieved with the same read workflow.
+Ontos stores their snapshots separately as `odpSourceOdps41`, `odpSourceOdps42`
+and `odpSourceOdps43`. On the tested Ontos product page, select **L** (Large View)
 and scroll to **Custom Properties** to view the source JSON. This is the full
 source metadata, not separate native Ontos fields.
 
@@ -93,3 +93,17 @@ does not verify business approval or actual controls.
 ## Professional write workflows
 
 Ontos product creation, updates, versioning, deletion and contract import are provided by the separately installed [professional Databricks plugin](https://github.com/Maysano/professional-databricks). It uses the independent `professional-databricks` command and MCP server with the same named SDK connection and Databricks OAuth configuration; there is no separate connection file or setup wizard. A profile configured as `read_only: true` blocks remote writes even when the plugin is installed. The plugin's availability and licensing are separate from the platform connection and its permissions.
+
+## ODPS 4.3 annotations
+
+The SDK validates the original mapping against the [development schema used by
+Open Semantics](https://github.com/Open-Data-Product-Initiative/open-semantics/blob/28feec8683fe7dee3c63264da6f5fe3bfae342fb/src/open_data_products_semantics/data/odps-4.3-development.json).
+Ontos preserves the complete product, including named payload profiles, embedded
+semantic artifacts and report references, in `odpSourceOdps43`. References retain
+their original values. Use embedded mappings or durable URLs for artifacts that
+consumers should read outside the producer's workspace.
+
+Retrieve the product with `products get --format odps` and compare the reviewed
+file with `products compare`. A semantic annotation in the preserved product
+does not create a native Ontos glossary link. Source writes use the matching
+Professional Databricks plugin and its reviewed update workflow.

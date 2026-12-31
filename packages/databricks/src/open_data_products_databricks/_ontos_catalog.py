@@ -10,6 +10,8 @@ from open_data_products.odpc.catalog import (
 )
 from open_data_products.integrations.config import IntegrationError
 
+from ._ontos_mapping import SOURCE_DOCUMENT_PROPERTIES, restore_odps
+
 
 def _reference(adapter, item):
     if not isinstance(item, dict):
@@ -41,10 +43,10 @@ def _reference(adapter, item):
     has_description = isinstance(purpose, str) and bool(purpose.strip())
     source_versions = [
         v
-        for v in ("4.1", "4.2")
+        for v, prop in SOURCE_DOCUMENT_PROPERTIES.items()
         if any(
             isinstance(p, dict)
-            and p.get("property") == "odpSourceOdps" + v.replace(".", "")
+            and p.get("property") == prop
             for p in props
         )
     ]
@@ -54,8 +56,6 @@ def _reference(adapter, item):
         else "placeholder: product version missing in Ontos"
     )
     if not has_version and source_versions:
-        from ._ontos_mapping import restore_odps
-
         try:
             source = restore_odps(item)
             declared = source["product"]["details"]["en"].get("productVersion")

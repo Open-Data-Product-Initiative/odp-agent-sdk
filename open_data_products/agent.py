@@ -18,7 +18,7 @@ from .odpc import (
 from .odpg import explain_graph, load_graph, validate_graph
 from .odps import OpenDataProduct
 from .odps.exceptions import ODPSValidationError
-from .odps.versions import ODPS_V41, ODPS_V42, detect_version, load_schema
+from .odps.versions import ODPS_V41, ODPS_V42, ODPS_V43, detect_version, load_schema
 from .odpv import load_vocabulary, validate_vocabulary
 from .results import Reference, ValidationResult
 
@@ -26,11 +26,14 @@ Document = Union[OpenDataProduct, Dict[str, Any]]
 
 
 def load_document(path: Union[str, Path]) -> Document:
-    """Load an ODPS, ODPC, or ODPG document from JSON or YAML."""
+    """Load a document, retaining the full source mapping for ODPS 4.3 drafts."""
     document_path = Path(path)
     data = _load_mapping(document_path)
     spec, _kind = detect_document(data)
     if spec == "odps":
+        # Keep draft profile and annotation fields intact in the public document API.
+        if detect_version(data) == ODPS_V43:
+            return data
         return OpenDataProduct.from_file(document_path)
     if spec == "odpc" and _kind == "AIProduct":
         return load_ai_product(document_path)
@@ -86,6 +89,8 @@ def validate_document(
                 path=source_path,
                 version=version,
             )
+        if version == ODPS_V43 and isinstance(loaded, dict):
+            return ValidationResult(True, spec, kind, path=source_path, version=version)
         try:
             product = (
                 loaded
@@ -185,7 +190,8 @@ def explain_document(
     loaded, source_path = _prepare_document(document, path)
     spec, _kind = detect_document(loaded)
     if spec == "odps":
-        assert isinstance(loaded, OpenDataProduct)
+        if isinstance(loaded, dict):
+            loaded = OpenDataProduct.from_dict(loaded)
         return explain_product(loaded, path=source_path)
     if spec == "odpc":
         assert isinstance(loaded, dict)
@@ -320,6 +326,7 @@ def _validate_raw_odps_document(
         if (
             "v4.1" in markers
             or "v4.2" in markers
+            or "4.3" in markers
             or markers.strip()
             in {
                 "4.1",
@@ -328,7 +335,7 @@ def _validate_raw_odps_document(
         ):
             return [
                 "/: conflicting ODPS version and schema marker; expected matching "
-                "v4.1 or v4.2 values"
+                "v4.1, v4.2 or v4.3 values"
             ]
         # Existing v4.0 and marker-free documents retain their historical SDK path.
         return []
@@ -339,14 +346,19 @@ def _validate_raw_odps_document(
     schema_uri = str(raw.get("schema", ""))
     expected_uri = "https://opendataproducts.org/v{0}/schema/odps".format(version)
     marker_errors = []
-    if schema_uri not in {expected_uri + ".json", expected_uri + ".yaml"}:
+    if version == ODPS_V43:
+        # The draft accepts a URI and is always validated against our bundled
+        # snapshot, including when Semantics supplies a development schema URI.
+        if raw.get("version") != ODPS_V43:
+            marker_errors.append("/version: expected the ODPS 4.3 development version")
+    elif schema_uri not in {expected_uri + ".json", expected_uri + ".yaml"}:
         marker_errors.append(
             "/schema: expected the official ODPS v{0} schema URI".format(version)
         )
     shape_errors = (
         _validate_odps_v41_shape(raw)
         if version == ODPS_V41
-        else _validate_odps_v42_semantics(raw)
+        else _validate_odps_profile_bindings(raw)
     )
     return (
         marker_errors + shape_errors + [_format_schema_error(error) for error in errors]
@@ -391,8 +403,8 @@ def _validate_odps_v41_shape(document: Dict[str, Any]) -> List[str]:
     return errors
 
 
-def _validate_odps_v42_semantics(document: Dict[str, Any]) -> List[str]:
-    """Validate v4.2 internal Contract binding targets after schema validation."""
+def _validate_odps_profile_bindings(document: Dict[str, Any]) -> List[str]:
+    """Validate named internal Contract binding targets after schema validation."""
     product = document.get("product")
     if not isinstance(product, dict):
         return []

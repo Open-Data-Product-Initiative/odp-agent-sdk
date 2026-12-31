@@ -56,7 +56,7 @@ def add_ontos_parser(subparsers):
         descriptions = {
             "list": "List visible products as an ODPC catalog by default.\nNative JSON is available with --format native --json.",
             "search": "Search the Ontos shared index and return an ODPC catalog. Candidate limits,\nindex lag, permissions and unavailable hits can affect results.",
-            "compare": "Compare a proposed ODPS 4.1 or 4.2 file with a product without writing.\nMissing or invalid source snapshots are unverified.",
+            "compare": "Compare a proposed ODPS 4.1, 4.2 or 4.3 file with a product without writing.\nMissing or invalid source snapshots are unverified.",
             "export": "Save visible Ontos product references as a new ODPC catalog.\nOntos may collapse product versions.",
             "get": "Retrieve native metadata, a preserved ODPS source, or an incomplete ODPS draft.\nSaving output also saves a retrieval baseline.",
         }
@@ -121,7 +121,7 @@ def add_ontos_parser(subparsers):
             parser.add_argument("--output", help="Save product to a new file")
             parser.add_argument(
                 "--odps-version",
-                choices=("4.1", "4.2"),
+                choices=tuple(SOURCE_DOCUMENT_PROPERTIES),
                 default="4.1",
                 help="ODPS version for an Ontos-native draft",
             )

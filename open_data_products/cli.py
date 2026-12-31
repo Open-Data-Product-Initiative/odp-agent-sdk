@@ -82,6 +82,8 @@ def _explain_json_payload(document: object, path: str) -> Dict[str, object]:
     if result.version is not None:
         payload["version"] = result.version
 
+    if result.spec == "odps" and isinstance(document, dict):
+        document = OpenDataProduct.from_dict(document)
     if isinstance(document, OpenDataProduct):
         details = document.product_details
         payload.update(

@@ -32,6 +32,13 @@ _RESOURCE_DEFINITIONS: Tuple[ResourceDefinition, ...] = (
         "Bundled canonical ODPS v4.2 data product schema in JSON format.",
     ),
     (
+        "odps.v4.3.development.schema.json",
+        "odps",
+        "schema",
+        "odps/data/schema/odps-v4.3-development.json",
+        "Pinned ODPS 4.3 development schema used by Semantics.",
+    ),
+    (
         "odps.v4.1.schema.json",
         "odps",
         "schema",

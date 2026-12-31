@@ -26,7 +26,11 @@ SOURCE_PROPERTIES = {
     "valueProposition": "odpSourceValueProposition",
 }
 SOURCE_DOCUMENT_PROPERTY = "odpSourceOdps41"
-SOURCE_DOCUMENT_PROPERTIES = {"4.1": SOURCE_DOCUMENT_PROPERTY, "4.2": "odpSourceOdps42"}
+SOURCE_DOCUMENT_PROPERTIES = {
+    "4.1": SOURCE_DOCUMENT_PROPERTY,
+    "4.2": "odpSourceOdps42",
+    "4.3": "odpSourceOdps43",
+}
 MAX_SOURCE_BYTES = 1024 * 1024
 
 
@@ -117,7 +121,7 @@ def map_odps_to_ontos(document: dict) -> OntosProductMapping:
         or result.version not in SOURCE_DOCUMENT_PROPERTIES
     ):
         raise IntegrationError(
-            "A valid OpenDataProducts.org ODPS 4.1 or 4.2 product is required"
+            "A valid OpenDataProducts.org ODPS 4.1, 4.2 or 4.3 product is required"
         )
     product = document["product"]
     details = product["details"].get("en")

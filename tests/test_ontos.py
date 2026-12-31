@@ -224,6 +224,7 @@ def test_banking_drafts_roundtrip_without_losing_fields(case):
     [
         ("4.1", "examples/product.yaml"),
         ("4.2", "tests/fixtures/odps_v42_profiles.yaml"),
+        ("4.3", "tests/fixtures/odps_v43_profiles.yaml"),
     ],
 )
 def test_ontos_preserves_empty_description_and_rejects_corrupt_source(version, fixture):
@@ -251,6 +252,35 @@ def test_ontos_preserves_empty_description_and_rejects_corrupt_source(version, f
     broken["customProperties"].append(deepcopy(prop))
     with pytest.raises(IntegrationError, match="unique"):
         restore_odps(broken)
+
+
+def test_ontos_v43_validates_the_annotation_before_preserving_it(tmp_path):
+    from open_data_products.agent import load_document, validate_document
+    from open_data_products_databricks.mapping import map_odps_to_ontos, restore_odps
+    from open_data_products.integrations.config import IntegrationError
+
+    source = yaml.safe_load(
+        (Path(__file__).parent / "fixtures/odps_v43_profiles.yaml").read_text()
+    )
+    semantics = {
+        "generatedAt": "2026-12-01T09:00:00Z",
+        "payloads": {
+            "default": {
+                "artifact": {"format": "application/json", "spec": '{"field":"wind"}'},
+                "report": {"$ref": "report.json"},
+            }
+        },
+    }
+    source["product"]["semantics"] = semantics
+    path = tmp_path / "annotated.yaml"
+    path.write_text(yaml.safe_dump(source))
+    assert load_document(path) == source
+    assert validate_document(path).valid
+    assert restore_odps(map_odps_to_ontos(source).payload) == source
+    semantics["generatedAt"] = "yesterday"
+    assert not validate_document(source).valid
+    with pytest.raises(IntegrationError):
+        map_odps_to_ontos(source)
 
 
 def test_ontos_odpc_search_and_export_cli(tmp_path, monkeypatch, capsys):
