@@ -27,6 +27,10 @@ _SKILL_SOURCE_REPOS = (
     "Maysano/professional-databricks",
     "Maysano/professional-semantics",
     "Open-Data-Product-Initiative/odp-agent-sdk",
+    "Open-Data-Product-Initiative/open-semantics",
+    "Open-Data-Product-Initiative/data-contract-integration",
+    "Open-Data-Product-Initiative/datacompy-integration",
+    "Open-Data-Product-Initiative/duckdb-integration",
 )
 _STORE = "https://plugins.maysano.com/api/plugin-index"
 _STORE_ORIGIN = "https://plugins.maysano.com"

@@ -186,7 +186,7 @@ class VendorFixture(LibraryFixture):
     def __init__(self):
         super().__init__()
         self.vendor_revision = "b" * 40
-        self.vendor_repo = "professional-databricks"
+        self.vendor_repo = "Maysano/professional-databricks"
         self.requests = []
 
     def __call__(self, url):
@@ -198,19 +198,30 @@ class VendorFixture(LibraryFixture):
                 source_type="external",
                 source="catalog/external/example-skill.yaml",
                 source_revision=self.vendor_revision,
-                canonical_url="https://github.com/Maysano/%s/blob/%s/skills/example-skill/SKILL.md"
+                canonical_url="https://github.com/%s/blob/%s/skills/example-skill/SKILL.md"
                 % (self.vendor_repo, self.vendor_revision),
             )
             return json.dumps(data).encode()
         return super().__call__(url)
 
 
-def test_vendor_skill_install_uses_vendor_pinned_commit(tmp_path):
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "Maysano/professional-databricks",
+        "Open-Data-Product-Initiative/open-semantics",
+        "Open-Data-Product-Initiative/data-contract-integration",
+        "Open-Data-Product-Initiative/datacompy-integration",
+        "Open-Data-Product-Initiative/duckdb-integration",
+    ],
+)
+def test_vendor_skill_install_uses_vendor_pinned_commit(tmp_path, repo):
     fake = VendorFixture()
+    fake.vendor_repo = repo
     result = SkillLibrary(fetch=fake).install("example-skill", tmp_path)
     assert result["source_revision"] == "b" * 40
     assert any(
-        "/professional-databricks/" + "b" * 40 + "/skills/" in url
+        "/" + repo + "/" + "b" * 40 + "/skills/" in url
         for url in fake.requests
     )
     assert (tmp_path / "example-skill/SKILL.md").is_file()

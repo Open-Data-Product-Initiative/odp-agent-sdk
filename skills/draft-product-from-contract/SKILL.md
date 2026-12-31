@@ -1,9 +1,10 @@
 ---
 name: draft-product-from-contract
-description: Give this contract a private product definition for review. Deliver the ODPS draft and identify its reference to the input contract.
+description: Give this contract a private product definition for review. Deliver the ODPS draft and identify its
+  reference to the input contract.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.2.1
   odps-display-name: Draft an ODPS product from an ODCS contract
   odps-status: experimental
   odps-kind: skill
@@ -44,11 +45,17 @@ Before starting, use your normal shell to check task inputs, the output location
 
 For each required commercial plugin, check whether the user already has a valid license. If not, guide them to purchase or obtain access through the verified product page. Do not purchase automatically or ask for license secrets. Optional plugins do not block unrelated tasks. For a declared Maysano store plugin, read https://plugins.maysano.com/api/plugin-index, match its `store_plugin_id` exactly, and show its `details_url`. If the index, ID or URL is unavailable, report the blocker; do not guess a link. A store listing does not establish installation compatibility or entitlement.
 
-Use Python 3.12 and SDK 1.0. Check the installed plugin with `open-data-products data-contract setup --json`. If it is missing, install the free ODPI integration in the same environment:
+### Task-specific checks
+
+Use the project’s Python 3.12 environment. Check `open-data-products data-contract setup --json` first. If a dependency is missing, install it with permission:
 
 ```sh
-python -m pip install "https://github.com/Open-Data-Product-Initiative/data-contract-integration/archive/refs/tags/v0.1.1.tar.gz"
+python -m pip install "open-data-products @ git+https://github.com/Open-Data-Product-Initiative/odp-agent-sdk.git@ad07ef51cc6985e9c09bcee70838ccb333ecef8d" "odp-data-contract @ git+https://github.com/Open-Data-Product-Initiative/data-contract-integration.git@79ba73f8d77a7d39e10dc76ff4f3f6e80dc3d412"
 ```
+
+Recheck `open-data-products --version`, `python -m pip check`, and `open-data-products data-contract setup --json` in the same environment before resuming.
+
+Verify the installed odp-data-contract distribution in the SDK environment (store ID data-contract).
 
 ## Steps
 

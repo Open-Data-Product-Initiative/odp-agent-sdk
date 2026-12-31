@@ -3,7 +3,7 @@ name: assemble-odpc-catalog
 description: Assemble local ODPC fragments and product references into validated catalogue YAML and standalone HTML.
 license: Apache-2.0
 metadata:
-  version: 0.1.0
+  version: 0.1.1
   odps-display-name: Build a browsable catalogue from team contributions
   odps-status: experimental
   odps-kind: skill
@@ -26,6 +26,8 @@ metadata:
   odps-resources: '["examples/fragments/catalog_metadata.yaml","examples/fragments/customer_product.yaml","examples/fragments/customer_retention_use_case.yaml"]'
 ---
 
+# Build a browsable catalogue from team contributions
+
 ## Goal
 
 Assemble local ODPC fragments and product references into validated catalogue YAML and standalone HTML.
@@ -41,6 +43,8 @@ Fragment directory and two new output paths for YAML and HTML.
 Before starting, use your normal shell to check task inputs, the output location, and required SDK and plugins. If a required SDK or plugin is missing, explain its purpose and use the verified installation instructions in this skill with the user's authorization, then recheck it and resume the original task. If installation or compatibility is unknown, stop only the affected steps and report the blocker. Do not ask for or expose credentials.
 
 For each required commercial plugin, check whether the user already has a valid license. If not, guide them to purchase or obtain access through the verified product page. Do not purchase automatically or ask for license secrets. Optional plugins do not block unrelated tasks. For a declared Maysano store plugin, read https://plugins.maysano.com/api/plugin-index, match its `store_plugin_id` exactly, and show its `details_url`. If the index, ID or URL is unavailable, report the blocker; do not guess a link. A store listing does not establish installation compatibility or entitlement.
+
+### Task-specific checks
 
 Verify `open-data-products --version` and `open-data-products odpc-build --help` in the selected project environment. The tested SDK is 0.9.0. If missing, install with `python -m pip install open-data-products==0.9.0` in that environment and recheck. No plugins or account are needed.
 
