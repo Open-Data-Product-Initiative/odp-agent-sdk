@@ -230,12 +230,12 @@ def _requirements(item: Dict[str, object]) -> Dict[str, object]:
         if not isinstance(license_class, str) or not license_class:
             license_class = "unknown"
         if not plugin["required"]:
-            step = "This plugin is optional; do not install it or request a purchase unless the user selects its path."
+            step = "This plugin is optional; check installation and access only if the user selects its path."
         elif license_class == "commercial":
             step = (
-                "The catalog describes this plugin as commercial. Ask whether the user already has a valid license. "
-                "If not, ask them to purchase or obtain an entitlement through the verified product link before setup. "
-                "If the link is unknown, report the blocker. Do not purchase automatically or request license secrets."
+                "Check whether the user already has a valid license. If access is missing, "
+                "explain the requirement and refer them to their organization's license administrator. "
+                "Use the verified codex_info_url for information when available."
             )
         else:
             step = "Check installation, entitlement and configuration before using this path."
@@ -249,6 +249,7 @@ def _requirements(item: Dict[str, object]) -> Dict[str, object]:
                 "verification_source": "catalog declaration; SDK has not checked link or entitlement",
                 "entitlement": "unknown",
                 "details_url": public_link("details_url"),
+                "codex_info_url": None,
                 "installation_url": public_link("installation_url"),
                 "installation_command": (
                     plugin.get("installation_command") if verified else None
@@ -319,8 +320,10 @@ class SkillLibrary:
                 if (
                     record.get("details_url")
                     != _STORE_ORIGIN + "/plugins/" + ident + "/"
+                    or record.get("codex_info_url")
+                    not in (None, _STORE_ORIGIN + "/plugins/" + ident + "/info/")
                     or record.get("license_class")
-                    not in ("commercial", "open", "unknown")
+                    not in ("commercial", "free", "open", "unknown")
                     or not isinstance(record.get("name"), str)
                     or not record["name"]
                     or not isinstance(provider, dict)
@@ -355,6 +358,8 @@ class SkillLibrary:
             listing = records[ident]
             plugin["store_listing"] = copy.deepcopy(listing)
             store_license = listing["license_class"]
+            if store_license == "free":
+                store_license = "open"
             declared_license = plugin["license_class"]
             if (
                 declared_license != "unknown"
@@ -369,13 +374,17 @@ class SkillLibrary:
                 continue
             if declared_license == "unknown":
                 plugin["license_class"] = store_license
+            plugin["codex_info_url"] = listing.get("codex_info_url")
             plugin["details_url"] = listing["details_url"]
             plugin["details_url_source"] = (
                 "store index; listing does not establish release or entitlement"
             )
             if plugin["required"] and plugin["license_class"] == "commercial":
                 plugin["next_step"] = (
-                    "Ask whether the user already has a valid license. If not, show the store product link and ask them to obtain access before setup. Do not purchase automatically or request license secrets."
+                    "Verify the existing license. If access is missing, explain the "
+                    "requirement and refer the user to their organization's license administrator. "
+                    + ("Use codex_info_url for setup and access information."
+                       if plugin["codex_info_url"] else "The catalog information link is unavailable.")
                 )
         return guidance
 
