@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "open-data-products"
 dynamic = ["version", "license"]
-description = "Python SDK and AI agent toolkit for the OpenDataProducts.org standards family, supporting ODPS, ODPC, ODPG, ODPV, MCP, CLI workflows, and LLM-assisted generation"
+description = "Python SDK, CLI and MCP server for data product specifications, contracts, catalogs, graphs, vocabularies and recipes"
 readme = "README.md"
 authors = [
     {name = "Jarkko Moilanen", email = "jarkko@vimo.fi"}
@@ -48,6 +48,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Internet :: WWW/HTTP",
     "Topic :: Scientific/Engineering :: Information Analysis",
@@ -116,7 +117,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://opendataproducts.org/sdk"
-Documentation = "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk#readme"
+Documentation = "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/blob/main/docs/README.md"
 Repository = "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk"
 "Bug Tracker" = "https://github.com/Open-Data-Product-Initiative/odp-agent-sdk/issues"
 

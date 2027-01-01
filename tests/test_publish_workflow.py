@@ -139,18 +139,28 @@ def test_readme_describes_dcat_and_dprod_interoperability_boundaries() -> None:
     assert "[DPROD interoperability]" in documentation
 
 
-def test_readme_github_links_are_pinned_to_the_release_tag() -> None:
-    """PyPI readers must reach the documentation shipped by this release."""
-    content = README.read_text(encoding="utf-8")
+def test_pypi_readme_links_match_the_sdk_documentation() -> None:
+    """Every package-page link resolves independently of the PyPI page URL."""
+    from urllib.parse import unquote, urlsplit
 
-    assert "github.com/Open-Data-Product-Initiative/odps-python/blob/v0.7.0/" in content
-    assert "github.com/Open-Data-Product-Initiative/odps-python/tree/v0.7.0/" in content
-    assert (
-        "github.com/Open-Data-Product-Initiative/odps-python/blob/main/" not in content
-    )
-    assert (
-        "github.com/Open-Data-Product-Initiative/odps-python/tree/main/" not in content
-    )
+    from packaging.version import Version
+
+    from open_data_products import __version__
+
+    ref = "main" if Version(__version__).is_devrelease else f"v{__version__}"
+    repo = "/Open-Data-Product-Initiative/odp-agent-sdk"
+    targets = re.findall(r"\]\(([^)]+)\)", README.read_text(encoding="utf-8"))
+    assert targets
+    for target in targets:
+        url = urlsplit(target)
+        assert url.scheme == "https" and url.netloc, target
+        if url.hostname != "github.com":
+            continue
+        assert "/Open-Data-Product-Initiative/odps-python" not in url.path
+        if url.path.startswith((repo + "/blob/", repo + "/tree/")):
+            _, revision, path = url.path[len(repo) + 1 :].split("/", 2)
+            assert revision == ref, target
+            assert (REPO_ROOT / unquote(path)).exists(), target
 
 
 def test_package_metadata_includes_mcp_package() -> None:

@@ -11,10 +11,13 @@ Python SDK + MCP surface for the OpenDataProducts.org standards family
 
 ## Stack
 
-- Python ≥ 3.8 (tested through 3.12; CI runs on 3.14)
-- Runtime deps: `PyYAML`, `certifi`, `jsonschema`, `pycountry`, `phonenumbers`
+- Python ≥ 3.12 (CI tests 3.12 through 3.15)
+- Runtime dependencies are listed in `pyproject.toml` under `project.dependencies`.
 - Dev deps: `pytest`, `pytest-cov`, `black`, `flake8`, `mypy`, `build`, `twine`
-- No web framework, no DB, no async runtime.
+- The SDK uses Python’s standard-library `sqlite3` module for its local,
+  workspace-scoped cache. Database creation is explicit via
+  `open-data-products storage init`. See the [storage guide and schema](docs/user/storage.md#sqlite-schema).
+- No web framework or async runtime.
 
 ## Style
 
@@ -38,6 +41,7 @@ open_data_products/
   pricing.py           # ODPS PricingPlans → HTTP 402 envelope
   resources.py         # bundled resource registry
   results.py           # ValidationResult, Reference, Resource dataclasses
+  persistence/         # SQLite schema, migrations and workspace cache
   mcp/
     tools.py           # MCP tool registry (data + handlers)
     manifest.py        # ARWS agent manifest
@@ -75,7 +79,7 @@ that confusion already exists and should be merged, not extended.
   literals in configuration; platform connections reference environment
   variables or macOS Keychain references for bearer tokens, resolved only when
   making a request. Never log or persist their values in repository files.
-- The MCP server is `safe`-class only today (read-only). When you add a
+- The MCP server supports a read-only mode and classifies tools by side effects. When you add a
   `state-changing` or `destructive` tool, set the `class` field in
   `mcp/tools.py` accordingly and update `tests/test_agentic_patterns.py`.
 - Bundled JSON Schemas are loaded with `jsonschema`'s default checker.

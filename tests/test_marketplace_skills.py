@@ -104,6 +104,26 @@ def test_skill_ownership_and_name_collisions(marketplace):
     assert lib.refresh() == REVISION
 
 
+def test_configured_catalog_preserves_setup_link_and_free_license_uncertainty(
+    marketplace,
+):
+    listing = marketplace["/api/plugin-index"]["plugins"][0]
+    listing["license_class"] = "free"
+    listing["codex_info_url"] = ORIGIN + "/plugins/platform/info/"
+    plugin = SkillLibrary().inspect("plugin:platform:review")["requirements"][
+        "plugins"
+    ][0]
+    assert plugin["license_class"] == "unknown"
+    assert plugin["codex_info_url"] == listing["codex_info_url"]
+
+    listing["codex_info_url"] = "https://example.test/plugins/platform/info/"
+    plugin = SkillLibrary().inspect("plugin:platform:review")["requirements"][
+        "plugins"
+    ][0]
+    assert plugin["store_status"] == "invalid"
+    assert plugin["codex_info_url"] is None
+
+
 def test_marketplace_discovery_cli_and_read_only_mcp(marketplace, capsys):
     assert main(["skills", "search", "--plugin", "platform", "--json"]) == 0
     ids = [s["id"] for s in json.loads(capsys.readouterr().out)["skills"]]

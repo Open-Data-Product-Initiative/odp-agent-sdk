@@ -9,6 +9,23 @@ permissions:
   contents: read
 
 jobs:
+  test-open-plugin-wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise the installed SDK through an open-source reference-model plugin
+        working-directory: ${{ runner.temp }}
+        env:
+          SDK_REPO: ${{ github.workspace }}
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist "$SDK_REPO"
+          python -m pip install dist/*.whl pytest 'git+https://github.com/Open-Data-Product-Initiative/duckdb-integration.git@4d447385b7bcedca87012bbf88f4c2467b552b4c'
+          python -m pip check
+          python -m pytest -q --import-mode=importlib "$SDK_REPO/tests/release/plugin_acceptance.py::test_duckdb_works_without_activation"
+
   test-modern-mcp:
     runs-on: ubuntu-latest
     steps:
