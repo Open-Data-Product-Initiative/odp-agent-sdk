@@ -18,6 +18,23 @@ from open_data_products.integrations.adapter import open_integration
 from open_data_products.integrations.config import IntegrationError
 
 
+class _OntosDumper(yaml.SafeDumper):
+    """Emit YAML that preserves JSON string types in independent readers."""
+
+
+# The SDK accepts plain timestamps as strings on input. On output, resolve
+# timestamp-shaped scalars so PyYAML quotes them when their actual type is str.
+_OntosDumper.add_implicit_resolver(
+    "tag:yaml.org,2002:timestamp",
+    yaml.constructor.SafeConstructor.timestamp_regexp,
+    list("0123456789"),
+)
+
+
+def _dump_yaml(document):
+    return yaml.dump(document, Dumper=_OntosDumper, sort_keys=False, allow_unicode=True)
+
+
 def add_ontos_parser(subparsers):
     """Register the Databricks Ontos product commands."""
     root = subparsers.add_parser(
@@ -235,7 +252,7 @@ def handle_ontos(args):
                 rendered = (
                     json.dumps(document, indent=2, ensure_ascii=False) + "\n"
                     if suffix == ".json"
-                    else yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+                    else _dump_yaml(document)
                 )
                 _save_output_set([(target, rendered)])
                 _emit(
@@ -269,9 +286,7 @@ def handle_ontos(args):
                         )
                     with output.open("x", encoding="utf-8") as out:
                         if args.format in ("odps", "odps-draft"):
-                            yaml.safe_dump(
-                                result, out, sort_keys=False, allow_unicode=True
-                            )
+                            out.write(_dump_yaml(result))
                         else:
                             json.dump(result, out, indent=2, ensure_ascii=False)
                             out.write("\n")

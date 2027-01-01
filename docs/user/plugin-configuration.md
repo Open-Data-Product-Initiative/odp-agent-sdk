@@ -15,7 +15,7 @@ storage:
   max_cache_bytes: 104857600
 ```
 
-This is an example, not a replacement for existing profiles. The optional `path` is an absolute local SQLite file path; without it, the SDK uses its user-data location. `workspace` is an optional stable identifier; otherwise the SDK derives one from the workspace path. Entry and byte quotas cover disposable active cache records and previously staged records. SQLite pages, indexes and journals use additional disk space. The database is not encrypted.
+This is an example, not a replacement for existing profiles. The optional `path` is an absolute local SQLite file path; without it, the SDK uses its user-data location. `workspace` is an optional stable identifier; otherwise the SDK derives one from the workspace path. Entry and byte quotas cover active cache records in each workspace. SQLite pages, indexes and journals use additional disk space. The database is not encrypted.
 
 Initialize explicitly using the same selected connection file:
 

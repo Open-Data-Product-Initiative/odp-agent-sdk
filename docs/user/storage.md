@@ -32,6 +32,12 @@ The experimental Python interface uses `open_workspace(path).storage` or `StoreM
 
 Semantics starts with a fresh SQLite cache; its own TTL and worker settings live in its plugin configuration, as described in [SDK and plugin configuration](plugin-configuration.md). Its old file cache is no longer read or written and existing files are left untouched. Stop old processes before using the new version. Search, analysis and the Semantics MCP server share the workspace's cache; `--cache-workspace` selects the workspace. Initialize storage before use as shown above.
 
+## SQLite schema
+
+Schema version 3 has six tables. Three implement the cache. `cache_entries` holds the values, `cache_leases` coordinates concurrent lookups, and `cache_usage` tracks entry counts and bytes for workspace quotas. The other three identify the store, register workspaces and record applied migrations.
+
+The proposed SDK-wide plugin storage contract is described in the [storage design note](../planning/sdk-plugin-storage.md).
+
 ## Upgrading to schema version 3
 
 Stop all processes using the selected database. The migration applies to every workspace sharing that file. Fresh stores start at version 3. For a version 1 store or a version 2 store with empty legacy import tables, run:

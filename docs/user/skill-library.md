@@ -16,7 +16,7 @@ Skill install reporting is off by default. To share a count after a successful n
 
 The SDK stores a receipt outside each skill folder. It refuses to replace an existing unmanaged skill, a locally modified skill, a symlinked file or a changed package with the same version. It checks the content and metadata against one pinned catalog snapshot; a repository revision is provenance, not independent proof of safety. Update checks disclose changed plugin or skill requirements. Review them and use `--accept-requirement-changes` only when intended. Prerelease installation and updating require `--allow-prerelease`. A required dependent skill is reported as blocked until compatibility and installation are handled explicitly.
 
-The SDK installs the skill folder, including its release history and declared resources; it does not install SDK plugins or purchase licenses. `skills inspect` and update checks report declared plugin requirements and distinguish unknown from an empty list. A commercial plugin's entitlement remains unknown until verified through that plugin. If the user lacks a license, ask them to purchase or obtain access through the verified product link before plugin setup. Do not perform the purchase or request license secrets. Optional plugins do not block unrelated paths. Missing or unverified product and installation links remain unknown.
+The SDK installs the skill folder, including its release history and declared resources; it does not install SDK plugins or purchase licenses. `skills inspect` and update checks report declared plugin requirements and distinguish unknown from an empty list. A commercial plugin's entitlement remains unknown until verified through that plugin. If access is missing, explain the entitlement and use the catalog’s `codex_info_url` for setup information. A missing information URL stays unknown. Maysano-distributed skills can use `details_url` when a user requests a purchase in the store. Optional plugins do not block unrelated paths. Missing or unverified product and installation links remain unknown.
 
 Python callers can use `SkillLibrary.search()`, `inspect()`, `install()`, `check_update()`, `check_updates()` and `update()`. Installation and updates take an explicit destination path. No state-changing MCP tool is added.
 
@@ -69,3 +69,40 @@ To repeat the examples against the published release, set
 `ODP_SKILL_TEST_CLI` to the absolute path of the 0.9.0 executable in its
 own environment and run `python -m pytest tests/test_sdk_skill_examples.py`
 from the SDK source checkout.
+
+## Search the local marketplace from the development SDK
+
+Set the marketplace origin in the environment that launches the SDK CLI or MCP
+server. For the local preview, run these commands with SDK 1.0 development code:
+
+```sh
+export ODPS_MARKETPLACE_URL=http://127.0.0.1:18272
+open-data-products skills search --json
+open-data-products skills search --plugin databricks --json
+open-data-products skills inspect plugin:databricks:odp-databricks-contract --json
+open-data-products serve --read-only
+```
+
+In Python, use `SkillLibrary(marketplace_url="http://127.0.0.1:18272")`, then
+call `search()` or `inspect(id)`. In an MCP host, set the same environment
+variable on the server process. Call `search_skills` with an empty object to
+enumerate skills, or supply `query` or `plugin` to narrow the results. Pass the
+returned `next_offset` as `offset` until it is null. Pass the exact result ID
+to `inspect_skill` for its declared requirements and product links.
+
+Configured discovery reads the marketplace skill snapshot, product catalog and
+plugin index and includes the SDK's own skill documents. An unavailable catalog
+returns an error. Without a configured origin, search and inspection use the
+existing public GitHub library. The marketplace revision in an inspection
+identifies its standalone skill snapshot. Product listings can change separately.
+
+| Delivery | How to use it |
+| --- | --- |
+| `skill-library` | Follow the pinned skill source and its SDK requirements. The SDK installer obtains supported skills from the public GitHub library. |
+| `sdk-repository` | Use the skill folder in the SDK repository. Product associations identify related workflows. |
+| `plugin-bundle` | Follow the owning product link and check its compatible distribution and access requirements. Enable the skill from the installed plugin bundle in the assistant. |
+
+Plugin-owned IDs include the product slug so two vendors can list the same
+skill name. A product can also reference an open SDK skill. The search result
+preserves that skill's SDK delivery path. Listing metadata alone establishes
+neither an installed wheel nor an active entitlement.

@@ -22,8 +22,7 @@ agent-controlled working directory; these commands write `.venv` and
 `open-data-products==<version>` and check the installed version. The manifest
 comes from the installed distribution and describes that distribution, not the
 latest repository checkout.
-The development checkout also currently reports `0.9.0` but contains
-unreleased changes; the version number alone does not identify those changes.
+The SDK 1.0 development series requires Python 3.12 or newer.
 Use the installed package's help and manifest to check available features.
 
 The [discovery document](../../agent-discovery.json) is a compact pre-install

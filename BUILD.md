@@ -1,207 +1,24 @@
-# Building and Distributing Open Data Products Python SDK
+# Build and verify the SDK distributions
 
-This guide explains how to package the Open Data Products Python SDK as a wheel file for distribution.
+Use Python 3.12 or newer and a clean checkout. The publication set consists of the base SDK and the AWS, Databricks, Jira and OpenMetadata adapters. Each adapter has its own wheel and source distribution. Open Semantics and vendor plugins have independent release processes.
 
-## Quick Reference
+## Build locally
 
-```bash
-# Install build tools
-pip install build
+In an activated virtual environment, run these commands from the repository root. Use a fresh output directory for each rehearsal.
 
-# Build the package with minimal output
-python -m build --quiet
-
-# Install locally for testing
-pip install dist/open_data_products-0.9.0-py3-none-any.whl
-
-# Test functionality
-python -c "import open_data_products; print(open_data_products.__version__)"
+```sh
+python -m pip install build 'readme-renderer[md]' twine
+python -m build --outdir dist .
+for adapter in aws databricks jira openmetadata; do
+  python -m build --outdir "$PWD/dist" "packages/$adapter"
+done
+python -m twine check --strict dist/*
 ```
 
-## Prerequisites
+The default build produces each wheel from its source distribution. In a second, clean environment, install the base wheel and run the README’s Confirmed Orders example outside the checkout. Then install the adapters from the same build and run `python -m pip check`. The [release plan](docs/releases/1.0-readiness.md) covers installed vendor plugins and licensing.
 
-Install build tools:
-```bash
-pip install build twine
-```
+## Before publication
 
-## Method 1: Using `build` (Recommended - PEP 517 compliant)
+Verify that the SDK version, adapter versions and SDK extra pins agree. For a release candidate or final version, update the README’s development status and pin documentation links to the matching Git tag. Inspect the wheel’s Markdown long description and the files in all ten distributions. Run the full suite and the supported-platform CI matrix on the revision selected for release.
 
-The modern way using `pyproject.toml`:
-
-```bash
-# Install build dependencies
-pip install build
-
-# Build the package with minimal output (creates both wheel and source distribution)
-python -m build --quiet
-
-# This creates files in dist/:
-# - open_data_products-0.9.0-py3-none-any.whl (wheel file)
-# - open_data_products-0.9.0.tar.gz (source distribution)
-```
-
-## Method 2: Build with specific options
-
-```bash
-# Build with clean environment
-python -m build --wheel --outdir dist/
-
-# Build source distribution only
-python -m build --sdist
-
-# Build with verbose output
-python -m build --wheel --verbose
-```
-
-
-## Installing the Built Wheel
-
-After building, install the wheel locally for testing:
-
-```bash
-# Install the built wheel
-pip install dist/open_data_products-0.9.0-py3-none-any.whl
-
-# Or install in development mode with extras
-pip install -e ".[dev]"
-```
-
-## Verifying the Package
-
-Test the installed package:
-
-```python
-import open_data_products
-print(open_data_products.__version__)  # Should print 0.9.0
-
-from open_data_products.odps import OpenDataProduct, ODPSValidator
-from open_data_products.odps.models import ProductDetails
-
-# Test basic functionality
-product = ProductDetails(
-    name="Test", 
-    product_id="test-001",
-    visibility="public",
-    status="production", 
-    type="dataset"
-)
-odp = OpenDataProduct(product)
-odp.validate()
-print("✓ Package working correctly")
-```
-
-## Publishing to PyPI
-
-### Test PyPI (Recommended for testing)
-
-```bash
-# Upload to Test PyPI first
-python -m twine upload --repository testpypi dist/*
-
-# Install from Test PyPI to verify
-pip install --index-url https://test.pypi.org/simple/ open-data-products
-```
-
-### Production PyPI
-
-```bash
-# Upload to production PyPI
-python -m twine upload dist/*
-
-# Configure credentials first:
-# Create ~/.pypirc with your API tokens
-```
-
-## Package Structure
-
-The built wheel contains:
-```
-open_data_products-0.9.0-py3-none-any.whl
-├── open_data_products/
-│   ├── __init__.py          # Public SDK API and version
-│   ├── cli.py               # Unified command-line interface
-│   ├── integrations/        # Platform integrations
-│   └── odps/                # ODPS models and validation
-├── open_data_products-0.9.0.dist-info/
-│   ├── METADATA             # Package metadata
-│   ├── WHEEL                # Wheel metadata
-│   ├── RECORD               # File checksums
-│   └── top_level.txt        # Top-level packages
-```
-
-## Build Configuration
-
-### pyproject.toml (Modern)
-- Defines build system requirements
-- Specifies metadata and dependencies
-- Configures development tools (black, mypy)
-- PEP 517/518 compliant
-
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Import errors during build**:
-   ```bash
-   # Ensure all dependencies are installed
-   pip install -r requirements.txt
-   ```
-
-2. **Version conflicts**:
-   ```bash
-   # Clean previous builds
-   rm -rf build/ dist/ *.egg-info/
-   python -m build --quiet
-   ```
-
-3. **Missing files in wheel**:
-   ```bash
-   # Check MANIFEST.in or pyproject.toml package discovery
-   python -m build --verbose
-   ```
-
-4. **Upload failures**:
-   ```bash
-   # Check credentials and package name availability
-   python -m twine check dist/*
-   ```
-
-## Distribution Checklist
-
-- [ ] Version number updated in `__init__.py`
-- [ ] CHANGELOG.md updated with release notes
-- [ ] README.md reflects current features
-- [ ] All tests passing
-- [ ] Dependencies properly specified
-- [ ] Built wheel installs and imports correctly
-- [ ] Uploaded to Test PyPI successfully
-- [ ] Documentation is current
-
-## Automated Building
-
-For CI/CD, add to your workflow:
-
-```yaml
-# .github/workflows/build.yml
-name: Build and Test
-on: [push, pull_request]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v3
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: 3.9
-    - name: Install dependencies
-      run: |
-        pip install build twine
-        pip install -e ".[dev]"
-    - name: Build package
-      run: python -m build --quiet
-    - name: Check package
-      run: python -m twine check dist/*
-```
+The repository has separate trusted-publishing workflows for TestPyPI and PyPI. Building, installing local wheels and running tests are sufficient for a local rehearsal. Publication is a separate release decision.

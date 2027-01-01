@@ -283,6 +283,65 @@ def test_ontos_v43_validates_the_annotation_before_preserving_it(tmp_path):
         map_odps_to_ontos(source)
 
 
+def test_ontos_yaml_export_preserves_timestamp_string(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from open_data_products_databricks import _ontos_cli
+    from open_data_products_databricks.mapping import map_odps_to_ontos
+
+    source = yaml.safe_load(
+        (Path(__file__).parent / "fixtures/odps_v43_profiles.yaml").read_text()
+    )
+    source["product"]["semantics"] = {
+        "generatedAt": "2027-01-01T03:15:47.237368+00:00",
+        "payloads": {
+            "default": {"artifact": {"format": "application/json", "spec": "{}"}}
+        },
+    }
+    native = map_odps_to_ontos(source).payload
+    adapter = Mock()
+    adapter.get_product.return_value = native
+    profile = SimpleNamespace(
+        platform="databricks", base_url="https://app.example.test"
+    )
+    monkeypatch.setattr(_ontos_cli, "_select", lambda *_: (None, profile))
+    monkeypatch.setattr(_ontos_cli, "open_integration", lambda _: nullcontext(adapter))
+
+    output = tmp_path / "export.yaml"
+    assert (
+        main(
+            [
+                "databricks",
+                "ontos",
+                "products",
+                "get",
+                "--id",
+                native["id"],
+                "--format",
+                "odps",
+                "--output",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    # Use the reader an SDK consumer sees, with PyYAML's stock scalar resolution.
+    parsed = subprocess.check_output(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import json, sys, yaml; print(json.dumps(yaml.safe_load(sys.stdin)))",
+        ],
+        input=output.read_bytes(),
+    )
+    assert json.loads(parsed) == source
+
+
 def test_ontos_odpc_search_and_export_cli(tmp_path, monkeypatch, capsys):
     from copy import deepcopy
     from open_data_products.integrations import _ontos_cli

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- SDK 1.0 development builds and the four platform adapter packages require
+  Python 3.12 or newer. Install the matching adapter with the `aws`,
+  `databricks`, `jira`, or `openmetadata` extra.
+- Discover installed extensions and their command roots through SDK entry
+  points. Search marketplace and bundled skills through Python, CLI and
+  read-only MCP, including plugin requirements and catalog setup links.
+- Preserve ODPS 4.3 development documents and quoted timestamp values when
+  exporting Ontos YAML.
+
 - Add a pre-install agent discovery document and a non-interactive validation
   quickstart; clarify release-specific MCP availability and write authority.
 - Remove absolute input paths from MCP document validation and explanation.
@@ -11,14 +20,14 @@
 - Add optional read-only AWS DataZone discovery through shared connection and
   catalog commands, Python and MCP. Support IAM Identity Center sign-in,
   inventory and listing search, product revisions, assets and Glue schemas.
-  AWS writes and ODPS mapping are not included.
+  DataZone and Glue access is read-only.
 - Explain recovery for AWS sign-in, project and catalog access, missing
   resources, Glue permissions and temporary service failures without exposing
   AWS error details.
 
 - Harden MCP JSON-RPC handling, validate tool arguments and add a server-enforced
-  read-only mode. Offer MCP 2026-07-28 support through an optional Python 3.11+
-  MCP SDK extra, while retaining the legacy server on Python 3.8+.
+  read-only mode. Offer MCP 2026-07-28 support through the optional
+  MCP SDK extra. The base package retains the legacy transport.
 
 - Expose reviewed OpenMetadata and Ontos product operations and the portfolio
   workspace lifecycle through MCP; advertise their write classifications and
