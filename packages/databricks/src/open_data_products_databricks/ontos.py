@@ -168,7 +168,7 @@ class OntosAdapter(PlatformAdapter):
         return result
 
     def export_odps(self, product_id):
-        """Return a validated ODPS 4.1 or 4.2 document preserved in Ontos."""
+        """Return a validated ODPS 4.1, 4.2 or 4.3 document preserved in Ontos."""
         from ._ontos_mapping import restore_odps
 
         return restore_odps(self.get_product(product_id))
