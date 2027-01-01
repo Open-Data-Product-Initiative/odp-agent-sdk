@@ -85,6 +85,7 @@ from ..profiles import (
     validate_profile as _validate_profile,
 )
 from ..resources import get_resource, list_resources
+from ..skill_library import SkillLibrary
 from ..summary import load_summary
 from ._response import envelope as _envelope
 from ._response import json_envelope as _json_envelope
@@ -126,6 +127,32 @@ def _object_schema(
 
 # --- handlers ---------------------------------------------------------------
 # No try/except here — the MCP server's handle() owns the error boundary.
+
+
+def _h_search_skills(args: Dict[str, Any]) -> Dict[str, Any]:
+    filters = {
+        key: args[key]
+        for key in ("query", "kind", "domain", "assistant", "plugin")
+        if key in args
+    }
+    skills = SkillLibrary().search(**filters)
+    start = args.get("offset", 0)
+    end = start + args.get("limit", 25)
+    fields = ("id", "name", "kind", "purpose", "delivery", "source_type")
+    return _json_envelope(
+        {
+            "total": len(skills),
+            "next_offset": end if end < len(skills) else None,
+            "skills": [
+                {key: item[key] for key in fields if key in item}
+                for item in skills[start:end]
+            ],
+        }
+    )
+
+
+def _h_inspect_skill(args: Dict[str, Any]) -> Dict[str, Any]:
+    return _json_envelope(SkillLibrary().inspect(args["id"]))
 
 
 def _h_validate(args: Dict[str, Any]) -> Dict[str, Any]:
@@ -719,6 +746,33 @@ _DISCOVERY_SOURCE_PROP = {
 }
 
 TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "search_skills",
+        "description": "Search skills by task or plugin. Configure ODPS_MARKETPLACE_URL on the host to include plugin bundles and SDK skills. Omit the query and follow next_offset to index all results.",
+        "class": "safe",
+        "inputSchema": _object_schema(
+            {
+                "query": {"type": "string"},
+                "kind": {"type": "string", "enum": ["skill", "workflow"]},
+                "domain": {"type": "string"},
+                "assistant": {"type": "string", "enum": ["codex", "claude-code"]},
+                "plugin": {
+                    "type": "string",
+                    "description": "Marketplace slug or SDK plugin ID.",
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                "offset": {"type": "integer", "minimum": 0},
+            }
+        ),
+        "handler": _h_search_skills,
+    },
+    {
+        "name": "inspect_skill",
+        "description": "Inspect a skill ID returned by search_skills, its source, delivery and declared requirements.",
+        "class": "safe",
+        "inputSchema": _object_schema({"id": {"type": "string"}}, ["id"]),
+        "handler": _h_inspect_skill,
+    },
     {
         "name": "validate_document",
         "description": "Detect the ODP spec, validate the document, and return errors/warnings.",

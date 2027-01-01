@@ -13,6 +13,15 @@
     "cli": {"command": "open-data-products", "discovery": "open-data-products manifest --json"},
     "mcp": {"transport": "stdio", "command": "open-data-products serve", "discovery": "tools/list"}
   },
+  "skill_discovery": {
+    "marketplace_origin_env": "ODPS_MARKETPLACE_URL",
+    "local_preview_example": "http://127.0.0.1:18272",
+    "scope": "Configured marketplace, product bundles and SDK skills. Without a marketplace origin, search uses the public GitHub skill library.",
+    "cli_search": "open-data-products skills search --json",
+    "cli_inspect": "open-data-products skills inspect <id> --json",
+    "mcp_tools": ["search_skills", "inspect_skill"],
+    "release": "SDK development source"
+  },
   "capabilities": ["validate and explain standards documents", "inspect references and bundled resources", "inspect catalogs and graphs", "prepare data product workflows"],
   "prerequisites": ["Compatible Python and permission to install or run the package", "Local access to input files for file-based operations"],
   "side_effects": "Offline validation and inspection are read-only. Other CLI and MCP operations can write files or change external systems; inspect the installed manifest, tool descriptions and host policy before executing them.",

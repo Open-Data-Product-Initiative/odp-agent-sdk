@@ -104,6 +104,13 @@ def _standards() -> List[Dict[str, str]]:
 def _capabilities() -> List[Dict[str, Any]]:
     return [
         {
+            "id": "skill-discovery",
+            "title": "Discover standalone and plugin-bundled skills",
+            "standards": [],
+            "interfaces": ["python", "cli", "mcp"],
+            "summary": "Set ODPS_MARKETPLACE_URL to the marketplace origin. Use skills search and skills inspect, or the search_skills and inspect_skill MCP tools.",
+        },
+        {
             "id": "platform-catalogs",
             "title": "Reviewed platform product workflows",
             "standards": ["odps", "odpc"],
